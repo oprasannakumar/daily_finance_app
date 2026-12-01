@@ -95,7 +95,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('TOTAL CREDIT CARDS LIMIT'), findsOneWidget);
     expect(find.text('Axis Flipkart'), findsOneWidget);
-    expect(find.text('Shared: Axis Cards'), findsOneWidget);
+    expect(find.text('Shared: Axis Cards'), findsNothing);
 
     // Switch to Cash In Hand Tab
     await tester.tap(find.text('Cash In Hand'));

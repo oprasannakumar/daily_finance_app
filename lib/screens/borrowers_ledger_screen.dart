@@ -735,7 +735,17 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
           if (item.borrower.trim().isNotEmpty) people.add(item.borrower.trim());
         }
         final net = given - received;
-        return Container(
+        return InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => _showEventDetailSheet(
+            context,
+            eventName: eventName,
+            items: items,
+            isDark: isDark,
+            textPrimary: textPrimary,
+            textSecondary: textSecondary,
+          ),
+          child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: cardBg,
@@ -822,6 +832,173 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
                     },
                   );
                 }).toList(),
+              ),
+            ],
+          ),
+        ),
+        );
+      },
+    );
+  }
+
+  void _showEventDetailSheet(
+    BuildContext context, {
+    required String eventName,
+    required List<LoanEntry> items,
+    required bool isDark,
+    required Color textPrimary,
+    required Color textSecondary,
+  }) {
+    double totalGiven = 0;
+    double totalReceived = 0;
+    final Map<String, ({double given, double received})> byPerson = {};
+    for (final e in items) {
+      totalGiven += e.givenAmount;
+      totalReceived += e.receivedAmount;
+      final name = e.borrower.trim().isNotEmpty ? e.borrower.trim() : 'Unknown';
+      final prev = byPerson[name] ?? (given: 0.0, received: 0.0);
+      byPerson[name] = (
+        given: prev.given + e.givenAmount,
+        received: prev.received + e.receivedAmount,
+      );
+    }
+    final netDue = totalGiven - totalReceived;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Container(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.8),
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF151932) : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.event_available_rounded, color: Color(0xFF8B5CF6)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      eventName,
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: textPrimary),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF8B5CF6).withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    Column(
+                      children: [
+                        Text('Given', style: TextStyle(fontSize: 11, color: textSecondary)),
+                        Text('₹${IndianCurrency.formatSmart(totalGiven)}',
+                            style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFF97316))),
+                      ],
+                    ),
+                    Column(
+                      children: [
+                        Text('Received', style: TextStyle(fontSize: 11, color: textSecondary)),
+                        Text('₹${IndianCurrency.formatSmart(totalReceived)}',
+                            style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF10B981))),
+                      ],
+                    ),
+                    Column(
+                      children: [
+                        Text('Net Due', style: TextStyle(fontSize: 11, color: textSecondary)),
+                        Text('₹${IndianCurrency.formatSmart(netDue.abs())}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: netDue > 0.01 ? const Color(0xFFEF4444) : const Color(0xFF10B981),
+                            )),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text('Person-wise Breakdown',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: textPrimary)),
+              const SizedBox(height: 6),
+              ...byPerson.entries.map((entry) {
+                final pNet = entry.value.given - entry.value.received;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(entry.key, style: TextStyle(fontWeight: FontWeight.w600, color: textPrimary)),
+                      ),
+                      Text(
+                        'G: ₹${IndianCurrency.formatSmart(entry.value.given)}  ·  R: ₹${IndianCurrency.formatSmart(entry.value.received)}',
+                        style: TextStyle(fontSize: 11.5, color: textSecondary),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '₹${IndianCurrency.formatSmart(pNet.abs())}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12.5,
+                          color: pNet > 0.01 ? const Color(0xFFF97316) : const Color(0xFF10B981),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+              const Divider(height: 16),
+              Text('Entries (${items.length})',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: textPrimary)),
+              const SizedBox(height: 6),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 6),
+                  itemBuilder: (_, idx) {
+                    final e = items[idx];
+                    return ListTile(
+                      dense: true,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      tileColor: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.04),
+                      title: Text(
+                        '${e.borrower} · ${e.narration}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: textPrimary),
+                      ),
+                      subtitle: Text(
+                        DateFormat('dd MMM yyyy').format(e.date),
+                        style: TextStyle(fontSize: 11, color: textSecondary),
+                      ),
+                      trailing: Text(
+                        '${e.isGiven ? '-' : '+'}₹${IndianCurrency.formatSmart(e.amount)}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12.5,
+                          color: e.isGiven ? const Color(0xFFF97316) : const Color(0xFF10B981),
+                        ),
+                      ),
+                    );
+                  },
+                ),
               ),
             ],
           ),

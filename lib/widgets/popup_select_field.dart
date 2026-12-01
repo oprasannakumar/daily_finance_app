@@ -9,6 +9,7 @@ class PopupSelectField extends FormField<String> {
   final String? selectedValue;
   final List<String> items;
   final ValueChanged<String> onSelected;
+  final VoidCallback? onCleared;
   final String placeholder;
   final bool enableSearch;
 
@@ -18,6 +19,7 @@ class PopupSelectField extends FormField<String> {
     required this.items,
     required this.selectedValue,
     required this.onSelected,
+    this.onCleared,
     this.placeholder = 'Select',
     this.enableSearch = false,
     super.validator,
@@ -82,6 +84,24 @@ class PopupSelectField extends FormField<String> {
                       ),
                     ),
                     const SizedBox(width: 4),
+                    if (hasValue && onCleared != null) ...[
+                      GestureDetector(
+                        onTap: () {
+                          state.didChange(null);
+                          onCleared();
+                        },
+                        behavior: HitTestBehavior.opaque,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 16,
+                            color: isDark ? Colors.white60 : const Color(0xFF64748B),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                    ],
                     Icon(
                       Icons.arrow_drop_down_rounded,
                       size: 20,

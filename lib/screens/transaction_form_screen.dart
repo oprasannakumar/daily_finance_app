@@ -80,6 +80,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
 
   List<String> _purposes = [];
   List<String> _spentFors = [];
+  List<String> _availableEventTags = [];
   Map<String, List<String>> _categoryAccounts = {};
   List<TransactionTemplate> _allTemplates = [];
   List<TransactionTemplate> _matchingTemplates = [];
@@ -1129,6 +1130,16 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     final spentFors = await _storage.getSpentFors();
     final categoryAccounts = await _storage.getCategoryAccounts();
     final templates = await _storage.getTemplates();
+    final loans = await _storage.getLoanEntries();
+    final eventRegex = RegExp(r'\[Event:\s*([^\]]+)\]', caseSensitive: false);
+    final tags = <String>{};
+    for (final l in loans) {
+      final m = eventRegex.firstMatch(l.narration);
+      if (m != null) {
+        final t = m.group(1)?.trim() ?? '';
+        if (t.isNotEmpty) tags.add(t);
+      }
+    }
 
     if (mounted) {
       setState(() {
@@ -1136,6 +1147,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         _spentFors = spentFors;
         _categoryAccounts = categoryAccounts;
         _allTemplates = templates;
+        _availableEventTags = tags.toList();
         _isLoading = false;
       });
     }
@@ -1293,13 +1305,145 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     });
   }
 
+  Future<void> _openEventTagPickerSheet() async {
+    final searchCtrl = TextEditingController();
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            final q = searchCtrl.text.trim().toLowerCase();
+            final filtered = _availableEventTags
+                .where((t) => q.isEmpty || t.toLowerCase().contains(q))
+                .toList();
+            return Container(
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.65),
+              padding: EdgeInsets.fromLTRB(
+                18,
+                16,
+                18,
+                MediaQuery.of(ctx).viewInsets.bottom + 20,
+              ),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF151932) : Colors.white,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.event_note_rounded, color: Color(0xFF8B5CF6)),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Select or Create Event',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.of(sheetCtx).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: searchCtrl,
+                    decoration: InputDecoration(
+                      hintText: 'Search events or type new...',
+                      prefixIcon: const Icon(Icons.search, size: 18),
+                      isDense: true,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onChanged: (_) => setSheetState(() {}),
+                  ),
+                  const SizedBox(height: 10),
+                  ListTile(
+                    dense: true,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    tileColor: const Color(0xFF8B5CF6).withValues(alpha: 0.12),
+                    leading: const Icon(Icons.add_circle_outline_rounded, color: Color(0xFF8B5CF6)),
+                    title: Text(
+                      searchCtrl.text.trim().isNotEmpty
+                          ? 'Create "${searchCtrl.text.trim()}"'
+                          : '+ Create New Event',
+                      style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF8B5CF6)),
+                    ),
+                    onTap: () async {
+                      if (searchCtrl.text.trim().isNotEmpty) {
+                        Navigator.of(sheetCtx).pop(searchCtrl.text.trim());
+                      } else {
+                        final created = await showOtherInputDialog(
+                          sheetCtx,
+                          title: 'New Event Name',
+                          hint: 'e.g. Goa Trip, Birthday Dinner',
+                        );
+                        if (created != null && sheetCtx.mounted) {
+                          Navigator.of(sheetCtx).pop(created);
+                        }
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  if (filtered.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('No existing events found.', style: TextStyle(color: Colors.grey)),
+                    )
+                  else
+                    Flexible(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: filtered.length,
+                        itemBuilder: (_, idx) {
+                          final tag = filtered[idx];
+                          final isSel = _eventTagController.text.trim() == tag;
+                          return ListTile(
+                            dense: true,
+                            leading: Icon(
+                              isSel ? Icons.check_circle_rounded : Icons.label_outline_rounded,
+                              color: isSel ? const Color(0xFF8B5CF6) : Colors.grey,
+                              size: 19,
+                            ),
+                            title: Text(tag, style: const TextStyle(fontWeight: FontWeight.w600)),
+                            onTap: () => Navigator.of(sheetCtx).pop(tag),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+    searchCtrl.dispose();
+    if (chosen != null && mounted) {
+      setState(() {
+        _eventTagController.text = chosen;
+        if (!_availableEventTags.contains(chosen)) {
+          _availableEventTags.insert(0, chosen);
+        }
+      });
+    }
+  }
+
   void _toggleDedicatedSplitMode(bool enabled) {
     setState(() {
       _isSplitModeEnabled = enabled;
       if (enabled) {
         _isSelfTransferMode = false;
         _selectedSpentFor = 'Split';
-        _selectedPurpose = (_flow == 'Deposit') ? 'Loan Received' : 'Loan Given';
+        if (_flow == 'Withdraw') {
+          _selectedPurpose = 'Loan Given';
+        } else if (_flow == 'Deposit') {
+          _selectedPurpose = 'Loan Received';
+        }
         if (_splitRecipients.isEmpty) {
           _initDefaultSplitRecipients();
         }
@@ -1392,7 +1536,11 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     setState(() {
       _selectedSpentFor = val;
       if (val == 'Split' && _isSplitModeEnabled) {
-        _selectedPurpose = (_flow == 'Deposit') ? 'Loan Received' : 'Loan Given';
+        if (_flow == 'Withdraw') {
+          _selectedPurpose = 'Loan Given';
+        } else if (_flow == 'Deposit') {
+          _selectedPurpose = 'Loan Received';
+        }
         if (_splitRecipients.isEmpty) {
           _initDefaultSplitRecipients();
         }
@@ -5792,6 +5940,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                             selectedValue: _flow,
                                             validator: (val) => (val == null || val.isEmpty) ? 'Select Flow' : null,
                                             onSelected: _onFlowSelected,
+                                            onCleared: () => setState(() => _flow = null),
                                           ),
                                         ),
                                       ],
@@ -5897,6 +6046,10 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                                 });
                                               }
                                             },
+                                            onCleared: () => setState(() {
+                                              _selectedPurpose = null;
+                                              _customPurposeController.clear();
+                                            }),
                                           ),
                                         ),
                                       ],
@@ -5921,6 +6074,10 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                             enableSearch: true,
                                             validator: (val) => (val == null || val.isEmpty) ? 'Select Spent For' : null,
                                             onSelected: _onSpentForSelected,
+                                            onCleared: () => setState(() {
+                                              _selectedSpentFor = null;
+                                              _customSpentForController.clear();
+                                            }),
                                           ),
                                         ),
                                       ],
@@ -6197,6 +6354,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                                       });
                                                     }
                                                   },
+                                                  onCleared: () => setState(() => recipient.name = ''),
                                                 ),
                                         ),
                                         const SizedBox(width: 6),
@@ -6247,25 +6405,89 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                   );
                                 }),
                                 const SizedBox(height: 8),
-                                // Event Tagging for Split Mode (Item #8)
-                                TextField(
-                                  controller: _eventTagController,
-                                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: textPrimary),
-                                  decoration: InputDecoration(
-                                    hintText: 'Event Tag (optional, e.g. Goa Trip, Dinner)',
-                                    hintStyle: TextStyle(fontSize: 12, color: textSecondary),
-                                    prefixIcon: const Icon(Icons.event_note_rounded, size: 17, color: Color(0xFF8B5CF6)),
-                                    isDense: true,
-                                    filled: true,
-                                    fillColor: inputBg,
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                                    enabledBorder: OutlineInputBorder(
+                                // Event Tagging Selector + Quick Chips for Split Mode (Item #2a)
+                                InkWell(
+                                  onTap: _openEventTagPickerSheet,
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Container(
+                                    height: 42,
+                                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                                    decoration: BoxDecoration(
+                                      color: inputBg,
                                       borderRadius: BorderRadius.circular(10),
-                                      borderSide: BorderSide(color: inputBorder, width: 1.1),
+                                      border: Border.all(
+                                        color: _eventTagController.text.trim().isNotEmpty
+                                            ? const Color(0xFF8B5CF6)
+                                            : inputBorder,
+                                        width: 1.1,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.event_note_rounded, size: 17, color: Color(0xFF8B5CF6)),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            _eventTagController.text.trim().isNotEmpty
+                                                ? _eventTagController.text.trim()
+                                                : 'Select or Create Event (optional)',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: _eventTagController.text.trim().isNotEmpty
+                                                  ? FontWeight.w700
+                                                  : FontWeight.normal,
+                                              color: _eventTagController.text.trim().isNotEmpty
+                                                  ? textPrimary
+                                                  : textSecondary,
+                                            ),
+                                          ),
+                                        ),
+                                        if (_eventTagController.text.trim().isNotEmpty)
+                                          GestureDetector(
+                                            onTap: () => setState(() => _eventTagController.clear()),
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(4),
+                                              child: Icon(Icons.close_rounded, size: 16, color: textSecondary),
+                                            ),
+                                          )
+                                        else
+                                          Icon(Icons.arrow_drop_down_rounded, size: 20, color: textSecondary),
+                                      ],
                                     ),
                                   ),
                                 ),
+                                if (_availableEventTags.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  SizedBox(
+                                    height: 30,
+                                    child: ListView.separated(
+                                      scrollDirection: Axis.horizontal,
+                                      itemCount: _availableEventTags.length,
+                                      separatorBuilder: (_, _) => const SizedBox(width: 6),
+                                      itemBuilder: (_, eIdx) {
+                                        final tag = _availableEventTags[eIdx];
+                                        final isSel = _eventTagController.text.trim() == tag;
+                                        return ChoiceChip(
+                                          label: Text(tag, style: const TextStyle(fontSize: 11)),
+                                          selected: isSel,
+                                          selectedColor: const Color(0xFF8B5CF6),
+                                          labelStyle: TextStyle(
+                                            fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
+                                            color: isSel ? Colors.white : textSecondary,
+                                          ),
+                                          visualDensity: VisualDensity.compact,
+                                          onSelected: (_) {
+                                            setState(() {
+                                              _eventTagController.text = isSel ? '' : tag;
+                                            });
+                                          },
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ],
                                 const SizedBox(height: 8),
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(6),

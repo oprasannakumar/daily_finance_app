@@ -81,7 +81,12 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
     super.initState();
     _tabController = TabController(length: 2, vsync: this)
       ..addListener(() {
-        if (mounted) setState(() {});
+        if (mounted) {
+          if (_tabController.index == 1) {
+            _filterCriteria.selectedFlows.remove('Transfer');
+          }
+          setState(() {});
+        }
       });
     final initialQuery = widget.initialSearchQuery?.trim();
     if (initialQuery != null && initialQuery.isNotEmpty) {
@@ -1197,7 +1202,10 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
                                 ),
                               ),
                             ),
-                            ...['All', 'Withdraw', 'Deposit', 'Transfer'].map((flow) {
+                            ...(_tabController.index == 1
+                                    ? ['All', 'Withdraw', 'Deposit']
+                                    : ['All', 'Withdraw', 'Deposit', 'Transfer'])
+                                .map((flow) {
                               final isSelected = flow == 'All'
                                   ? _filterCriteria.selectedFlows.isEmpty
                                   : _filterCriteria.selectedFlows.contains(flow);
@@ -1374,20 +1382,22 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
                               ],
                             ),
                           ),
-                          Container(height: 22, width: 1, color: colors.inputBorder),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                const Text('Transfer', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF8B5CF6))),
-                                Text(
-                                  '₹${IndianCurrency.formatSmart(totalTransfer)}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: Color(0xFF8B5CF6)),
-                                ),
-                              ],
+                          if (_tabController.index == 0) ...[
+                            Container(height: 22, width: 1, color: colors.inputBorder),
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  const Text('Transfer', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF8B5CF6))),
+                                  Text(
+                                    '₹${IndianCurrency.formatSmart(totalTransfer)}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: Color(0xFF8B5CF6)),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
+                          ],
                           Container(height: 22, width: 1, color: colors.inputBorder),
                           Expanded(
                             child: Column(

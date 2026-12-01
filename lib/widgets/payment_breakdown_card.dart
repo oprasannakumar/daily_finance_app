@@ -207,6 +207,14 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
                         });
                         widget.onChanged();
                       },
+                      onCleared: () {
+                        setState(() {
+                          widget.breakdown.paymentType = null;
+                          widget.breakdown.account = null;
+                          widget.breakdown.otherAccountText = null;
+                        });
+                        widget.onChanged();
+                      },
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -247,6 +255,14 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
                               widget.breakdown.otherAccountText = null;
                             });
                           }
+                          widget.onChanged();
+                        },
+                        onCleared: () {
+                          setState(() {
+                            widget.breakdown.account = null;
+                            widget.breakdown.otherAccountText = null;
+                            _otherAccountController.clear();
+                          });
                           widget.onChanged();
                         },
                       ),

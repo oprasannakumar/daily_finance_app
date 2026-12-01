@@ -387,7 +387,15 @@ class _VaultScreenState extends State<VaultScreen> {
                       FilledButton.icon(
                         onPressed: () async {
                           final title = titleCtrl.text.trim();
-                          if (title.isEmpty) return;
+                          if (title.isEmpty) {
+                            TopIslandToast.show(
+                              sheetCtx,
+                              message: 'Please enter a Form Name first',
+                              backgroundColor: const Color(0xFFEF4444),
+                              icon: Icons.warning_amber_rounded,
+                            );
+                            return;
+                          }
                           final finalFields = fields.map((f) {
                             final lbl = labelCtrls[f.id]?.text.trim() ?? '';
                             return VaultFieldDef(
@@ -413,6 +421,14 @@ class _VaultScreenState extends State<VaultScreen> {
                           });
                           await _persistVault();
                           if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
+                          if (mounted) {
+                            TopIslandToast.show(
+                              context,
+                              message: 'Saved form "${template.title}"',
+                              backgroundColor: const Color(0xFF10B981),
+                              icon: Icons.check_circle_outline_rounded,
+                            );
+                          }
                         },
                         icon: const Icon(Icons.check_rounded, size: 18),
                         label: const Text('Save Form'),

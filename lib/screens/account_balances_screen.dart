@@ -1519,31 +1519,9 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                card,
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: textPrimary),
-                              ),
-                              if (isShared && sharedGroup != null && sharedGroup.isNotEmpty) ...[
-                                const SizedBox(height: 1),
-                                Row(
-                                  children: [
-                                    const Icon(Icons.group_work_rounded, size: 12, color: Color(0xFF6366F1)),
-                                    const SizedBox(width: 3),
-                                    Text(
-                                      'Shared: $sharedGroup',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: Color(0xFF6366F1),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ],
+                          child: Text(
+                            card,
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: textPrimary),
                           ),
                         ),
                         Container(
@@ -2052,19 +2030,9 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            card,
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: textPrimary),
-                          ),
-                          if (isShared && _ccGroupControllers[card]?.text.isNotEmpty == true)
-                            Text(
-                              'Shared: ${_ccGroupControllers[card]!.text}',
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF6366F1)),
-                            ),
-                        ],
+                      child: Text(
+                        card,
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: textPrimary),
                       ),
                     ),
                     Container(
@@ -2100,46 +2068,68 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
 
                 const SizedBox(height: 10),
 
-                // Limit Mode Selector: Single Toggle (Standalone / Shared Group - Item #9)
+                // Limit Mode Selector: Compact Segmented Pill (Standalone / Shared - Item #6)
                 Row(
                   children: [
                     Text('Limit Mode:', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: textSecondary)),
                     const SizedBox(width: 8),
-                    Text(
-                      'Standalone',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: !isShared ? FontWeight.bold : FontWeight.w500,
-                        color: !isShared ? const Color(0xFF6366F1) : textSecondary,
+                    Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                    ),
-                    SizedBox(
-                      height: 28,
-                      width: 44,
-                      child: Transform.scale(
-                        scale: 0.72,
-                        child: Switch.adaptive(
-                          value: isShared,
-                          activeTrackColor: const Color(0xFF6366F1),
-                          onChanged: (selected) {
-                            setState(() {
-                              _ccIsShared[card] = selected;
-                              if (selected && (_ccGroupControllers[card]?.text.isEmpty ?? true)) {
-                                final parts = card.split(' ');
-                                _ccGroupControllers[card]?.text =
-                                    parts.isNotEmpty ? '${parts.first} Bank Cards' : 'Shared Cards';
-                              }
-                            });
-                          },
-                        ),
-                      ),
-                    ),
-                    Text(
-                      'Shared Group',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: isShared ? FontWeight.bold : FontWeight.w500,
-                        color: isShared ? const Color(0xFF6366F1) : textSecondary,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => setState(() => _ccIsShared[card] = false),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: !isShared ? const Color(0xFF6366F1) : Colors.transparent,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                'Standalone',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: !isShared ? Colors.white : textSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () {
+                              setState(() {
+                                _ccIsShared[card] = true;
+                                if (_ccGroupControllers[card]?.text.isEmpty ?? true) {
+                                  final parts = card.split(' ');
+                                  _ccGroupControllers[card]?.text =
+                                      parts.isNotEmpty ? '${parts.first} Bank Cards' : 'Shared Cards';
+                                }
+                              });
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: isShared ? const Color(0xFF6366F1) : Colors.transparent,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                'Shared',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: isShared ? Colors.white : textSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
