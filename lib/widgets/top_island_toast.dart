@@ -23,16 +23,16 @@ class TopIslandToast {
     _activeEntry?.remove();
     _activeEntry = null;
 
-    final topPadding = MediaQuery.of(context).padding.top;
+    final statusTop = MediaQuery.viewPaddingOf(overlay.context).top;
     final accent = backgroundColor ?? const Color(0xFF6366F1);
     final hasAction = actionLabel != null && onAction != null;
 
     late OverlayEntry entry;
     entry = OverlayEntry(
       builder: (ctx) => Positioned(
-        top: topPadding + 6,
-        left: 20,
-        right: 20,
+        top: statusTop + 8,
+        left: 56,
+        right: 56,
         child: IgnorePointer(
           ignoring: !hasAction,
           child: Center(
