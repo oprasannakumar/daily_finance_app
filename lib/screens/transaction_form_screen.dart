@@ -9,7 +9,6 @@ import '../models/transaction_model.dart';
 import '../models/account_balance_model.dart';
 import '../utils/currency_formatter.dart';
 import '../services/storage_service.dart';
-import '../services/auto_rule_engine.dart';
 import '../services/ai_transaction_service.dart';
 import '../services/google_auth_service.dart';
 import '../services/google_sheets_service.dart';
@@ -1284,22 +1283,18 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     }
   }
 
-  String? _lastAppliedRuleName;
-
   void _onNarrationChanged() {
     _syncFromAmountToToAmountIfClearedCardBill();
     if (_suppressTemplateSuggestions) {
       return;
     }
     _narrationDebounce?.cancel();
-    _narrationDebounce = Timer(const Duration(milliseconds: 120), () async {
+    _narrationDebounce = Timer(const Duration(milliseconds: 120), () {
       if (!mounted || _suppressTemplateSuggestions) return;
-      final rawText = _narrationController.text.trim();
-      final query = rawText.toLowerCase();
+      final query = _narrationController.text.trim().toLowerCase();
       setState(() {
         if (query.isEmpty) {
           _matchingTemplates = [];
-          _lastAppliedRuleName = null;
         } else {
           _matchingTemplates = _allTemplates.where((t) {
             return t.name.toLowerCase().contains(query) ||
@@ -1307,40 +1302,6 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
           }).toList();
         }
       });
-
-      if (query.length >= 2 && !_suppressTemplateSuggestions) {
-        final match = await AutoRuleEngine.instance.evaluate(
-          narration: rawText,
-          amount: _totalAmount,
-          recentTransactions: _storage.cachedTransactionsSync ?? const [],
-        );
-        if (!mounted || match == null || match.isFromPattern) return;
-        if (_lastAppliedRuleName == match.ruleName) return;
-        setState(() {
-          _lastAppliedRuleName = match.ruleName;
-          if (_flow == null && match.flow != null) _flow = match.flow;
-          if (_selectedPurpose == null && match.purpose != null && _purposes.contains(match.purpose)) {
-            _selectedPurpose = match.purpose;
-          }
-          if (_selectedSpentFor == null && match.spentFor != null && _spentFors.contains(match.spentFor)) {
-            _selectedSpentFor = match.spentFor;
-          }
-          if (_breakdowns.isNotEmpty) {
-            if (_breakdowns[0].paymentType == null && match.paymentType != null) {
-              _breakdowns[0].paymentType = match.paymentType;
-            }
-            if (_breakdowns[0].account == null && match.account != null) {
-              _breakdowns[0].account = match.account;
-            }
-          }
-        });
-        TopIslandToast.show(
-          context,
-          message: 'Rule applied: ${match.ruleName}',
-          backgroundColor: const Color(0xFF6366F1),
-          icon: Icons.auto_fix_high_rounded,
-        );
-      }
     });
   }
 

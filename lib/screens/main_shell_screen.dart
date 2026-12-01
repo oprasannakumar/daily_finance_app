@@ -4,7 +4,6 @@ import '../services/quick_nav_controller.dart';
 import '../widgets/ai_settings_dialog.dart';
 import '../widgets/app_top_bar_controls.dart';
 import 'account_balances_screen.dart';
-import 'auto_rules_screen.dart';
 import 'borrowers_ledger_screen.dart';
 import 'emi_manager_screen.dart';
 import 'financial_health_dashboard_screen.dart';
@@ -167,14 +166,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
         break;
       case 'API Keys':
         showAiSettingsDialog(context);
-        break;
-      case 'Auto-Rules':
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            settings: const RouteSettings(name: 'Auto-Rules'),
-            builder: (_) => const AutoRulesScreen(),
-          ),
-        );
         break;
       case 'Vault':
         Navigator.of(context).push(

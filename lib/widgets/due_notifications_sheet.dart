@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../models/account_balance_model.dart';
 import '../models/transaction_model.dart';
 import '../services/quick_nav_controller.dart';
-import '../services/reminder_calendar_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
@@ -142,20 +141,6 @@ class _DueNotificationsBellButtonState extends State<DueNotificationsBellButton>
                               ],
                             ],
                           ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.notifications_active_outlined, size: 20, color: Color(0xFF6366F1)),
-                          tooltip: 'Sync Android Reminders',
-                          onPressed: () async {
-                            final count = await ReminderCalendarService.instance.syncUpcomingReminders();
-                            if (!ctx.mounted) return;
-                            TopIslandToast.show(
-                              ctx,
-                              message: 'Synced $count Android reminder(s)',
-                              backgroundColor: const Color(0xFF6366F1),
-                              icon: Icons.notifications_active_rounded,
-                            );
-                          },
                         ),
                         IconButton(
                           icon: const Icon(Icons.close, size: 20),
@@ -392,18 +377,6 @@ class _DueNotificationsBellButtonState extends State<DueNotificationsBellButton>
                                         Row(
                                           mainAxisAlignment: MainAxisAlignment.end,
                                           children: [
-                                            IconButton(
-                                              icon: const Icon(Icons.event_available_rounded, size: 18, color: Color(0xFF6366F1)),
-                                              tooltip: 'Add to Android Calendar',
-                                              visualDensity: VisualDensity.compact,
-                                              onPressed: () async {
-                                                await ReminderCalendarService.instance.addEventToAndroidCalendar(
-                                                  title: 'Pay ${bill.cardName} Card Bill (₹${IndianCurrency.formatSmart(bill.remainingDue)})',
-                                                  description: 'Billed: ₹${IndianCurrency.format(bill.billedAmount)}, Remaining Due: ₹${IndianCurrency.format(bill.remainingDue)}',
-                                                  date: bill.dueDate,
-                                                );
-                                              },
-                                            ),
                                             OutlinedButton.icon(
                                               style: OutlinedButton.styleFrom(
                                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

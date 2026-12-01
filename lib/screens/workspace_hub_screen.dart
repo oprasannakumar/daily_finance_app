@@ -354,51 +354,6 @@ class _WorkspaceHubScreenState extends State<WorkspaceHubScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
-              InkWell(
-                onTap: () => _open('Auto-Rules'),
-                borderRadius: BorderRadius.circular(18),
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: glassTileDecoration(
-                    context,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
-                          ),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: const Icon(Icons.auto_fix_high_rounded, color: Colors.white, size: 22),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Auto-Rules Engine',
-                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Auto-classify Flow, Purpose, Spent For & Accounts',
-                              style: TextStyle(fontSize: 12, color: colors.textSecondary),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(Icons.chevron_right_rounded, color: colors.textSecondary),
-                    ],
-                  ),
-                ),
-              ),
             ],
           ),
         ),

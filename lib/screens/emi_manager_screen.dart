@@ -4,7 +4,6 @@ import '../models/emi_plan_model.dart';
 import '../models/transaction_model.dart';
 import '../services/google_sheets_service.dart';
 import '../services/quick_nav_controller.dart';
-import '../services/reminder_calendar_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
@@ -819,12 +818,6 @@ class _EmiManagerScreenState extends State<EmiManagerScreen> with SingleTickerPr
                         } else if (action == 'pause') {
                           await _storage.saveRecurringTransaction(r.copyWith(isPaused: !r.isPaused));
                           await _loadRecurrings();
-                        } else if (action == 'calendar') {
-                          await ReminderCalendarService.instance.addEventToAndroidCalendar(
-                            title: 'Recurring: ${r.narration.isNotEmpty ? r.narration : r.purpose} (₹${IndianCurrency.formatSmart(r.totalAmount)})',
-                            description: 'Frequency: ${r.frequency} · Purpose: ${r.purpose}',
-                            date: r.nextDueDate,
-                          );
                         } else if (action == 'delete') {
                           await _storage.deleteRecurringTransaction(r.id);
                           await _loadRecurrings();
@@ -833,7 +826,6 @@ class _EmiManagerScreenState extends State<EmiManagerScreen> with SingleTickerPr
                       itemBuilder: (_) => [
                         const PopupMenuItem(value: 'load', child: Text('Load into Form')),
                         const PopupMenuItem(value: 'edit', child: Text('Edit Rule')),
-                        const PopupMenuItem(value: 'calendar', child: Text('Add to Calendar')),
                         PopupMenuItem(value: 'pause', child: Text(r.isPaused ? 'Resume Rule' : 'Pause Rule')),
                         const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
                       ],
@@ -1141,18 +1133,6 @@ class _EmiManagerScreenState extends State<EmiManagerScreen> with SingleTickerPr
                             style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: coral),
                           ),
                         ],
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.event_available_rounded, size: 18, color: Color(0xFF6366F1)),
-                        tooltip: 'Add Due Date to Calendar',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () {
-                          ReminderCalendarService.instance.addEventToAndroidCalendar(
-                            title: 'EMI #${nextDue.installmentNumber}: ${plan.title} (₹${IndianCurrency.formatSmart(nextDue.totalDueWithTax)})',
-                            description: 'Account: ${plan.account} · Installment ${nextDue.installmentNumber}/${plan.tenureMonths}',
-                            date: nextDue.billingDate,
-                          );
-                        },
                       ),
                       ElevatedButton(
                         style: ElevatedButton.styleFrom(
