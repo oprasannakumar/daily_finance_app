@@ -327,6 +327,12 @@ class _FacetedFilterSheetState extends State<FacetedFilterSheet> {
           _criteria.startDate = monthStart;
           _criteria.endDate = today;
           break;
+        case 'Last Month':
+          final lastMonthStart = DateTime(today.year, today.month - 1, 1);
+          final lastMonthEnd = DateTime(today.year, today.month, 0);
+          _criteria.startDate = lastMonthStart;
+          _criteria.endDate = lastMonthEnd;
+          break;
       }
     });
   }
@@ -699,7 +705,7 @@ class _FacetedFilterSheetState extends State<FacetedFilterSheet> {
     Color primaryColor,
     Color borderColor,
   ) {
-    final presets = ['All Time', 'Today', 'Yesterday', 'This Week', 'This Month', 'Custom'];
+    final presets = ['All Time', 'Today', 'Yesterday', 'This Week', 'This Month', 'Last Month', 'Custom'];
     final baseSubset = _getSubsetExcluding(FilterCategory.date);
 
     // Calculate count of transactions in each preset
@@ -731,6 +737,13 @@ class _FacetedFilterSheetState extends State<FacetedFilterSheet> {
         presetCounts[p] = baseSubset.where((t) {
           final d = sanitizeDateYear(t.date);
           return !d.isBefore(monthStart) && !d.isAfter(today.add(const Duration(hours: 23, minutes: 59)));
+        }).length;
+      } else if (p == 'Last Month') {
+        final lastMonthStart = DateTime(today.year, today.month - 1, 1);
+        final lastMonthEnd = DateTime(today.year, today.month, 0, 23, 59, 59);
+        presetCounts[p] = baseSubset.where((t) {
+          final d = sanitizeDateYear(t.date);
+          return !d.isBefore(lastMonthStart) && !d.isAfter(lastMonthEnd);
         }).length;
       } else {
         presetCounts[p] = baseSubset.length;

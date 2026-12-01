@@ -8,6 +8,7 @@ import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/borrower_export_dialog.dart';
 import '../widgets/glass_surface.dart';
+import '../widgets/top_island_toast.dart';
 import '../widgets/transaction_details_dialog.dart';
 
 class BorrowerDetailScreen extends StatefulWidget {
@@ -55,6 +56,135 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
     setState(() {
       _entries = _filterForBorrower(all);
     });
+  }
+
+  Future<void> _openSettleOptionsSheet(double net) async {
+    final isReceivable = net > 0;
+    final settleAmt = net.abs();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = AppThemeColors.of(context);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: isDark ? const Color(0xFF151932) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) {
+        return Padding(
+          padding: EdgeInsets.fromLTRB(18, 14, 18, MediaQuery.of(sheetCtx).padding.bottom + 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: colors.textSecondary.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              Text(
+                'Settle ₹${IndianCurrency.formatSmart(settleAmt)}',
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Choose how you want to settle this balance with ${widget.borrowerName}:',
+                style: TextStyle(fontSize: 12.5, color: colors.textSecondary),
+              ),
+              const SizedBox(height: 14),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: colors.inputBorder),
+                ),
+                leading: CircleAvatar(
+                  backgroundColor: const Color(0xFF10B981).withValues(alpha: 0.14),
+                  child: const Icon(Icons.payments_outlined, color: Color(0xFF10B981)),
+                ),
+                title: const Text('Record Payment Transaction', style: TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(
+                  isReceivable
+                      ? 'Log actual money received into your bank/cash/wallet'
+                      : 'Log actual money paid from your bank/cash/wallet',
+                  style: TextStyle(fontSize: 11.5, color: colors.textSecondary),
+                ),
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  QuickNavController.instance.openEntryWithDraft(
+                    EntryDraft(
+                      flow: isReceivable ? 'Deposit' : 'Withdraw',
+                      purpose: isReceivable ? 'Loan Repayment Received' : 'Loan Settlement',
+                      spentFor: 'Split',
+                      amount: settleAmt,
+                      narration: isReceivable
+                          ? 'Settlement from ${widget.borrowerName}'
+                          : 'Settlement to ${widget.borrowerName}',
+                      splitBorrower: widget.borrowerName,
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 10),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: const Color(0xFF8B5CF6).withValues(alpha: 0.45)),
+                ),
+                tileColor: const Color(0xFF8B5CF6).withValues(alpha: 0.06),
+                leading: CircleAvatar(
+                  backgroundColor: const Color(0xFF8B5CF6).withValues(alpha: 0.16),
+                  child: const Icon(Icons.done_all_rounded, color: Color(0xFF8B5CF6)),
+                ),
+                title: const Text("I'm Settling It (No Payment)", style: TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(
+                  'Clear this balance without affecting your bank, cash, or wallet balances',
+                  style: TextStyle(fontSize: 11.5, color: colors.textSecondary),
+                ),
+                onTap: () async {
+                  Navigator.of(sheetCtx).pop();
+                  final now = DateTime.now();
+                  final tx = FinanceTransaction(
+                    date: now,
+                    referenceId: FinanceTransaction.generateReferenceId(now),
+                    narration: 'Self-settled without payment (${widget.borrowerName})',
+                    flow: isReceivable ? 'Deposit' : 'Withdraw',
+                    invoice: '',
+                    purpose: 'Self-Settled',
+                    spentFor: 'Split',
+                    breakdowns: const [],
+                    totalAmount: 0.0,
+                    isSplitMode: true,
+                    splitRecipients: [
+                      SplitRecipient(
+                        name: widget.borrowerName,
+                        amount: settleAmt,
+                        percentage: 100.0,
+                        isPersonal: false,
+                      ),
+                    ],
+                  );
+                  await StorageService.instance.saveTransaction(tx);
+                  _reload();
+                  if (!mounted) return;
+                  TopIslandToast.show(
+                    context,
+                    message: 'Settled ₹${IndianCurrency.formatSmart(settleAmt)} without payment',
+                    backgroundColor: const Color(0xFF8B5CF6),
+                    icon: Icons.done_all_rounded,
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   void _copyStatementSummary(double given, double received, double net) {
@@ -308,21 +438,7 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
                       padding: const EdgeInsets.symmetric(vertical: 11),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    onPressed: () {
-                      final isReceivable = net > 0;
-                      QuickNavController.instance.openEntryWithDraft(
-                        EntryDraft(
-                          flow: isReceivable ? 'Deposit' : 'Withdraw',
-                          purpose: isReceivable ? 'Loan Repayment Received' : 'Loan Settlement',
-                          spentFor: 'Split',
-                          amount: net.abs(),
-                          narration: isReceivable
-                              ? 'Settlement from ${widget.borrowerName}'
-                              : 'Settlement to ${widget.borrowerName}',
-                          splitBorrower: widget.borrowerName,
-                        ),
-                      );
-                    },
+                    onPressed: () => _openSettleOptionsSheet(net),
                   ),
                 ),
                 const SizedBox(width: 8),

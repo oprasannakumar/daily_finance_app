@@ -394,6 +394,12 @@ class _BorrowerFacetedFilterSheetState extends State<BorrowerFacetedFilterSheet>
           _criteria.startDate = monthStart;
           _criteria.endDate = today;
           break;
+        case 'Last Month':
+          final lastMonthStart = DateTime(today.year, today.month - 1, 1);
+          final lastMonthEnd = DateTime(today.year, today.month, 0);
+          _criteria.startDate = lastMonthStart;
+          _criteria.endDate = lastMonthEnd;
+          break;
       }
     });
   }
@@ -742,7 +748,7 @@ class _BorrowerFacetedFilterSheetState extends State<BorrowerFacetedFilterSheet>
     Color primaryColor,
     Color borderColor,
   ) {
-    final presets = ['All Time', 'Today', 'Yesterday', 'This Week', 'This Month', 'Custom'];
+    final presets = ['All Time', 'Today', 'Yesterday', 'This Week', 'This Month', 'Last Month', 'Custom'];
     final baseSubset = _getSubsetExcluding(BorrowerFilterCategory.date);
 
     final Map<String, int> presetCounts = {};
@@ -773,6 +779,13 @@ class _BorrowerFacetedFilterSheetState extends State<BorrowerFacetedFilterSheet>
         presetCounts[p] = baseSubset.where((e) {
           final d = sanitizeDateYear(e.date);
           return !d.isBefore(monthStart) && !d.isAfter(DateTime(today.year, today.month, today.day, 23, 59, 59));
+        }).length;
+      } else if (p == 'Last Month') {
+        final lastMonthStart = DateTime(today.year, today.month - 1, 1);
+        final lastMonthEnd = DateTime(today.year, today.month, 0, 23, 59, 59);
+        presetCounts[p] = baseSubset.where((e) {
+          final d = sanitizeDateYear(e.date);
+          return !d.isBefore(lastMonthStart) && !d.isAfter(lastMonthEnd);
         }).length;
       } else {
         presetCounts[p] = baseSubset.length;

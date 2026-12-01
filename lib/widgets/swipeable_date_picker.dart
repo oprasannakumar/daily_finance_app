@@ -585,6 +585,11 @@ class _SwipeableDateRangePickerDialogState extends State<SwipeableDateRangePicke
         final end = nextM.subtract(const Duration(days: 1));
         Navigator.of(context).pop(DateRangePickerResult(start: start, end: end, presetName: 'This Month'));
         break;
+      case 'Last Month':
+        final start = DateTime(today.year, today.month - 1, 1);
+        final end = DateTime(today.year, today.month, 0);
+        Navigator.of(context).pop(DateRangePickerResult(start: start, end: end, presetName: 'Last Month'));
+        break;
     }
   }
 
@@ -776,7 +781,7 @@ class _SwipeableDateRangePickerDialogState extends State<SwipeableDateRangePicke
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
-                    children: ['All Time', 'Today', 'Yesterday', 'This Week', 'This Month'].map((preset) {
+                    children: ['All Time', 'Today', 'Yesterday', 'This Week', 'This Month', 'Last Month'].map((preset) {
                       final isSelected = widget.currentPreset == preset;
                       return Padding(
                         padding: const EdgeInsets.only(right: 6.0),
