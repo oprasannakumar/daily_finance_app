@@ -45,10 +45,14 @@ class PopupSelectField extends FormField<String> {
                     items: items,
                     selectedItem: selectedValue,
                     enableSearch: enableSearch || items.length > 5,
+                    allowClear: hasValue && onCleared != null,
                   ),
                 );
 
-                if (chosen != null) {
+                if (chosen == _SelectPopupDialog.clearSentinel) {
+                  state.didChange(null);
+                  onCleared?.call();
+                } else if (chosen != null) {
                   state.didChange(chosen);
                   onSelected(chosen);
                 }
@@ -84,24 +88,6 @@ class PopupSelectField extends FormField<String> {
                       ),
                     ),
                     const SizedBox(width: 4),
-                    if (hasValue && onCleared != null) ...[
-                      GestureDetector(
-                        onTap: () {
-                          state.didChange(null);
-                          onCleared();
-                        },
-                        behavior: HitTestBehavior.opaque,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-                          child: Icon(
-                            Icons.close_rounded,
-                            size: 16,
-                            color: isDark ? Colors.white60 : const Color(0xFF64748B),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 2),
-                    ],
                     Icon(
                       Icons.arrow_drop_down_rounded,
                       size: 20,
@@ -132,16 +118,20 @@ class _PopupSelectFieldState extends FormFieldState<String> {
 }
 
 class _SelectPopupDialog extends StatefulWidget {
+  static const String clearSentinel = '__POPUP_CLEAR_SELECTION__';
+
   final String title;
   final List<String> items;
   final String? selectedItem;
   final bool enableSearch;
+  final bool allowClear;
 
   const _SelectPopupDialog({
     required this.title,
     required this.items,
     required this.selectedItem,
     required this.enableSearch,
+    this.allowClear = false,
   });
 
   @override
@@ -302,6 +292,43 @@ class _SelectPopupDialogState extends State<_SelectPopupDialog> {
 
                   Divider(height: 12, thickness: 1, color: dividerColor),
 
+                  if (widget.allowClear)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => Navigator.of(context).pop(_SelectPopupDialog.clearSentinel),
+                        child: CustomPaint(
+                          painter: _DashedBorderPainter(
+                            color: const Color(0xFFEF4444).withValues(alpha: 0.7),
+                            radius: 14,
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEF4444).withValues(alpha: isDark ? 0.12 : 0.05),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: const Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.block_rounded, size: 17, color: Color(0xFFEF4444)),
+                                SizedBox(width: 8),
+                                Text(
+                                  'Clear / Remove Selection',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFFEF4444),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
                   Flexible(
                     child: _filteredItems.isEmpty
                         ? Padding(
@@ -373,4 +400,35 @@ class _SelectPopupDialogState extends State<_SelectPopupDialog> {
       ),
     );
   }
+}
+
+class _DashedBorderPainter extends CustomPainter {
+  final Color color;
+  final double radius;
+
+  _DashedBorderPainter({required this.color, required this.radius});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.3
+      ..style = PaintingStyle.stroke;
+    final rrect = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius));
+    final path = Path()..addRRect(rrect);
+    const dashWidth = 5.0;
+    const dashSpace = 4.0;
+    for (final metric in path.computeMetrics()) {
+      double distance = 0.0;
+      while (distance < metric.length) {
+        final next = (distance + dashWidth).clamp(0.0, metric.length);
+        canvas.drawPath(metric.extractPath(distance, next), paint);
+        distance += dashWidth + dashSpace;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedBorderPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.radius != radius;
 }

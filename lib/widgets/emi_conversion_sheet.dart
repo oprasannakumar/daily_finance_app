@@ -41,7 +41,7 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
 
   late TextEditingController _titleController;
   late TextEditingController _totalAmountController;
-  late TextEditingController _bookingPrincipalController;
+  late TextEditingController _downPaymentController;
   late TextEditingController _roiController;
   late TextEditingController _tenureController;
   late TextEditingController _processingFeeController;
@@ -50,7 +50,8 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
 
   late DateTime _transactionDate;
   late DateTime _firstEmiDate;
-  bool _isPartialConversion = false;
+  bool _hasDownPayment = false;
+  int? _selectedDownPaymentPct;
   bool _isSaving = false;
 
   String? _linkedTransactionId;
@@ -75,7 +76,7 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
       _titleController = TextEditingController(text: plan.title);
       _selectedCreditCard = plan.account;
       _totalAmountController = TextEditingController(text: plan.totalTransactionAmount.toStringAsFixed(2));
-      _bookingPrincipalController = TextEditingController(text: plan.bookingPrincipal.toStringAsFixed(2));
+      _downPaymentController = TextEditingController(text: plan.nonEmiBalance.toStringAsFixed(2));
       _roiController = TextEditingController(text: plan.annualInterestRate.toStringAsFixed(2));
       _tenureController = TextEditingController(text: plan.tenureMonths.toString());
       _processingFeeController = TextEditingController(text: plan.processingFee.toStringAsFixed(2));
@@ -83,14 +84,14 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
       _notesController = TextEditingController(text: plan.notes ?? '');
       _transactionDate = plan.transactionDate;
       _firstEmiDate = plan.firstEmiDate;
-      _isPartialConversion = plan.isPartialConversion;
+      _hasDownPayment = plan.isPartialConversion;
       _linkedTransactionId = plan.linkedTransactionId;
       _linkedTransactionRef = plan.linkedTransactionRef;
       _installments = plan.installments.map((it) => it.copyWith()).toList();
     } else if (tx != null) {
       _titleController = TextEditingController(text: tx.narration.isNotEmpty ? tx.narration : 'Credit Card EMI');
       _totalAmountController = TextEditingController(text: tx.totalAmount.toStringAsFixed(2));
-      _bookingPrincipalController = TextEditingController(text: tx.totalAmount.toStringAsFixed(2));
+      _downPaymentController = TextEditingController(text: '0.00');
       _roiController = TextEditingController(text: '17.0');
       _tenureController = TextEditingController(text: '6');
       _processingFeeController = TextEditingController(text: '45.00');
@@ -98,7 +99,7 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
       _notesController = TextEditingController(text: 'Converted from Tx: ${tx.referenceId}');
       _transactionDate = tx.date;
       _firstEmiDate = EmiPlan.addMonthsClamped(tx.date, 1);
-      _isPartialConversion = false;
+      _hasDownPayment = false;
       _linkedTransactionId = tx.id;
       _linkedTransactionRef = tx.referenceId;
       _linkedTransactionNarration = tx.narration;
@@ -106,7 +107,7 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
     } else {
       _titleController = TextEditingController(text: 'Credit Card EMI');
       _totalAmountController = TextEditingController(text: '10000.00');
-      _bookingPrincipalController = TextEditingController(text: '10000.00');
+      _downPaymentController = TextEditingController(text: '0.00');
       _roiController = TextEditingController(text: '17.0');
       _tenureController = TextEditingController(text: '6');
       _processingFeeController = TextEditingController(text: '45.00');
@@ -114,7 +115,7 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
       _notesController = TextEditingController();
       _transactionDate = DateTime.now();
       _firstEmiDate = EmiPlan.addMonthsClamped(DateTime.now(), 1);
-      _isPartialConversion = false;
+      _hasDownPayment = false;
       _recalculateMathematicalSchedule();
     }
 
@@ -190,8 +191,8 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
       _transactionDate = tx.date;
       _firstEmiDate = EmiPlan.addMonthsClamped(tx.date, 1);
       _totalAmountController.text = tx.totalAmount.toStringAsFixed(2);
-      if (!_isPartialConversion) {
-        _bookingPrincipalController.text = tx.totalAmount.toStringAsFixed(2);
+      if (_hasDownPayment && _selectedDownPaymentPct != null) {
+        _downPaymentController.text = (tx.totalAmount * _selectedDownPaymentPct! / 100).toStringAsFixed(2);
       }
       _notesController.text = 'Converted from Tx: ${tx.referenceId}';
       _recalculateMathematicalSchedule();
@@ -392,7 +393,7 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
   void dispose() {
     _titleController.dispose();
     _totalAmountController.dispose();
-    _bookingPrincipalController.dispose();
+    _downPaymentController.dispose();
     _roiController.dispose();
     _tenureController.dispose();
     _processingFeeController.dispose();
@@ -402,11 +403,12 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
   }
 
   double get _totalTxAmount => double.tryParse(_totalAmountController.text.trim()) ?? 0.0;
-  double get _bookingPrincipal {
-    if (!_isPartialConversion) return _totalTxAmount;
-    return double.tryParse(_bookingPrincipalController.text.trim()) ?? _totalTxAmount;
+  double get _downPayment {
+    if (!_hasDownPayment) return 0.0;
+    return (double.tryParse(_downPaymentController.text.trim()) ?? 0.0).clamp(0.0, _totalTxAmount);
   }
-  double get _nonEmiBalance => (_totalTxAmount - _bookingPrincipal).clamp(0.0, double.infinity);
+  double get _bookingPrincipal => (_totalTxAmount - _downPayment).clamp(0.0, double.infinity);
+  double get _nonEmiBalance => _downPayment;
   double get _roi => double.tryParse(_roiController.text.trim()) ?? 17.0;
   int get _tenure => int.tryParse(_tenureController.text.trim()) ?? 6;
   double get _processingFee => double.tryParse(_processingFeeController.text.trim()) ?? 0.0;
@@ -1037,8 +1039,10 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
                                   isDense: true,
                                 ),
                                 onChanged: (v) {
-                                  if (!_isPartialConversion) {
-                                    _bookingPrincipalController.text = v;
+                                  if (_hasDownPayment && _selectedDownPaymentPct != null) {
+                                    final tot = double.tryParse(v.trim()) ?? 0.0;
+                                    _downPaymentController.text =
+                                        (tot * _selectedDownPaymentPct! / 100).toStringAsFixed(2);
                                   }
                                   _recalculateMathematicalSchedule();
                                 },
@@ -1053,27 +1057,31 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
                         ),
                         const SizedBox(height: 10),
 
-                        // Switch for partial conversion
+                        // Switch for Down Payment
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text('Partial Conversion',
+                                Text('Down Payment',
                                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: textPrimary)),
-                                Text('Only convert a portion into EMI',
+                                Text('Pay a portion upfront and finance the rest',
                                     style: TextStyle(fontSize: 11, color: textSecondary)),
                               ],
                             ),
                             Switch(
-                              value: _isPartialConversion,
+                              value: _hasDownPayment,
                               activeThumbColor: coral,
                               onChanged: (val) {
                                 setState(() {
-                                  _isPartialConversion = val;
+                                  _hasDownPayment = val;
                                   if (!val) {
-                                    _bookingPrincipalController.text = _totalAmountController.text;
+                                    _selectedDownPaymentPct = null;
+                                    _downPaymentController.text = '0.00';
+                                  } else if ((double.tryParse(_downPaymentController.text.trim()) ?? 0) <= 0) {
+                                    _selectedDownPaymentPct = 20;
+                                    _downPaymentController.text = (_totalTxAmount * 0.20).toStringAsFixed(2);
                                   }
                                   _recalculateMathematicalSchedule();
                                 });
@@ -1082,24 +1090,75 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
                           ],
                         ),
 
-                        if (_isPartialConversion) ...[
-                          const SizedBox(height: 10),
+                        if (_hasDownPayment) ...[
+                          const SizedBox(height: 8),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [10, 20, 25, 50].map((pct) {
+                                final isSel = _selectedDownPaymentPct == pct;
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: ChoiceChip(
+                                    label: Text('$pct%', style: const TextStyle(fontSize: 11.5)),
+                                    selected: isSel,
+                                    selectedColor: coral,
+                                    labelStyle: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: isSel ? Colors.white : textPrimary,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                    onSelected: (_) {
+                                      setState(() {
+                                        _selectedDownPaymentPct = pct;
+                                        _downPaymentController.text =
+                                            (_totalTxAmount * pct / 100).toStringAsFixed(2);
+                                        _recalculateMathematicalSchedule();
+                                      });
+                                    },
+                                  ),
+                                );
+                              }).toList()
+                                ..add(
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: ChoiceChip(
+                                      label: const Text('Custom', style: TextStyle(fontSize: 11.5)),
+                                      selected: _selectedDownPaymentPct == null,
+                                      selectedColor: coral,
+                                      labelStyle: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        color: _selectedDownPaymentPct == null ? Colors.white : textPrimary,
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                      onSelected: (_) {
+                                        setState(() => _selectedDownPaymentPct = null);
+                                      },
+                                    ),
+                                  ),
+                                ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
                           TextFormField(
-                            controller: _bookingPrincipalController,
+                            controller: _downPaymentController,
                             keyboardType: const TextInputType.numberWithOptions(decimal: true),
                             style: TextStyle(color: textPrimary, fontSize: 14, fontWeight: FontWeight.w600),
                             decoration: InputDecoration(
-                              labelText: 'Booking Principal (Converted to EMI) (₹)',
-                              prefixIcon: const Icon(Icons.pie_chart, size: 18, color: coral),
+                              labelText: 'Down Payment Amount (₹)',
+                              prefixIcon: const Icon(Icons.payments_outlined, size: 18, color: coral),
                               border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                               isDense: true,
                             ),
-                            onChanged: (_) => _recalculateMathematicalSchedule(),
+                            onChanged: (_) {
+                              setState(() => _selectedDownPaymentPct = null);
+                              _recalculateMathematicalSchedule();
+                            },
                             validator: (v) {
-                              if (!_isPartialConversion) return null;
+                              if (!_hasDownPayment) return null;
                               final val = double.tryParse(v?.trim() ?? '');
-                              if (val == null || val <= 0) return 'Enter booking principal';
-                              if (val > _totalTxAmount) return 'Cannot exceed total swipe amount';
+                              if (val == null || val < 0) return 'Enter valid down payment';
+                              if (val >= _totalTxAmount) return 'Must be less than total amount';
                               return null;
                             },
                           ),
@@ -1116,7 +1175,7 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
-                                    'Non-EMI Balance: ₹${IndianCurrency.formatSmart(_nonEmiBalance)} (due on immediate statement)',
+                                    'Financed EMI Principal: ₹${IndianCurrency.formatSmart(_bookingPrincipal)} (Down Payment: ₹${IndianCurrency.formatSmart(_nonEmiBalance)})',
                                     style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.amber),
                                   ),
                                 ),

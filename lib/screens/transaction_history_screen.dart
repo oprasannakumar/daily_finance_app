@@ -669,7 +669,7 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
                       if (linkedPlan.isPartialConversion) ...[
                         const SizedBox(height: 2),
                         Text(
-                          'Non-EMI Due: ₹${IndianCurrency.format(linkedPlan.nonEmiBalance)}',
+                          'Down Payment: ₹${IndianCurrency.format(linkedPlan.nonEmiBalance)}',
                           style: const TextStyle(fontSize: 11.5, color: Colors.grey),
                         ),
                       ],

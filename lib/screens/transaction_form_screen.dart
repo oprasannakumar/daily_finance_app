@@ -1362,6 +1362,23 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                     onChanged: (_) => setSheetState(() {}),
                   ),
                   const SizedBox(height: 10),
+                  if (_eventTagController.text.trim().isNotEmpty) ...[
+                    ListTile(
+                      dense: true,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(color: const Color(0xFFEF4444).withValues(alpha: 0.45)),
+                      ),
+                      tileColor: const Color(0xFFEF4444).withValues(alpha: 0.08),
+                      leading: const Icon(Icons.block_rounded, color: Color(0xFFEF4444), size: 18),
+                      title: const Text(
+                        'Clear / Remove Selection',
+                        style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFEF4444)),
+                      ),
+                      onTap: () => Navigator.of(sheetCtx).pop('__CLEAR_EVENT__'),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   ListTile(
                     dense: true,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -1423,7 +1440,9 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       },
     );
     searchCtrl.dispose();
-    if (chosen != null && mounted) {
+    if (chosen == '__CLEAR_EVENT__' && mounted) {
+      setState(() => _eventTagController.clear());
+    } else if (chosen != null && mounted) {
       setState(() {
         _eventTagController.text = chosen;
         if (!_availableEventTags.contains(chosen)) {
@@ -6444,50 +6463,11 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                             ),
                                           ),
                                         ),
-                                        if (_eventTagController.text.trim().isNotEmpty)
-                                          GestureDetector(
-                                            onTap: () => setState(() => _eventTagController.clear()),
-                                            child: Padding(
-                                              padding: const EdgeInsets.all(4),
-                                              child: Icon(Icons.close_rounded, size: 16, color: textSecondary),
-                                            ),
-                                          )
-                                        else
-                                          Icon(Icons.arrow_drop_down_rounded, size: 20, color: textSecondary),
+                                        Icon(Icons.arrow_drop_down_rounded, size: 20, color: textSecondary),
                                       ],
                                     ),
                                   ),
                                 ),
-                                if (_availableEventTags.isNotEmpty) ...[
-                                  const SizedBox(height: 6),
-                                  SizedBox(
-                                    height: 30,
-                                    child: ListView.separated(
-                                      scrollDirection: Axis.horizontal,
-                                      itemCount: _availableEventTags.length,
-                                      separatorBuilder: (_, _) => const SizedBox(width: 6),
-                                      itemBuilder: (_, eIdx) {
-                                        final tag = _availableEventTags[eIdx];
-                                        final isSel = _eventTagController.text.trim() == tag;
-                                        return ChoiceChip(
-                                          label: Text(tag, style: const TextStyle(fontSize: 11)),
-                                          selected: isSel,
-                                          selectedColor: const Color(0xFF8B5CF6),
-                                          labelStyle: TextStyle(
-                                            fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
-                                            color: isSel ? Colors.white : textSecondary,
-                                          ),
-                                          visualDensity: VisualDensity.compact,
-                                          onSelected: (_) {
-                                            setState(() {
-                                              _eventTagController.text = isSel ? '' : tag;
-                                            });
-                                          },
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                ],
                                 const SizedBox(height: 8),
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(6),

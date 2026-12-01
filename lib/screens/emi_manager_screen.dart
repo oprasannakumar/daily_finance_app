@@ -876,7 +876,7 @@ class _EmiManagerScreenState extends State<EmiManagerScreen> with SingleTickerPr
           ),
           const SizedBox(height: 6),
           Text(
-            'Convert credit card swipes with partial amounts, or create a custom plan with bank amortization details.',
+            'Convert credit card swipes with optional down payment, or create a custom plan with bank amortization details.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13, color: textSecondary),
           ),
@@ -1074,7 +1074,7 @@ class _EmiManagerScreenState extends State<EmiManagerScreen> with SingleTickerPr
                       Expanded(
                         child: Text.rich(
                           TextSpan(
-                            text: 'Partial: ',
+                            text: 'Financed: ',
                             style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.amber),
                             children: [
                               TextSpan(
@@ -1082,7 +1082,7 @@ class _EmiManagerScreenState extends State<EmiManagerScreen> with SingleTickerPr
                                 style: const TextStyle(fontWeight: FontWeight.w600),
                               ),
                               const TextSpan(
-                                text: '  •  Non-EMI Due: ',
+                                text: '  •  Down Payment: ',
                                 style: TextStyle(color: Colors.amber),
                               ),
                               TextSpan(

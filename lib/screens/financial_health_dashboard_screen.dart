@@ -35,6 +35,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
   DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
   bool _isYearlyTrend = false;
   int _trendPageOffset = 0;
+  int? _selectedTrendIndex;
 
   @override
   void initState() {
@@ -991,9 +992,15 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
       onHorizontalDragEnd: (details) {
         final v = details.primaryVelocity ?? 0;
         if (v > 200) {
-          setState(() => _trendPageOffset++);
+          setState(() {
+            _trendPageOffset++;
+            _selectedTrendIndex = null;
+          });
         } else if (v < -200 && _trendPageOffset > 0) {
-          setState(() => _trendPageOffset--);
+          setState(() {
+            _trendPageOffset--;
+            _selectedTrendIndex = null;
+          });
         }
       },
       child: Container(
@@ -1027,6 +1034,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
                         onTap: () => setState(() {
                           _isYearlyTrend = false;
                           _trendPageOffset = 0;
+                          _selectedTrendIndex = null;
                         }),
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -1049,6 +1057,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
                         onTap: () => setState(() {
                           _isYearlyTrend = true;
                           _trendPageOffset = 0;
+                          _selectedTrendIndex = null;
                         }),
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -1096,17 +1105,101 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
+            if (_selectedTrendIndex != null && _selectedTrendIndex! < points.length) ...[
+              Builder(
+                builder: (_) {
+                  final sel = points[_selectedTrendIndex!];
+                  final net = sel.inflow - sel.outflow;
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: (isDark ? Colors.white : const Color(0xFF6366F1)).withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: const Color(0xFF6366F1).withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Text(
+                          sel.label,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF6366F1),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Wrap(
+                            spacing: 10,
+                            runSpacing: 2,
+                            alignment: WrapAlignment.end,
+                            children: [
+                              Text(
+                                '+₹${IndianCurrency.formatSmart(sel.inflow)}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF10B981),
+                                ),
+                              ),
+                              Text(
+                                '-₹${IndianCurrency.formatSmart(sel.outflow)}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFFEF4444),
+                                ),
+                              ),
+                              Text(
+                                'Net ${net >= 0 ? '+' : '-'}₹${IndianCurrency.formatSmart(net.abs())}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: net >= 0 ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
             SizedBox(
               height: 120,
               width: double.infinity,
-              child: CustomPaint(
-                painter: _CashFlowLineChartPainter(
-                  inflows: points.map((p) => p.inflow).toList(),
-                  outflows: points.map((p) => p.outflow).toList(),
-                  maxVal: maxVal,
-                  isDark: isDark,
-                ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (details) {
+                      if (points.isEmpty || constraints.maxWidth <= 0) return;
+                      final stepX = constraints.maxWidth / points.length;
+                      final tappedIdx = (details.localPosition.dx / stepX)
+                          .floor()
+                          .clamp(0, points.length - 1);
+                      setState(() {
+                        _selectedTrendIndex =
+                            _selectedTrendIndex == tappedIdx ? null : tappedIdx;
+                      });
+                    },
+                    child: CustomPaint(
+                      painter: _CashFlowLineChartPainter(
+                        inflows: points.map((p) => p.inflow).toList(),
+                        outflows: points.map((p) => p.outflow).toList(),
+                        maxVal: maxVal,
+                        isDark: isDark,
+                        selectedIndex: _selectedTrendIndex,
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
             const SizedBox(height: 6),
@@ -2406,12 +2499,14 @@ class _CashFlowLineChartPainter extends CustomPainter {
   final List<double> outflows;
   final double maxVal;
   final bool isDark;
+  final int? selectedIndex;
 
   _CashFlowLineChartPainter({
     required this.inflows,
     required this.outflows,
     required this.maxVal,
     required this.isDark,
+    this.selectedIndex,
   });
 
   @override
@@ -2431,6 +2526,14 @@ class _CashFlowLineChartPainter extends CustomPainter {
     const padBottom = 8.0;
     final usableH = size.height - padTop - padBottom;
     final stepX = size.width / count;
+
+    if (selectedIndex != null && selectedIndex! >= 0 && selectedIndex! < count) {
+      final selX = stepX * selectedIndex! + stepX / 2;
+      final guidePaint = Paint()
+        ..color = const Color(0xFF6366F1).withValues(alpha: 0.35)
+        ..strokeWidth = 1.4;
+      canvas.drawLine(Offset(selX, 0), Offset(selX, size.height), guidePaint);
+    }
 
     List<Offset> toOffsets(List<double> values) {
       return List.generate(count, (i) {
@@ -2458,9 +2561,17 @@ class _CashFlowLineChartPainter extends CustomPainter {
 
       final dotPaint = Paint()..color = color;
       final dotInner = Paint()..color = isDark ? const Color(0xFF1E1E2E) : Colors.white;
-      for (final p in pts) {
-        canvas.drawCircle(p, 4.2, dotPaint);
-        canvas.drawCircle(p, 1.8, dotInner);
+      for (int i = 0; i < pts.length; i++) {
+        final p = pts[i];
+        final isSel = selectedIndex == i;
+        if (isSel) {
+          canvas.drawCircle(p, 8.0, Paint()..color = color.withValues(alpha: 0.22));
+          canvas.drawCircle(p, 5.4, dotPaint);
+          canvas.drawCircle(p, 2.2, dotInner);
+        } else {
+          canvas.drawCircle(p, 4.2, dotPaint);
+          canvas.drawCircle(p, 1.8, dotInner);
+        }
       }
     }
 
@@ -2473,6 +2584,7 @@ class _CashFlowLineChartPainter extends CustomPainter {
     return oldDelegate.inflows != inflows ||
         oldDelegate.outflows != outflows ||
         oldDelegate.maxVal != maxVal ||
-        oldDelegate.isDark != isDark;
+        oldDelegate.isDark != isDark ||
+        oldDelegate.selectedIndex != selectedIndex;
   }
 }
