@@ -6,6 +6,7 @@ import '../services/google_sheets_service.dart';
 import '../services/quick_nav_controller.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
+import '../utils/currency_formatter.dart';
 import 'theme_toggle_button.dart';
 
 /// Compact circular Google Profile avatar button used in place of back buttons
@@ -151,13 +152,16 @@ class AppNavActions extends StatelessWidget {
   }
 }
 
-/// Shows the Google Account & Cloud Sync bottom sheet from any screen.
-void showProfileAccountSheet(BuildContext context) {
+/// Shows the unified Google Account & Sheets bottom sheet from any screen.
+void showProfileAccountSheet(
+  BuildContext context, {
+  Future<void> Function()? onAfterSyncOrRestore,
+}) {
   final isDark = Theme.of(context).brightness == Brightness.dark;
   final cardBg = isDark ? const Color(0xFF1B2042) : Colors.white;
   final textPrimary = isDark ? Colors.white : const Color(0xFF1E293B);
   final textSecondary = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-  bool isSyncing = false;
+  final storage = StorageService.instance;
 
   showModalBottomSheet(
     context: context,
@@ -173,7 +177,7 @@ void showProfileAccountSheet(BuildContext context) {
               right: 12,
               top: 40,
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
             decoration: BoxDecoration(
               color: cardBg,
               borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
@@ -188,7 +192,7 @@ void showProfileAccountSheet(BuildContext context) {
             child: SingleChildScrollView(
               child: ValueListenableBuilder<GoogleUserProfile?>(
                 valueListenable: GoogleAuthService.instance.currentUserNotifier,
-                builder: (context, user, _) {
+                builder: (_, user, _) {
                   return Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -202,7 +206,7 @@ void showProfileAccountSheet(BuildContext context) {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 16),
                       Row(
                         children: [
                           Container(
@@ -213,13 +217,13 @@ void showProfileAccountSheet(BuildContext context) {
                               shape: BoxShape.circle,
                             ),
                             child: const Center(
-                              child: Icon(Icons.person_outline_rounded, color: Color(0xFF4285F4), size: 20),
+                              child: Text('📊', style: TextStyle(fontSize: 18)),
                             ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Text(
-                              'Profile & Cloud Sync',
+                              'Google Account & Sheets',
                               style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.bold,
@@ -233,29 +237,82 @@ void showProfileAccountSheet(BuildContext context) {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 18),
                       if (user != null) ...[
                         Container(
-                          padding: const EdgeInsets.all(14),
+                          padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
                             color: isDark ? const Color(0xFF242A56) : const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(16),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: const Color(0xFF10B981).withValues(alpha: 0.4),
+                              width: 1.5,
+                            ),
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.verified_user_rounded, color: Color(0xFF10B981), size: 26),
-                              const SizedBox(width: 12),
+                              CircleAvatar(
+                                radius: 28,
+                                backgroundColor: const Color(0xFF4285F4).withValues(alpha: 0.2),
+                                backgroundImage: user.photoBytes != null
+                                    ? MemoryImage(user.photoBytes!)
+                                    : (user.photoUrl != null ? NetworkImage(user.photoUrl!) : null),
+                                child: (user.photoBytes == null && user.photoUrl == null)
+                                    ? Text(
+                                        (user.displayName != null && user.displayName!.isNotEmpty)
+                                            ? user.displayName![0].toUpperCase()
+                                            : 'G',
+                                        style: const TextStyle(
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF4285F4),
+                                        ),
+                                      )
+                                    : null,
+                              ),
+                              const SizedBox(width: 14),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      (user.displayName ?? '').isNotEmpty ? user.displayName! : 'Google Account',
-                                      style: TextStyle(fontWeight: FontWeight.bold, color: textPrimary),
+                                      user.displayName ?? 'Google User',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                        color: textPrimary,
+                                      ),
                                     ),
+                                    const SizedBox(height: 2),
                                     Text(
                                       user.email,
-                                      style: TextStyle(fontSize: 12, color: textSecondary),
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: textSecondary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.check_circle_rounded, size: 12, color: Color(0xFF10B981)),
+                                          SizedBox(width: 4),
+                                          Text(
+                                            'Connected to Google Sheets',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              color: Color(0xFF10B981),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -263,69 +320,355 @@ void showProfileAccountSheet(BuildContext context) {
                             ],
                           ),
                         ),
-                        const SizedBox(height: 14),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.icon(
-                            onPressed: isSyncing
-                                ? null
-                                : () async {
-                                    setSheetState(() => isSyncing = true);
-                                    try {
-                                      final txs = await StorageService.instance.getTransactions(forceRefresh: true);
-                                      unawaited(GoogleSheetsService.instance.fetchDealerPrices(forceRefresh: true));
-                                      unawaited(GoogleSheetsService.instance.fetchInvoiceItems(forceRefresh: true));
-                                      if (!sheetCtx.mounted) return;
-                                      ScaffoldMessenger.of(sheetCtx).showSnackBar(
-                                        SnackBar(
-                                          content: Text('Synced ${txs.length} transactions from Google Sheets'),
-                                          behavior: SnackBarBehavior.floating,
-                                        ),
-                                      );
-                                    } finally {
-                                      if (sheetCtx.mounted) setSheetState(() => isSyncing = false);
-                                    }
-                                  },
-                            icon: isSyncing
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                  )
-                                : const Icon(Icons.sync_rounded),
-                            label: Text(isSyncing ? 'Syncing...' : 'Sync Now from Google Sheets'),
-                          ),
+                        const SizedBox(height: 16),
+                        ValueListenableBuilder<bool>(
+                          valueListenable: GoogleSheetsService.instance.isSyncingNotifier,
+                          builder: (_, isSyncing, _) {
+                            return SizedBox(
+                              width: double.infinity,
+                              height: 46,
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF4285F4),
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                  elevation: 0,
+                                ),
+                                onPressed: isSyncing
+                                    ? null
+                                    : () async {
+                                        final messenger = ScaffoldMessenger.of(sheetCtx);
+                                        final txs = await storage.getTransactions(forceRefresh: true);
+                                        unawaited(GoogleSheetsService.instance.fetchDealerPrices(forceRefresh: true));
+                                        unawaited(GoogleSheetsService.instance.fetchInvoiceItems(forceRefresh: true));
+                                        if (onAfterSyncOrRestore != null) {
+                                          await onAfterSyncOrRestore();
+                                        }
+                                        if (!sheetCtx.mounted) return;
+                                        messenger.showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              '✅ Loaded ${txs.length} transactions live from Google Sheets!',
+                                              textAlign: TextAlign.center,
+                                            ),
+                                            backgroundColor: const Color(0xFF10B981),
+                                            behavior: SnackBarBehavior.floating,
+                                          ),
+                                        );
+                                      },
+                                icon: isSyncing
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                      )
+                                    : const Icon(Icons.refresh_rounded, size: 20),
+                                label: Text(
+                                  isSyncing ? 'Refreshing...' : 'Refresh Live from Google Sheets',
+                                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            );
+                          },
                         ),
                         const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ValueListenableBuilder<int>(
+                                valueListenable: StorageService.instance.pendingSyncNotifier,
+                                builder: (_, pendingCount, _) {
+                                  return OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(vertical: 11),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                    ),
+                                    onPressed: () => _openPendingSyncSheet(sheetCtx),
+                                    icon: Icon(
+                                      pendingCount > 0 ? Icons.cloud_upload_outlined : Icons.cloud_done_outlined,
+                                      size: 18,
+                                    ),
+                                    label: Text(
+                                      pendingCount > 0 ? 'Queue ($pendingCount)' : 'Sync Queue',
+                                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(vertical: 11),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                ),
+                                onPressed: () => _openAppLockSetupDialog(sheetCtx),
+                                icon: const Icon(Icons.lock_outline_rounded, size: 18),
+                                label: const Text(
+                                  'PIN Lock',
+                                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFF10B981),
+                                  side: const BorderSide(color: Color(0xFF10B981)),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                  padding: const EdgeInsets.symmetric(vertical: 10),
+                                ),
+                                onPressed: () async {
+                                  final messenger = ScaffoldMessenger.of(sheetCtx);
+                                  messenger.showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Backing up Masters, Templates, Balances & Recurring...', textAlign: TextAlign.center),
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                  final ok = await GoogleSheetsService.instance.backupAllConfigAndMasters();
+                                  messenger.showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        ok ? '✅ Backup completed successfully to Google Drive!' : '❌ Backup failed. Check connection.',
+                                        textAlign: TextAlign.center,
+                                      ),
+                                      backgroundColor: ok ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(Icons.cloud_upload_rounded, size: 18),
+                                label: const Text('Backup to Drive', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFF6366F1),
+                                  side: const BorderSide(color: Color(0xFF6366F1)),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                  padding: const EdgeInsets.symmetric(vertical: 10),
+                                ),
+                                onPressed: () async {
+                                  final messenger = ScaffoldMessenger.of(sheetCtx);
+                                  final token = await GoogleAuthService.instance.getAccessToken();
+                                  final sheetId = await GoogleSheetsService.instance.getSpreadsheetId();
+                                  if (token != null && sheetId != null) {
+                                    messenger.showSnackBar(
+                                      const SnackBar(
+                                        content: Text('Restoring Masters, Templates & Balances from Google Drive...', textAlign: TextAlign.center),
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                    await GoogleSheetsService.instance.restoreAllFromSheet(token, sheetId);
+                                    if (onAfterSyncOrRestore != null) {
+                                      await onAfterSyncOrRestore();
+                                    }
+                                    messenger.showSnackBar(
+                                      const SnackBar(
+                                        content: Text('✅ Restored all configurations from Google Drive!', textAlign: TextAlign.center),
+                                        backgroundColor: Color(0xFF10B981),
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                  }
+                                },
+                                icon: const Icon(Icons.cloud_download_rounded, size: 18),
+                                label: const Text('Restore Data', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
                         SizedBox(
                           width: double.infinity,
+                          height: 44,
                           child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.redAccent,
+                              side: const BorderSide(color: Colors.redAccent, width: 1.2),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                            ),
                             onPressed: () async {
                               await GoogleAuthService.instance.signOut();
                               if (sheetCtx.mounted) setSheetState(() {});
                             },
-                            icon: const Icon(Icons.logout_rounded),
-                            label: const Text('Sign Out'),
+                            icon: const Icon(Icons.logout_rounded, size: 18),
+                            label: const Text('Disconnect Google Account', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 44,
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFFDC2626),
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                            ),
+                            onPressed: () async {
+                              final confirmed = await showDialog<bool>(
+                                context: sheetCtx,
+                                builder: (dlgCtx) => AlertDialog(
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                                  title: const Row(
+                                    children: [
+                                      Icon(Icons.warning_amber_rounded, color: Color(0xFFDC2626)),
+                                      SizedBox(width: 8),
+                                      Text('Delete Account?'),
+                                    ],
+                                  ),
+                                  content: const Text(
+                                    'WARNING: This will permanently disconnect your Google account from this app and erase ALL locally stored data on this device (transactions, balances, EMIs, masters, budgets, and PIN lock).\n\nYour Google Drive backup files will remain in Drive unless you delete them manually.',
+                                    style: TextStyle(fontSize: 13, height: 1.4),
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.of(dlgCtx).pop(false),
+                                      child: const Text('Cancel'),
+                                    ),
+                                    FilledButton(
+                                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)),
+                                      onPressed: () => Navigator.of(dlgCtx).pop(true),
+                                      child: const Text('Delete Account'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (confirmed != true) return;
+                              await GoogleAuthService.instance.deleteAccountAndLocalData();
+                              if (onAfterSyncOrRestore != null) {
+                                await onAfterSyncOrRestore();
+                              }
+                              if (sheetCtx.mounted) {
+                                Navigator.of(sheetCtx).pop();
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Account disconnected and local data cleared.'),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.delete_forever_rounded, size: 18),
+                            label: const Text('Delete Account & Local Data', style: TextStyle(fontWeight: FontWeight.bold)),
                           ),
                         ),
                       ] else ...[
-                        Text(
-                          'Sign in with Google to sync transactions, balances, invoices, and vault backups.',
-                          style: TextStyle(fontSize: 13, color: textSecondary),
-                        ),
-                        const SizedBox(height: 14),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.icon(
-                            onPressed: () async {
-                              final res = await GoogleAuthService.instance.signIn();
-                              if (res != null) {
-                                await StorageService.instance.getTransactions(forceRefresh: true);
-                              }
-                              if (sheetCtx.mounted) setSheetState(() {});
-                            },
-                            icon: const Icon(Icons.login_rounded),
-                            label: const Text('Sign in with Google'),
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: isDark ? const Color(0xFF242A56) : const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: isDark ? const Color(0xFF2C3360) : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          child: Column(
+                            children: [
+                              const Text(
+                                'Sign in with your Google account to automatically store transaction logs to Google Sheets.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 13, height: 1.4),
+                              ),
+                              const SizedBox(height: 16),
+                              ValueListenableBuilder<bool>(
+                                valueListenable: GoogleAuthService.instance.isLoadingNotifier,
+                                builder: (_, isLoading, _) {
+                                  return SizedBox(
+                                    width: double.infinity,
+                                    height: 48,
+                                    child: ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: Colors.white,
+                                        foregroundColor: const Color(0xFF1E293B),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(16),
+                                          side: const BorderSide(color: Color(0xFFE2E8F0), width: 1.5),
+                                        ),
+                                        elevation: 1,
+                                      ),
+                                      onPressed: isLoading
+                                          ? null
+                                          : () async {
+                                              final messenger = ScaffoldMessenger.of(sheetCtx);
+                                              final res = await GoogleAuthService.instance.signIn();
+                                              if (sheetCtx.mounted) setSheetState(() {});
+                                              if (!sheetCtx.mounted) return;
+                                              if (res != null) {
+                                                messenger.showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(
+                                                      '✅ Connected as ${res.displayName ?? res.email}! Checking Google Sheet...',
+                                                      textAlign: TextAlign.center,
+                                                    ),
+                                                    backgroundColor: const Color(0xFF10B981),
+                                                    behavior: SnackBarBehavior.floating,
+                                                  ),
+                                                );
+                                                final token = await GoogleAuthService.instance.getAccessToken();
+                                                if (token != null) {
+                                                  await GoogleSheetsService.instance.findOrCreateLedger(token);
+                                                  await StorageService.instance.getTransactions(forceRefresh: true);
+                                                  if (onAfterSyncOrRestore != null) {
+                                                    await onAfterSyncOrRestore();
+                                                  }
+                                                  if (sheetCtx.mounted) setSheetState(() {});
+                                                }
+                                              } else {
+                                                final err = GoogleAuthService.instance.errorMessageNotifier.value;
+                                                if (err != null && err.isNotEmpty) {
+                                                  messenger.showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(err, textAlign: TextAlign.center),
+                                                      backgroundColor: const Color(0xFFEF4444),
+                                                      behavior: SnackBarBehavior.floating,
+                                                    ),
+                                                  );
+                                                }
+                                              }
+                                            },
+                                      child: isLoading
+                                          ? const SizedBox(
+                                              width: 20,
+                                              height: 20,
+                                              child: CircularProgressIndicator(strokeWidth: 2),
+                                            )
+                                          : const Row(
+                                              mainAxisAlignment: MainAxisAlignment.center,
+                                              children: [
+                                                Text(
+                                                  'G',
+                                                  style: TextStyle(
+                                                    fontSize: 22,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: Color(0xFF4285F4),
+                                                  ),
+                                                ),
+                                                SizedBox(width: 12),
+                                                Text(
+                                                  'Sign in with Google',
+                                                  style: TextStyle(
+                                                    fontSize: 15,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: Color(0xFF1E293B),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -339,4 +682,188 @@ void showProfileAccountSheet(BuildContext context) {
       );
     },
   );
+}
+
+Future<void> _openPendingSyncSheet(BuildContext sheetCtx) async {
+  final storage = StorageService.instance;
+  final details = await storage.getPendingSyncDetails();
+  final isOnline = await storage.hasNetworkConnection();
+  if (!sheetCtx.mounted) return;
+  final isDark = Theme.of(sheetCtx).brightness == Brightness.dark;
+
+  await showModalBottomSheet<void>(
+    context: sheetCtx,
+    backgroundColor: isDark ? const Color(0xFF151932) : Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    builder: (ctx) {
+      final total = details.saves.length + details.deletes.length;
+      return Padding(
+        padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).padding.bottom + 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  isOnline ? Icons.wifi_rounded : Icons.wifi_off_rounded,
+                  size: 18,
+                  color: isOnline ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Pending Sync Queue ($total)',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                const Spacer(),
+                if (total > 0)
+                  FilledButton(
+                    onPressed: () async {
+                      final ok = await storage.syncPendingNow();
+                      if (!ctx.mounted) return;
+                      Navigator.of(ctx).pop();
+                      ScaffoldMessenger.of(sheetCtx).showSnackBar(
+                        SnackBar(
+                          content: Text(ok
+                              ? 'All queued items synced!'
+                              : 'Offline or server unreachable — kept in queue.'),
+                        ),
+                      );
+                    },
+                    child: const Text('Sync Now'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (total == 0)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 18),
+                child: Center(
+                  child: Text('All local entries are synced with Google Sheets.'),
+                ),
+              )
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 260),
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    ...details.saves.map((tx) => ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.upload_rounded, color: Color(0xFF6366F1)),
+                          title: Text(
+                            tx.narration.isNotEmpty ? tx.narration : tx.purpose,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text('${tx.referenceId} · ₹${IndianCurrency.format(tx.totalAmount)}'),
+                        )),
+                    ...details.deletes.map((ref) => ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444)),
+                          title: Text('Pending Delete: $ref'),
+                        )),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+Future<void> _openAppLockSetupDialog(BuildContext sheetCtx) async {
+  final storage = StorageService.instance;
+  final existing = await storage.getAppLockPin();
+  final existingBio = await storage.getBiometricLockEnabled();
+  if (!sheetCtx.mounted) return;
+  final ctrl = TextEditingController(text: existing ?? '');
+  bool showPin = false;
+  bool bioEnabled = existingBio;
+
+  await showDialog<void>(
+    context: sheetCtx,
+    builder: (dlgCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            title: Text(existing != null ? 'App Lock Settings' : 'Set 4-Digit App PIN'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: ctrl,
+                  maxLength: 4,
+                  keyboardType: TextInputType.number,
+                  obscureText: !showPin,
+                  textAlignVertical: TextAlignVertical.center,
+                  decoration: InputDecoration(
+                    hintText: 'Enter 4-digit PIN',
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    border: const OutlineInputBorder(),
+                    suffixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                    suffixIcon: IconButton(
+                      padding: EdgeInsets.zero,
+                      icon: Icon(
+                        showPin ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                        size: 20,
+                      ),
+                      onPressed: () => setDlgState(() => showPin = !showPin),
+                    ),
+                  ),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Biometric Unlock', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  subtitle: const Text('Fingerprint / Face only (no password fallback)', style: TextStyle(fontSize: 11)),
+                  value: bioEnabled,
+                  onChanged: (v) => setDlgState(() => bioEnabled = v),
+                ),
+              ],
+            ),
+            actions: [
+              if (existing != null || existingBio)
+                TextButton(
+                  onPressed: () async {
+                    await storage.setAppLockPin(null);
+                    await storage.setBiometricLockEnabled(false);
+                    if (!dlgCtx.mounted) return;
+                    Navigator.of(dlgCtx).pop();
+                    ScaffoldMessenger.of(sheetCtx).showSnackBar(
+                      const SnackBar(content: Text('App Lock disabled.')),
+                    );
+                  },
+                  child: const Text('Disable Lock', style: TextStyle(color: Color(0xFFEF4444))),
+                ),
+              TextButton(
+                onPressed: () => Navigator.of(dlgCtx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  final pin = ctrl.text.trim();
+                  if (pin.isNotEmpty && (pin.length != 4 || int.tryParse(pin) == null)) return;
+                  if (pin.isEmpty && !bioEnabled) return;
+                  await storage.setAppLockPin(pin.isEmpty ? null : pin);
+                  await storage.setBiometricLockEnabled(bioEnabled);
+                  if (!dlgCtx.mounted) return;
+                  Navigator.of(dlgCtx).pop();
+                  ScaffoldMessenger.of(sheetCtx).showSnackBar(
+                    const SnackBar(content: Text('App Lock settings saved.')),
+                  );
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+  ctrl.dispose();
 }

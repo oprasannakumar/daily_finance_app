@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'screens/main_shell_screen.dart';
+import 'services/google_auth_service.dart';
 import 'services/quick_actions_service.dart';
 import 'services/quick_nav_controller.dart';
 import 'services/storage_service.dart';
@@ -11,6 +13,7 @@ import 'widgets/quick_switch_overlay.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await StorageService.instance.initTheme();
+  unawaited(GoogleAuthService.instance.init());
   // Warm up local cache so app renders instantly with zero loading delay
   await StorageService.instance.getTransactions();
   runApp(const DailyFinanceApp());
