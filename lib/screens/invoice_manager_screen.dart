@@ -12,6 +12,7 @@ import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../widgets/ai_settings_dialog.dart';
 import '../widgets/app_top_bar_controls.dart';
+import '../widgets/calculator_keyboard_sheet.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/popup_select_field.dart';
 import '../widgets/swipe_to_delete_wrapper.dart';
@@ -1108,9 +1109,16 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
                         Expanded(
                           child: TextField(
                             controller: priceCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: const InputDecoration(labelText: 'Price (₹)'),
-                            onChanged: (_) => setDlgState(updateCalculation),
+                            readOnly: true,
+                            onTap: () => CalculatorKeyboardSheet.openForController(
+                              ctx,
+                              priceCtrl,
+                              onApplied: () => setDlgState(updateCalculation),
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'Price (₹)',
+                              suffixIcon: Icon(Icons.calculate_outlined, size: 16),
+                            ),
                           ),
                         ),
                       ],
@@ -1118,8 +1126,12 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
                     const SizedBox(height: 12),
                     TextField(
                       controller: totalCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Total (₹)'),
+                      readOnly: true,
+                      onTap: () => CalculatorKeyboardSheet.openForController(ctx, totalCtrl),
+                      decoration: const InputDecoration(
+                        labelText: 'Total (₹)',
+                        suffixIcon: Icon(Icons.calculate_outlined, size: 16),
+                      ),
                     ),
                   ],
                 ),
@@ -2056,15 +2068,20 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
                 flex: 3,
                 child: TextField(
                   controller: item.priceController,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  readOnly: true,
+                  onTap: () => CalculatorKeyboardSheet.openForController(
+                    context,
+                    item.priceController,
+                    onApplied: () => setState(() {}),
+                  ),
                   style: const TextStyle(fontSize: 13),
                   decoration: InputDecoration(
                     isDense: true,
                     labelText: 'Price',
+                    suffixIcon: const Icon(Icons.calculate_outlined, size: 15),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                   ),
-                  onChanged: (_) => setState(() {}),
                 ),
               ),
               const SizedBox(width: 8),
@@ -2072,18 +2089,23 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
                 flex: 3,
                 child: TextField(
                   controller: item.totalController,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  readOnly: true,
+                  onTap: () => CalculatorKeyboardSheet.openForController(
+                    context,
+                    item.totalController,
+                    onApplied: () {
+                      item.onTotalManualChanged(item.totalController.text);
+                      setState(() {});
+                    },
+                  ),
                   style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                   decoration: InputDecoration(
                     isDense: true,
                     labelText: 'Total',
+                    suffixIcon: const Icon(Icons.calculate_outlined, size: 15),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                   ),
-                  onChanged: (val) {
-                    item.onTotalManualChanged(val);
-                    setState(() {});
-                  },
                 ),
               ),
             ],

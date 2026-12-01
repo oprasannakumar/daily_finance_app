@@ -8,6 +8,7 @@ import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/app_top_bar_controls.dart';
+import '../widgets/calculator_keyboard_sheet.dart';
 import '../widgets/glass_surface.dart';
 import 'emi_manager_screen.dart';
 import 'financial_health_dashboard_screen.dart';
@@ -1099,11 +1100,17 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                         height: 46,
                         child: TextField(
                           controller: _bankControllers[acc],
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          readOnly: true,
+                          onTap: () => CalculatorKeyboardSheet.openForController(
+                            context,
+                            _bankControllers[acc]!,
+                            onApplied: () => setState(() {}),
+                          ),
                           decoration: InputDecoration(
                             labelText: 'Opening Balance (₹)',
                             hintText: '0.00',
                             prefixIcon: const Icon(Icons.currency_rupee_rounded, size: 18),
+                            suffixIcon: const Icon(Icons.calculate_outlined, size: 18),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                             isDense: true,
@@ -2164,15 +2171,17 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                         height: 46,
                         child: TextField(
                           controller: _ccTotalControllers[card],
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
-                          ],
-                          onChanged: (_) => setState(() {}),
+                          readOnly: true,
+                          onTap: () => CalculatorKeyboardSheet.openForController(
+                            context,
+                            _ccTotalControllers[card]!,
+                            onApplied: () => setState(() {}),
+                          ),
                           decoration: InputDecoration(
                             labelText: isShared ? 'Group Total Limit (₹)' : 'Total Limit (₹)',
                             hintText: 'e.g. 150000',
                             prefixIcon: const Icon(Icons.credit_score_rounded, size: 18),
+                            suffixIcon: const Icon(Icons.calculate_outlined, size: 18),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                             isDense: true,
@@ -2186,15 +2195,17 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                         height: 46,
                         child: TextField(
                           controller: _ccUsedControllers[card],
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
-                          ],
-                          onChanged: (_) => setState(() {}),
+                          readOnly: true,
+                          onTap: () => CalculatorKeyboardSheet.openForController(
+                            context,
+                            _ccUsedControllers[card]!,
+                            onApplied: () => setState(() {}),
+                          ),
                           decoration: InputDecoration(
                             labelText: 'Initial Used (₹)',
                             hintText: 'e.g. 15000',
                             prefixIcon: const Icon(Icons.money_off_rounded, size: 18),
+                            suffixIcon: const Icon(Icons.calculate_outlined, size: 18),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                             isDense: true,
@@ -3045,11 +3056,17 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                         height: 46,
                         child: TextField(
                           controller: _walletControllers[acc],
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          readOnly: true,
+                          onTap: () => CalculatorKeyboardSheet.openForController(
+                            context,
+                            _walletControllers[acc]!,
+                            onApplied: () => setState(() {}),
+                          ),
                           decoration: InputDecoration(
                             labelText: 'Opening Balance (₹)',
                             hintText: '0.00',
                             prefixIcon: const Icon(Icons.currency_rupee_rounded, size: 18),
+                            suffixIcon: const Icon(Icons.calculate_outlined, size: 18),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                             isDense: true,
@@ -3427,11 +3444,17 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                         height: 46,
                         child: TextField(
                           controller: _rewardControllers[acc],
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          readOnly: true,
+                          onTap: () => CalculatorKeyboardSheet.openForController(
+                            context,
+                            _rewardControllers[acc]!,
+                            onApplied: () => setState(() {}),
+                          ),
                           decoration: InputDecoration(
                             labelText: 'Opening Points / Balance',
                             hintText: '0.00',
                             prefixIcon: const Icon(Icons.stars_rounded, size: 18),
+                            suffixIcon: const Icon(Icons.calculate_outlined, size: 18),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                             isDense: true,

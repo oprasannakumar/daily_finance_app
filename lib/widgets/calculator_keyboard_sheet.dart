@@ -23,6 +23,25 @@ class CalculatorKeyboardSheet extends StatefulWidget {
     );
   }
 
+  /// Opens the calculator for a [TextEditingController], updates its text on Apply,
+  /// and invokes [onApplied] if provided.
+  static Future<double?> openForController(
+    BuildContext context,
+    TextEditingController controller, {
+    VoidCallback? onApplied,
+    int decimals = 2,
+  }) async {
+    final initial = double.tryParse(controller.text.trim().replaceAll(',', '')) ?? 0.0;
+    final res = await show(context, initialAmount: initial);
+    if (res != null) {
+      controller.text = res == res.roundToDouble()
+          ? res.toStringAsFixed(decimals)
+          : res.toStringAsFixed(2);
+      onApplied?.call();
+    }
+    return res;
+  }
+
   /// Evaluates an algebraic expression with safe Shunting-Yard parser
   static double evaluateExpression(String expr) {
     return _CalculatorKeyboardSheetState.evaluateExpression(expr);
@@ -72,12 +91,59 @@ class _CalculatorKeyboardSheetState extends State<CalculatorKeyboardSheet> {
         return;
       }
 
-      // Avoid consecutive duplicate operators (except minus which can be negative)
-      if (_expression.isNotEmpty) {
-        final lastChar = _expression[_expression.length - 1];
-        const ops = ['+', '*', '/', '%'];
-        if (ops.contains(key) && ops.contains(lastChar)) {
-          _expression = _expression.substring(0, _expression.length - 1) + key;
+      const binaryOps = ['+', '-', '*', '/'];
+
+      if (_expression.isEmpty) {
+        if (key == '+' || key == '*' || key == '/' || key == '%' || key == ')') {
+          return;
+        }
+        if (key == '.') {
+          _expression = '0.';
+          _evaluate();
+          return;
+        }
+        _expression = key;
+        _evaluate();
+        return;
+      }
+
+      final lastChar = _expression[_expression.length - 1];
+
+      // After '(' only unary '-' or digits/'.'/'(' are allowed
+      if (lastChar == '(' && (key == '+' || key == '*' || key == '/' || key == '%')) {
+        return;
+      }
+
+      // Consecutive binary operators: replace previous operator with new one (e.g. 2+-3 -> 2-3)
+      if (binaryOps.contains(key) && binaryOps.contains(lastChar)) {
+        if (_expression.length == 1 && lastChar == '-' && key != '-') {
+          return;
+        }
+        if (_expression.length >= 2 &&
+            _expression[_expression.length - 2] == '(' &&
+            lastChar == '-' &&
+            key != '-') {
+          return;
+        }
+        _expression = _expression.substring(0, _expression.length - 1) + key;
+        _evaluate();
+        return;
+      }
+
+      if (key == '%' && (binaryOps.contains(lastChar) || lastChar == '%' || lastChar == '(')) {
+        return;
+      }
+
+      if (key == '.') {
+        int i = _expression.length - 1;
+        while (i >= 0 && !binaryOps.contains(_expression[i]) && _expression[i] != '(' && _expression[i] != ')' && _expression[i] != '%') {
+          if (_expression[i] == '.') {
+            return; // Already has a decimal point in current number
+          }
+          i--;
+        }
+        if (binaryOps.contains(lastChar) || lastChar == '(') {
+          _expression += '0.';
           _evaluate();
           return;
         }
@@ -137,6 +203,10 @@ class _CalculatorKeyboardSheetState extends State<CalculatorKeyboardSheet> {
   /// Evaluates an algebraic expression with safe Shunting-Yard parser
   static double evaluateExpression(String expr) {
     String clean = expr.replaceAll(' ', '');
+    while (clean.isNotEmpty &&
+        (clean.endsWith('+') || clean.endsWith('-') || clean.endsWith('*') || clean.endsWith('/'))) {
+      clean = clean.substring(0, clean.length - 1);
+    }
     if (clean.isEmpty) return 0.0;
 
     // Convert percentages: e.g. "1000*18%" => "1000*(18*0.01)"

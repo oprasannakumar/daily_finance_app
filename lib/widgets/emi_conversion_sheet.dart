@@ -5,6 +5,7 @@ import '../models/transaction_model.dart';
 import '../services/google_sheets_service.dart';
 import '../services/storage_service.dart';
 import '../utils/currency_formatter.dart';
+import 'calculator_keyboard_sheet.dart';
 
 class EmiConversionSheet extends StatefulWidget {
   final FinanceTransaction? transaction;
@@ -508,9 +509,11 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
                     const SizedBox(height: 8),
                     TextField(
                       controller: emiCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      readOnly: true,
+                      onTap: () => CalculatorKeyboardSheet.openForController(ctx, emiCtrl),
                       decoration: const InputDecoration(
                         labelText: 'EMI / MRA (₹)',
+                        suffixIcon: Icon(Icons.calculate_outlined, size: 18),
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -518,9 +521,11 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
                     const SizedBox(height: 8),
                     TextField(
                       controller: principalCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      readOnly: true,
+                      onTap: () => CalculatorKeyboardSheet.openForController(ctx, principalCtrl),
                       decoration: const InputDecoration(
                         labelText: 'Principal Portion (₹)',
+                        suffixIcon: Icon(Icons.calculate_outlined, size: 18),
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -528,23 +533,30 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
                     const SizedBox(height: 8),
                     TextField(
                       controller: interestCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      readOnly: true,
+                      onTap: () => CalculatorKeyboardSheet.openForController(
+                        ctx,
+                        interestCtrl,
+                        onApplied: () {
+                          final iVal = double.tryParse(interestCtrl.text) ?? 0.0;
+                          taxCtrl.text = (iVal * 0.18).toStringAsFixed(2);
+                        },
+                      ),
                       decoration: const InputDecoration(
                         labelText: 'Interest Portion (₹)',
+                        suffixIcon: Icon(Icons.calculate_outlined, size: 18),
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
-                      onChanged: (val) {
-                        final iVal = double.tryParse(val) ?? 0.0;
-                        taxCtrl.text = (iVal * 0.18).toStringAsFixed(2);
-                      },
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: taxCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      readOnly: true,
+                      onTap: () => CalculatorKeyboardSheet.openForController(ctx, taxCtrl),
                       decoration: const InputDecoration(
                         labelText: 'Applicable Tax / GST (₹)',
+                        suffixIcon: Icon(Icons.calculate_outlined, size: 18),
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -1030,22 +1042,27 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
                             Expanded(
                               child: TextFormField(
                                 controller: _totalAmountController,
-                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                readOnly: true,
+                                onTap: () => CalculatorKeyboardSheet.openForController(
+                                  context,
+                                  _totalAmountController,
+                                  onApplied: () {
+                                    if (_hasDownPayment && _selectedDownPaymentPct != null) {
+                                      final tot = double.tryParse(_totalAmountController.text.trim()) ?? 0.0;
+                                      _downPaymentController.text =
+                                          (tot * _selectedDownPaymentPct! / 100).toStringAsFixed(2);
+                                    }
+                                    _recalculateMathematicalSchedule();
+                                  },
+                                ),
                                 style: TextStyle(color: textPrimary, fontSize: 15, fontWeight: FontWeight.bold),
                                 decoration: InputDecoration(
                                   labelText: 'Total Swipe Amount (₹)',
                                   prefixIcon: const Icon(Icons.currency_rupee, size: 18),
+                                  suffixIcon: const Icon(Icons.calculate_outlined, size: 18),
                                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                                   isDense: true,
                                 ),
-                                onChanged: (v) {
-                                  if (_hasDownPayment && _selectedDownPaymentPct != null) {
-                                    final tot = double.tryParse(v.trim()) ?? 0.0;
-                                    _downPaymentController.text =
-                                        (tot * _selectedDownPaymentPct! / 100).toStringAsFixed(2);
-                                  }
-                                  _recalculateMathematicalSchedule();
-                                },
                                 validator: (v) {
                                   final num = double.tryParse(v?.trim() ?? '');
                                   if (num == null || num <= 0) return 'Enter valid amount';
@@ -1142,18 +1159,23 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
                           const SizedBox(height: 8),
                           TextFormField(
                             controller: _downPaymentController,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            readOnly: true,
+                            onTap: () => CalculatorKeyboardSheet.openForController(
+                              context,
+                              _downPaymentController,
+                              onApplied: () {
+                                setState(() => _selectedDownPaymentPct = null);
+                                _recalculateMathematicalSchedule();
+                              },
+                            ),
                             style: TextStyle(color: textPrimary, fontSize: 14, fontWeight: FontWeight.w600),
                             decoration: InputDecoration(
                               labelText: 'Down Payment Amount (₹)',
                               prefixIcon: const Icon(Icons.payments_outlined, size: 18, color: coral),
+                              suffixIcon: const Icon(Icons.calculate_outlined, size: 18),
                               border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                               isDense: true,
                             ),
-                            onChanged: (_) {
-                              setState(() => _selectedDownPaymentPct = null);
-                              _recalculateMathematicalSchedule();
-                            },
                             validator: (v) {
                               if (!_hasDownPayment) return null;
                               final val = double.tryParse(v?.trim() ?? '');
@@ -1268,32 +1290,42 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
                       Expanded(
                         child: TextFormField(
                           controller: _processingFeeController,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          readOnly: true,
+                          onTap: () => CalculatorKeyboardSheet.openForController(
+                            context,
+                            _processingFeeController,
+                            onApplied: () => _onFeeChanged(_processingFeeController.text),
+                          ),
                           style: TextStyle(color: textPrimary, fontSize: 13),
                           decoration: InputDecoration(
                             labelText: 'Proc. Fee (₹)',
+                            suffixIcon: const Icon(Icons.calculate_outlined, size: 16),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                             filled: true,
                             fillColor: cardBg,
                             isDense: true,
                           ),
-                          onChanged: _onFeeChanged,
                         ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: TextFormField(
                           controller: _processingFeeGstController,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          readOnly: true,
+                          onTap: () => CalculatorKeyboardSheet.openForController(
+                            context,
+                            _processingFeeGstController,
+                            onApplied: () => setState(() {}),
+                          ),
                           style: TextStyle(color: textPrimary, fontSize: 13),
                           decoration: InputDecoration(
                             labelText: 'Fee GST 18%',
+                            suffixIcon: const Icon(Icons.calculate_outlined, size: 16),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                             filled: true,
                             fillColor: cardBg,
                             isDense: true,
                           ),
-                          onChanged: (_) => setState(() {}),
                         ),
                       ),
                     ],

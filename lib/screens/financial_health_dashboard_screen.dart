@@ -10,6 +10,7 @@ import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/app_top_bar_controls.dart';
+import '../widgets/calculator_keyboard_sheet.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/statement_export_dialog.dart';
 import 'transaction_history_screen.dart';
@@ -1380,13 +1381,18 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
                       child: Text(p, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                     ),
                     SizedBox(
-                      width: 110,
+                      width: 120,
                       child: TextField(
                         controller: controllers[p],
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        readOnly: true,
+                        onTap: () => CalculatorKeyboardSheet.openForController(
+                          dlgCtx,
+                          controllers[p]!,
+                        ),
                         decoration: const InputDecoration(
                           prefixText: '₹ ',
                           hintText: 'No cap',
+                          suffixIcon: Icon(Icons.calculate_outlined, size: 16),
                           isDense: true,
                           border: OutlineInputBorder(),
                           contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
