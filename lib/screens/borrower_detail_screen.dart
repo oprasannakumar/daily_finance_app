@@ -295,6 +295,30 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
     );
   }
 
+  Future<void> _openTransactionByRef(String referenceId) async {
+    final entryMatch = _entries.where((e) => e.referenceId == referenceId).toList();
+    if (entryMatch.isNotEmpty) {
+      await _openEntryDetails(entryMatch.first);
+      return;
+    }
+    final allTxs = await StorageService.instance.getTransactions();
+    final txMatch = allTxs.where((t) => t.referenceId == referenceId).toList();
+    if (!mounted) return;
+    if (txMatch.isNotEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => TransactionDetailsDialog(tx: txMatch.first),
+      );
+    } else {
+      TopIslandToast.show(
+        context,
+        message: 'Referenced log $referenceId not found locally',
+        backgroundColor: const Color(0xFFF59E0B),
+        icon: Icons.info_outline_rounded,
+      );
+    }
+  }
+
   Future<void> _openEntryDetails(LoanEntry entry) async {
     if (entry.parentTransaction != null) {
       await showDialog<void>(
@@ -747,26 +771,33 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
                           ),
                         const Spacer(),
                         if (linkedRef != null)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF8B5CF6).withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.link_rounded, size: 12, color: Color(0xFF8B5CF6)),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Settled · $linkedRef',
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF8B5CF6),
-                                  ),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => _openTransactionByRef(linkedRef),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF8B5CF6).withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: const Color(0xFF8B5CF6).withValues(alpha: 0.35),
                                 ),
-                              ],
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.link_rounded, size: 12, color: Color(0xFF8B5CF6)),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Settled · $linkedRef',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF8B5CF6),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           )
                         else if (!isAlreadySettled)
