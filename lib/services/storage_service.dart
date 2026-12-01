@@ -1782,6 +1782,35 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(key);
   }
+  Future<List<CashAuditRecord>> getCashAuditRecords() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('cash_audit_logs_v1');
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List;
+      return list
+          .map((e) => CashAuditRecord.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList()
+        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveCashAuditRecord(CashAuditRecord record) async {
+    final list = await getCashAuditRecords();
+    list.removeWhere((r) => r.id == record.id);
+    list.insert(0, record);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('cash_audit_logs_v1', jsonEncode(list.map((r) => r.toJson()).toList()));
+  }
+
+  Future<void> deleteCashAuditRecord(String id) async {
+    final list = await getCashAuditRecords();
+    list.removeWhere((r) => r.id == id);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('cash_audit_logs_v1', jsonEncode(list.map((r) => r.toJson()).toList()));
+  }
 }
 
 class _SyncQueueItem {

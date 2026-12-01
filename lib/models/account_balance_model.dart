@@ -742,3 +742,62 @@ class LiveAccountBalanceSummary {
     );
   }
 }
+
+/// Snapshot of a physical vs. expected cash-denomination audit.
+class CashAuditRecord {
+  final String id;
+  final DateTime timestamp;
+  final double expectedTotal;
+  final double physicalTotal;
+  final Map<int, int> expectedDenominations;
+  final Map<int, int> physicalDenominations;
+  final String note;
+
+  const CashAuditRecord({
+    required this.id,
+    required this.timestamp,
+    required this.expectedTotal,
+    required this.physicalTotal,
+    required this.expectedDenominations,
+    required this.physicalDenominations,
+    this.note = '',
+  });
+
+  double get variance => physicalTotal - expectedTotal;
+  bool get isMatched => variance.abs() < 0.01;
+  bool get isShortage => variance < -0.01;
+  bool get isExcess => variance > 0.01;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'timestamp': timestamp.toIso8601String(),
+        'expectedTotal': expectedTotal,
+        'physicalTotal': physicalTotal,
+        'expectedDenominations': expectedDenominations.map((k, v) => MapEntry(k.toString(), v)),
+        'physicalDenominations': physicalDenominations.map((k, v) => MapEntry(k.toString(), v)),
+        'note': note,
+      };
+
+  factory CashAuditRecord.fromJson(Map<String, dynamic> json) {
+    Map<int, int> parseDenoms(dynamic raw) {
+      final out = <int, int>{};
+      if (raw is Map) {
+        raw.forEach((k, v) {
+          final dk = int.tryParse(k.toString());
+          if (dk != null) out[dk] = (v as num).toInt();
+        });
+      }
+      return out;
+    }
+
+    return CashAuditRecord(
+      id: json['id']?.toString() ?? '',
+      timestamp: DateTime.tryParse(json['timestamp']?.toString() ?? '') ?? DateTime.now(),
+      expectedTotal: (json['expectedTotal'] as num?)?.toDouble() ?? 0.0,
+      physicalTotal: (json['physicalTotal'] as num?)?.toDouble() ?? 0.0,
+      expectedDenominations: parseDenoms(json['expectedDenominations']),
+      physicalDenominations: parseDenoms(json['physicalDenominations']),
+      note: json['note']?.toString() ?? '',
+    );
+  }
+}

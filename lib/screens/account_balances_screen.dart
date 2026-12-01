@@ -52,6 +52,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
   final Map<int, TextEditingController> _cashControllers = {};
   final Map<String, TextEditingController> _walletControllers = {};
   final Map<String, TextEditingController> _rewardControllers = {};
+  List<CashAuditRecord> _cashAudits = [];
 
   @override
   void initState() {
@@ -110,10 +111,12 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
     final config = await _storage.getAccountBalanceConfig();
     final categories = await _storage.getCategoryAccounts();
     final live = await _storage.getLiveAccountBalances();
+    final audits = await _storage.getCashAuditRecords();
 
     _config = config;
     _categories = categories;
     _liveSummary = live;
+    _cashAudits = audits;
 
     _populateControllers();
 
@@ -2521,6 +2524,79 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
               );
             },
           ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _openCashAuditSheet,
+              icon: const Icon(Icons.fact_check_outlined, size: 18),
+              label: const Text('Run Cash-Denomination Audit', style: TextStyle(fontWeight: FontWeight.bold)),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+            ),
+          ),
+          if (_cashAudits.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(
+              'Cash Audit & Shortage Logs (${_cashAudits.length})',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: textSecondary),
+            ),
+            const SizedBox(height: 8),
+            ..._cashAudits.take(10).map((audit) {
+              final badgeColor = audit.isMatched
+                  ? const Color(0xFF10B981)
+                  : (audit.isShortage ? const Color(0xFFEF4444) : const Color(0xFFF59E0B));
+              final badgeText = audit.isMatched
+                  ? 'Matched'
+                  : (audit.isShortage
+                      ? 'Shortage -₹${IndianCurrency.formatSmart(audit.variance.abs())}'
+                      : 'Excess +₹${IndianCurrency.formatSmart(audit.variance.abs())}');
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF1E2240) : Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: badgeColor.withValues(alpha: 0.35)),
+                ),
+                child: ListTile(
+                  dense: true,
+                  onTap: () => _openAuditDetailDialog(audit),
+                  leading: CircleAvatar(
+                    radius: 16,
+                    backgroundColor: badgeColor.withValues(alpha: 0.14),
+                    child: Icon(
+                      audit.isMatched
+                          ? Icons.verified_rounded
+                          : (audit.isShortage ? Icons.trending_down_rounded : Icons.trending_up_rounded),
+                      size: 16,
+                      color: badgeColor,
+                    ),
+                  ),
+                  title: Text(
+                    DateFormat('dd MMM yyyy · hh:mm a').format(audit.timestamp),
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text(
+                    'Expected ₹${IndianCurrency.formatSmart(audit.expectedTotal)} · Physical ₹${IndianCurrency.formatSmart(audit.physicalTotal)}${audit.note.isNotEmpty ? '\n${audit.note}' : ''}',
+                    style: TextStyle(fontSize: 11, color: textSecondary),
+                  ),
+                  trailing: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: badgeColor.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      badgeText,
+                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: badgeColor),
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ],
         ],
       ),
     );
@@ -3559,6 +3635,284 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
           fontWeight: FontWeight.w700,
           color: color,
         ),
+      ),
+    );
+  }
+  Future<void> _openCashAuditSheet() async {
+    final expectedDenoms = <int, int>{
+      for (final d in PaymentBreakdown.supportedDenominations)
+        d: _liveSummary?.cashDenominations[d] ?? (_config.cashOpeningDenominations[d] ?? 0),
+    };
+    final physicalDenoms = Map<int, int>.from(expectedDenoms);
+    final expectedTotal = _liveSummary?.totalCashInHand ?? _config.totalCashInHand;
+    final noteCtrl = TextEditingController();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        final colors = AppThemeColors.of(ctx);
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            double physicalTotal = 0.0;
+            physicalDenoms.forEach((d, c) => physicalTotal += d * c);
+            final variance = physicalTotal - expectedTotal;
+            final isMatched = variance.abs() < 0.01;
+            final isShortage = variance < -0.01;
+            final vColor = isMatched
+                ? const Color(0xFF10B981)
+                : (isShortage ? const Color(0xFFEF4444) : const Color(0xFFF59E0B));
+
+            return Container(
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.86),
+              padding: EdgeInsets.fromLTRB(18, 12, 18, MediaQuery.of(ctx).viewInsets.bottom + 18),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF151932) : const Color(0xFFF8FAFC),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.fact_check_outlined, size: 22),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Cash-Denomination Audit',
+                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.of(sheetCtx).pop(),
+                      ),
+                    ],
+                  ),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: vColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: vColor.withValues(alpha: 0.35)),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Expected', style: TextStyle(fontSize: 11, color: colors.textSecondary)),
+                            Text(
+                              '₹${IndianCurrency.formatSmart(expectedTotal)}',
+                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Physical', style: TextStyle(fontSize: 11, color: colors.textSecondary)),
+                            Text(
+                              '₹${IndianCurrency.formatSmart(physicalTotal)}',
+                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text('Variance', style: TextStyle(fontSize: 11, color: vColor)),
+                            Text(
+                              isMatched
+                                  ? 'Matched ✓'
+                                  : '${isShortage ? 'Shortage -' : 'Excess +'}₹${IndianCurrency.formatSmart(variance.abs())}',
+                              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: vColor),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: PaymentBreakdown.supportedDenominations.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 6),
+                      itemBuilder: (_, idx) {
+                        final denom = PaymentBreakdown.supportedDenominations[idx];
+                        final exp = expectedDenoms[denom] ?? 0;
+                        final phy = physicalDenoms[denom] ?? 0;
+                        final diff = phy - exp;
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: isDark ? const Color(0xFF1E2240) : Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: colors.inputBorder),
+                          ),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 58,
+                                child: Text(
+                                  '₹$denom',
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  'Exp: $exp${diff != 0 ? ' (${diff > 0 ? '+' : ''}$diff)' : ''}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: diff != 0 ? FontWeight.bold : FontWeight.normal,
+                                    color: diff == 0
+                                        ? colors.textSecondary
+                                        : (diff < 0 ? const Color(0xFFEF4444) : const Color(0xFFF59E0B)),
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.remove_circle_outline_rounded, size: 20),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: phy > 0
+                                    ? () => setSheetState(() => physicalDenoms[denom] = phy - 1)
+                                    : null,
+                              ),
+                              SizedBox(
+                                width: 34,
+                                child: Text(
+                                  '$phy',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => setSheetState(() => physicalDenoms[denom] = phy + 1),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: noteCtrl,
+                    decoration: InputDecoration(
+                      labelText: 'Audit Note / Reason for Shortage (optional)',
+                      isDense: true,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () async {
+                        final record = CashAuditRecord(
+                          id: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+                          timestamp: DateTime.now(),
+                          expectedTotal: expectedTotal,
+                          physicalTotal: physicalTotal,
+                          expectedDenominations: expectedDenoms,
+                          physicalDenominations: Map<int, int>.from(physicalDenoms),
+                          note: noteCtrl.text.trim(),
+                        );
+                        await _storage.saveCashAuditRecord(record);
+                        final updated = await _storage.getCashAuditRecords();
+                        if (mounted) setState(() => _cashAudits = updated);
+                        if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
+                        if (mounted) {
+                          TopIslandToast.show(
+                            context,
+                            message: record.isMatched
+                                ? 'Cash Audit saved — Matched!'
+                                : 'Cash Audit saved (${record.isShortage ? 'Shortage' : 'Excess'} ₹${IndianCurrency.formatSmart(record.variance.abs())})',
+                            backgroundColor: vColor,
+                            icon: Icons.fact_check_rounded,
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.save_rounded, size: 18),
+                      label: const Text('Save Audit Report'),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+    noteCtrl.dispose();
+  }
+
+  void _openAuditDetailDialog(CashAuditRecord audit) {
+    showDialog<void>(
+      context: context,
+      builder: (dlgCtx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text(DateFormat('dd MMM yyyy · hh:mm a').format(audit.timestamp)),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Expected: ₹${IndianCurrency.formatSmart(audit.expectedTotal)}\n'
+                  'Physical: ₹${IndianCurrency.formatSmart(audit.physicalTotal)}\n'
+                  'Variance: ${audit.isMatched ? 'Matched (₹0)' : '${audit.isShortage ? '-' : '+'}₹${IndianCurrency.formatSmart(audit.variance.abs())}'}',
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                ),
+                if (audit.note.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text('Note: ${audit.note}', style: const TextStyle(fontSize: 12)),
+                ],
+                const Divider(height: 16),
+                const Text('Denomination Closing Breakdown:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                const SizedBox(height: 6),
+                ...PaymentBreakdown.supportedDenominations.map((d) {
+                  final exp = audit.expectedDenominations[d] ?? 0;
+                  final phy = audit.physicalDenominations[d] ?? 0;
+                  if (exp == 0 && phy == 0) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('₹$d', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                        Text('Exp: $exp  |  Phy: $phy  (₹${IndianCurrency.format(d * phy)})', style: const TextStyle(fontSize: 12)),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await _storage.deleteCashAuditRecord(audit.id);
+              final updated = await _storage.getCashAuditRecords();
+              if (mounted) setState(() => _cashAudits = updated);
+              if (dlgCtx.mounted) Navigator.of(dlgCtx).pop();
+            },
+            child: const Text('Delete', style: TextStyle(color: Color(0xFFEF4444))),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dlgCtx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
       ),
     );
   }
