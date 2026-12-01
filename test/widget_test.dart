@@ -12,9 +12,11 @@ void main() {
     await tester.pumpWidget(const DailyFinanceApp());
     await tester.pumpAndSettle();
 
-    // Verify Dashboard renders as main screen, then open Entry Form
+    // Verify Dashboard renders as main screen, then open Entry Form via Speed-Dial FAB
     expect(find.text('Financial Health & Liquidity'), findsOneWidget);
-    await tester.tap(find.byTooltip('Open Entry Form'));
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Direct Form'));
     await tester.pumpAndSettle();
 
     expect(find.text('Smart Entry'), findsOneWidget);

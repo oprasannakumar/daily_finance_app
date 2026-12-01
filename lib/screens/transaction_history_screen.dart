@@ -44,9 +44,12 @@ class TransactionHistoryScreen extends StatefulWidget {
   State<TransactionHistoryScreen> createState() => TransactionHistoryScreenState();
 }
 
-class TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
+class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
+    with SingleTickerProviderStateMixin {
   final StorageService _storage = StorageService.instance;
+  late TabController _tabController;
   List<FinanceTransaction> _transactions = [];
+  List<FinanceTransaction> _monthlyTransactions = [];
   LiveAccountBalanceSummary? _liveSummary;
   bool _isLoading = true;
   Set<String> _emiLinkedIds = {};
@@ -76,6 +79,10 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(length: 2, vsync: this)
+      ..addListener(() {
+        if (mounted) setState(() {});
+      });
     final initialQuery = widget.initialSearchQuery?.trim();
     if (initialQuery != null && initialQuery.isNotEmpty) {
       _searchController.text = initialQuery;
@@ -131,6 +138,7 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
     StorageService.instance.transactionsNotifier.removeListener(_loadTransactions);
     StorageService.instance.balanceConfigNotifier.removeListener(_loadTransactions);
     StorageService.instance.emiPlansNotifier.removeListener(_loadTransactions);
+    _tabController.dispose();
     super.dispose();
   }
 
@@ -179,9 +187,11 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
     }
     try {
       final list = await _storage.getTransactions(forceRefresh: effectiveForceRefresh);
+      final monthlyList = await _storage.getMonthlyTransactions(forceRefresh: false);
       if (mounted) {
         setState(() {
           _transactions = list;
+          _monthlyTransactions = monthlyList;
           _isLoading = false;
           _selectedIds.removeWhere((id) => !_transactions.any((t) => t.id == id));
         });
@@ -932,7 +942,8 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
     final isDark = theme.brightness == Brightness.dark;
 
     // Filter using Flipkart / Amazon two-pane faceted criteria
-    final filtered = _transactions.where((tx) => _filterCriteria.matches(tx)).toList();
+    final activeSource = _tabController.index == 0 ? _transactions : _monthlyTransactions;
+    final filtered = activeSource.where((tx) => _filterCriteria.matches(tx)).toList();
 
     // Summary calculation: ONLY FOR SELECTED ITEMS if selection active, else FOR ALL FILTERED
     final itemsToSum = _isSelectionActive
@@ -1049,11 +1060,51 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
             ),
           ],
         ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(50),
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.08),
+              ),
+            ),
+            child: TabBar(
+              controller: _tabController,
+              dividerColor: Colors.transparent,
+              indicatorSize: TabBarIndicatorSize.tab,
+              indicator: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [colors.primaryGradStart, colors.secondaryGradStart],
+                ),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              labelColor: Colors.white,
+              labelStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+              unselectedLabelColor: colors.textSecondary,
+              tabs: const [
+                Tab(height: 34, text: 'Full Statement'),
+                Tab(height: 34, text: 'Monthly Transaction'),
+              ],
+            ),
+          ),
+        ),
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : GestureDetector(
               onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+              onHorizontalDragEnd: (details) {
+                final v = details.primaryVelocity ?? 0;
+                if (v < -300 && _tabController.index == 0) {
+                  _tabController.animateTo(1);
+                } else if (v > 300 && _tabController.index == 1) {
+                  _tabController.animateTo(0);
+                }
+              },
               behavior: HitTestBehavior.translucent,
               child: SafeArea(
                   child: Stack(

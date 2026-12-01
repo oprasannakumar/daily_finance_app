@@ -3,6 +3,7 @@ import '../models/transaction_model.dart';
 import '../theme/app_theme_colors.dart';
 import 'calculator_keyboard_sheet.dart';
 import 'glass_surface.dart';
+import 'other_input_dialog.dart';
 import 'popup_select_field.dart';
 import 'swipe_to_delete_wrapper.dart';
 
@@ -215,16 +216,37 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
                     Expanded(
                       flex: 6,
                       child: PopupSelectField(
-                        key: ValueKey('acc_${widget.breakdown.id}_${type}_${widget.breakdown.account}'),
+                        key: ValueKey('acc_${widget.breakdown.id}_${type}_${widget.breakdown.account}_${widget.breakdown.otherAccountText}'),
                         label: 'Account',
                         placeholder: 'Select',
                         items: widget.availableAccounts,
-                        selectedValue: widget.breakdown.account,
+                        selectedValue: (widget.breakdown.account == 'Other' &&
+                                (widget.breakdown.otherAccountText ?? '').trim().isNotEmpty)
+                            ? widget.breakdown.otherAccountText!.trim()
+                            : widget.breakdown.account,
                         validator: (val) => (val == null || val.isEmpty) ? 'Select Account' : null,
-                        onSelected: (acc) {
-                          setState(() {
-                            widget.breakdown.account = acc;
-                          });
+                        onSelected: (acc) async {
+                          if (acc == 'Other') {
+                            final custom = await showOtherInputDialog(
+                              context,
+                              title: 'Custom Account',
+                              initialValue: widget.breakdown.otherAccountText,
+                              hint: 'Enter account name',
+                            );
+                            if (!mounted) return;
+                            setState(() {
+                              widget.breakdown.account = 'Other';
+                              if (custom != null) {
+                                widget.breakdown.otherAccountText = custom;
+                                _otherAccountController.text = custom;
+                              }
+                            });
+                          } else {
+                            setState(() {
+                              widget.breakdown.account = acc;
+                              widget.breakdown.otherAccountText = null;
+                            });
+                          }
                           widget.onChanged();
                         },
                       ),

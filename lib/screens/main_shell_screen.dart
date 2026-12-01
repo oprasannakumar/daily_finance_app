@@ -31,7 +31,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
     QuickNavController.instance.registerRootHandler(_handleRootNavigation);
     QuickNavController.instance.registerShellTabHandler(_handleShellTabRequest);
     QuickNavController.instance.pendingEditTransactions.addListener(_onPendingEdit);
-    QuickNavController.instance.pendingEntryDraft.addListener(_onPendingDraft);
     QuickNavController.instance.syncShellScreen('Dashboard');
   }
 
@@ -40,7 +39,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
     QuickNavController.instance.unregisterRootHandler(_handleRootNavigation);
     QuickNavController.instance.unregisterShellTabHandler(_handleShellTabRequest);
     QuickNavController.instance.pendingEditTransactions.removeListener(_onPendingEdit);
-    QuickNavController.instance.pendingEntryDraft.removeListener(_onPendingDraft);
     _historyRefreshNotifier.dispose();
     super.dispose();
   }
@@ -48,13 +46,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
   void _onPendingEdit() {
     if (!mounted) return;
     if (QuickNavController.instance.pendingEditTransactions.value != null) {
-      _openEntryForm();
-    }
-  }
-
-  void _onPendingDraft() {
-    if (!mounted) return;
-    if (QuickNavController.instance.pendingEntryDraft.value != null) {
       _openEntryForm();
     }
   }

@@ -78,7 +78,7 @@ void main() {
       expect(find.text('Bob'), findsWidgets);
 
       // Switch to All Entries ledger view to test badges and faceted filters
-      await tester.tap(find.textContaining('All Entries'));
+      await tester.tap(find.textContaining('Entries ('));
       await tester.pumpAndSettle();
 
       // Verify Given and Received badges

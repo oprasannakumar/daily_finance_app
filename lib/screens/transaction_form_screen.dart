@@ -23,6 +23,8 @@ import '../widgets/theme_action_emojis.dart';
 import '../widgets/theme_toggle_button.dart';
 import '../widgets/swipe_to_delete_wrapper.dart';
 import '../widgets/ai_settings_dialog.dart';
+import '../widgets/other_input_dialog.dart';
+import '../widgets/top_island_toast.dart';
 import '../widgets/glass_surface.dart';
 import '../theme/app_theme_colors.dart';
 import 'transaction_history_screen.dart';
@@ -1096,14 +1098,11 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       _currentDraftIndex = 0;
     });
     _loadTransactionForEditing(_multiEditTransactions[0], showSnackbar: false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Loaded ${list.length} transactions for editing', textAlign: TextAlign.center),
-        backgroundColor: const Color(0xFF3B82F6),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        duration: const Duration(seconds: 2),
-      ),
+    TopIslandToast.show(
+      context,
+      message: 'Loaded ${list.length} transactions for editing',
+      backgroundColor: const Color(0xFF3B82F6),
+      icon: Icons.edit_note_rounded,
     );
   }
 
@@ -1300,6 +1299,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       if (enabled) {
         _isSelfTransferMode = false;
         _selectedSpentFor = 'Split';
+        _selectedPurpose = (_flow == 'Deposit') ? 'Loan Received' : 'Loan Given';
         if (_splitRecipients.isEmpty) {
           _initDefaultSplitRecipients();
         }
@@ -1366,13 +1366,33 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
   void _onFlowSelected(String val) {
     setState(() {
       _flow = val;
+      if (_isSplitModeEnabled) {
+        _selectedPurpose = (val == 'Deposit') ? 'Loan Received' : 'Loan Given';
+      }
     });
   }
 
-  void _onSpentForSelected(String val) {
+  Future<void> _onSpentForSelected(String val) async {
+    if (val == 'Other') {
+      final custom = await showOtherInputDialog(
+        context,
+        title: 'Custom Spent For',
+        initialValue: _customSpentForController.text,
+        hint: 'Enter person / name',
+      );
+      if (!mounted) return;
+      setState(() {
+        _selectedSpentFor = 'Other';
+        if (custom != null) {
+          _customSpentForController.text = custom;
+        }
+      });
+      return;
+    }
     setState(() {
       _selectedSpentFor = val;
       if (val == 'Split' && _isSplitModeEnabled) {
+        _selectedPurpose = (_flow == 'Deposit') ? 'Loan Received' : 'Loan Given';
         if (_splitRecipients.isEmpty) {
           _initDefaultSplitRecipients();
         }
@@ -1606,7 +1626,16 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         _customPurposeController.text = tx.purpose;
       }
 
-      if (_spentFors.contains(tx.spentFor)) {
+      final isSelf = tx.isSelfTransfer || tx.flow == 'Transfer';
+      final hasSplitData = tx.isSplitMode ||
+          tx.spentFor == 'Split' ||
+          (tx.splitRecipients != null && tx.splitRecipients!.isNotEmpty);
+      final isSplit = !isSelf && hasSplitData;
+
+      if (isSplit) {
+        _selectedSpentFor = 'Split';
+        _customSpentForController.clear();
+      } else if (_spentFors.contains(tx.spentFor)) {
         _selectedSpentFor = tx.spentFor;
         _customSpentForController.clear();
       } else {
@@ -1623,7 +1652,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         _breakdowns.add(PaymentBreakdown());
       }
 
-      _isSelfTransferMode = tx.isSelfTransfer || tx.flow == 'Transfer';
+      _isSelfTransferMode = isSelf;
       _toBreakdowns.clear();
       if (_isSelfTransferMode && tx.toBreakdowns != null && tx.toBreakdowns!.isNotEmpty) {
         for (final b in tx.toBreakdowns!) {
@@ -1634,12 +1663,25 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       }
 
       _splitRecipients.clear();
-      _isSplitModeEnabled = !_isSelfTransferMode && (tx.isSplitMode || tx.spentFor == 'Split' || (tx.splitRecipients != null && tx.splitRecipients!.isNotEmpty));
-      if (!_isSelfTransferMode && tx.splitRecipients != null && tx.splitRecipients!.isNotEmpty) {
+      _isSplitModeEnabled = isSplit;
+      final eventMatch = RegExp(r'\[Event:\s*([^\]]+)\]', caseSensitive: false).firstMatch(tx.narration);
+      if (eventMatch != null) {
+        _eventTagController.text = eventMatch.group(1)?.trim() ?? '';
+      } else {
+        _eventTagController.clear();
+      }
+      if (isSplit && tx.splitRecipients != null && tx.splitRecipients!.isNotEmpty) {
+        final totalAmt = tx.totalAmount > 0
+            ? tx.totalAmount
+            : tx.splitRecipients!.fold<double>(0.0, (s, r) => s + r.amount);
         for (final s in tx.splitRecipients!) {
-          _splitRecipients.add(s.copy());
+          final copy = s.copy();
+          if (copy.percentage <= 0 && totalAmt > 0) {
+            copy.percentage = (copy.amount / totalAmt) * 100.0;
+          }
+          _splitRecipients.add(copy);
         }
-      } else if (_isSplitModeEnabled && tx.spentFor == 'Split') {
+      } else if (isSplit) {
         _initDefaultSplitRecipients();
       }
 
@@ -1647,14 +1689,11 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     });
 
     if (showSnackbar) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Loaded for editing: ${tx.referenceId}', textAlign: TextAlign.center),
-          backgroundColor: const Color(0xFF3B82F6),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          duration: const Duration(seconds: 2),
-        ),
+      TopIslandToast.show(
+        context,
+        message: 'Loaded for editing: ${tx.referenceId}',
+        backgroundColor: const Color(0xFF3B82F6),
+        icon: Icons.edit_note_rounded,
       );
     }
   }
@@ -2934,12 +2973,11 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     }
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(isUpdate ? 'Updated [$effectiveRefId]' : 'Saved [$effectiveRefId]', textAlign: TextAlign.center),
-          backgroundColor: const Color(0xFF10B981),
-          behavior: SnackBarBehavior.floating,
-        ),
+      TopIslandToast.show(
+        context,
+        message: isUpdate ? 'Updated [$effectiveRefId]' : 'Saved [$effectiveRefId]',
+        backgroundColor: const Color(0xFF10B981),
+        icon: Icons.check_circle_outline_rounded,
       );
 
       // Advance draft or multi-edit transaction, otherwise reset form
@@ -5093,137 +5131,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.stretch,
                                   children: [
-                                    Material(
-                                      color: Colors.transparent,
-                                      borderRadius: BorderRadius.circular(18),
-                                      child: InkWell(
-                                        onTap: _isAiProcessing ? null : _handleAutoFill,
-                                        borderRadius: BorderRadius.circular(18),
-                                        child: AnimatedContainer(
-                                          duration: const Duration(milliseconds: 220),
-                                          curve: Curves.easeOutCubic,
-                                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                                          decoration: BoxDecoration(
-                                            gradient: LinearGradient(
-                                              begin: Alignment.topLeft,
-                                              end: Alignment.bottomRight,
-                                              colors: isDark
-                                                  ? [
-                                                      purpleAccent.withValues(alpha: 0.24),
-                                                      coralAccent.withValues(alpha: 0.16),
-                                                    ]
-                                                  : [
-                                                      purpleAccent.withValues(alpha: 0.11),
-                                                      coralAccent.withValues(alpha: 0.09),
-                                                    ],
-                                            ),
-                                            borderRadius: BorderRadius.circular(18),
-                                            border: Border.all(
-                                              color: purpleAccent.withValues(alpha: isDark ? 0.42 : 0.28),
-                                              width: 1.2,
-                                            ),
-                                          ),
-                                          child: Row(
-                                            children: [
-                                              Container(
-                                                width: 36,
-                                                height: 36,
-                                                decoration: BoxDecoration(
-                                                  gradient: LinearGradient(
-                                                    colors: [purpleAccent, coralAccent],
-                                                    begin: Alignment.topLeft,
-                                                    end: Alignment.bottomRight,
-                                                  ),
-                                                  borderRadius: BorderRadius.circular(11),
-                                                  boxShadow: [
-                                                    BoxShadow(
-                                                      color: purpleAccent.withValues(alpha: 0.28),
-                                                      blurRadius: 8,
-                                                      offset: const Offset(0, 3),
-                                                    ),
-                                                  ],
-                                                ),
-                                                alignment: Alignment.center,
-                                                child: _isAiProcessing
-                                                    ? const SizedBox(
-                                                        width: 17,
-                                                        height: 17,
-                                                        child: CircularProgressIndicator(
-                                                          strokeWidth: 2,
-                                                          color: Colors.white,
-                                                        ),
-                                                      )
-                                                    : const Icon(
-                                                        Icons.auto_awesome_rounded,
-                                                        color: Colors.white,
-                                                        size: 18,
-                                                      ),
-                                              ),
-                                              const SizedBox(width: 12),
-                                              Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      _isAiProcessing ? 'Parsing with AI...' : 'Tap to Auto-Fill',
-                                                      style: TextStyle(
-                                                        fontSize: 14,
-                                                        fontWeight: FontWeight.w800,
-                                                        color: textPrimary,
-                                                      ),
-                                                    ),
-                                                    const SizedBox(height: 1),
-                                                    Text(
-                                                      'Paste copied transaction or use description',
-                                                      maxLines: 1,
-                                                      overflow: TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        fontSize: 11,
-                                                        fontWeight: FontWeight.w500,
-                                                        color: textSecondary,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                              const SizedBox(width: 8),
-                                              Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                                                decoration: BoxDecoration(
-                                                  color: colors.inputBg,
-                                                  borderRadius: BorderRadius.circular(12),
-                                                  border: Border.all(
-                                                    color: purpleAccent.withValues(alpha: 0.3),
-                                                  ),
-                                                ),
-                                                child: Row(
-                                                  mainAxisSize: MainAxisSize.min,
-                                                  children: [
-                                                    Icon(
-                                                      Icons.content_paste_go_rounded,
-                                                      size: 13,
-                                                      color: purpleAccent,
-                                                    ),
-                                                    const SizedBox(width: 4),
-                                                    Text(
-                                                      'Fill',
-                                                      style: TextStyle(
-                                                        fontSize: 11,
-                                                        fontWeight: FontWeight.w800,
-                                                        color: purpleAccent,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-
-                                    // Labeled 5-Mode Quick Strip
+                                    // Labeled 5-Mode Quick Strip (Top large Auto-Fill banner removed - Item #2)
                                     Row(
                                       children: [
                                         Expanded(
@@ -5946,133 +5854,81 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                               ),
                               const SizedBox(height: 12),
 
-                              // 🎯 PURPOSE Row
-                              Column(
+                              // 🎯 PURPOSE & 👤 SPENT FOR in Same Row (Items #3 & #4)
+                              Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  _buildFieldLabel('🎯 PURPOSE', color: textSecondary),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        flex: isOtherPurpose ? 5 : 10,
-                                        child: SizedBox(
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        _buildFieldLabel('🎯 PURPOSE', color: textSecondary),
+                                        SizedBox(
                                           height: 46,
                                           child: PopupSelectField(
-                                            key: ValueKey('purpose_${_selectedPurpose}_${_flow}_$_isSplitModeEnabled'),
+                                            key: ValueKey('purpose_${_selectedPurpose}_${_customPurposeController.text}_${_flow}_$_isSplitModeEnabled'),
                                             label: 'Purpose',
                                             placeholder: 'Select',
                                             items: _purposes,
-                                            selectedValue: _selectedPurpose,
+                                            selectedValue: (_selectedPurpose == 'Other' && _customPurposeController.text.trim().isNotEmpty)
+                                                ? _customPurposeController.text.trim()
+                                                : _selectedPurpose,
                                             enableSearch: true,
                                             validator: (val) => (val == null || val.isEmpty) ? 'Select Purpose' : null,
-                                            onSelected: (val) => setState(() => _selectedPurpose = val),
-                                          ),
-                                        ),
-                                      ),
-                                      if (isOtherPurpose) ...[
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          flex: 5,
-                                          child: Container(
-                                            height: 46,
-                                            alignment: Alignment.center,
-                                            decoration: BoxDecoration(
-                                              color: inputBg,
-                                              borderRadius: BorderRadius.circular(12),
-                                              border: Border.all(color: inputBorder, width: 1.2),
-                                            ),
-                                            child: TextFormField(
-                                              controller: _customPurposeController,
-                                              textAlignVertical: TextAlignVertical.center,
-                                              style: TextStyle(fontSize: 13.5, color: textPrimary),
-                                              decoration: const InputDecoration(
-                                                hintText: 'Enter Purpose',
-                                                isDense: true,
-                                                filled: false,
-                                                border: InputBorder.none,
-                                                enabledBorder: InputBorder.none,
-                                                focusedBorder: InputBorder.none,
-                                                contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                              ),
-                                            ),
+                                            onSelected: (val) async {
+                                              if (val == 'Other') {
+                                                final custom = await showOtherInputDialog(
+                                                  context,
+                                                  title: 'Custom Purpose',
+                                                  initialValue: _customPurposeController.text,
+                                                  hint: 'Enter purpose',
+                                                );
+                                                if (!mounted) return;
+                                                setState(() {
+                                                  _selectedPurpose = 'Other';
+                                                  if (custom != null) {
+                                                    _customPurposeController.text = custom;
+                                                  }
+                                                });
+                                              } else {
+                                                setState(() {
+                                                  _selectedPurpose = val;
+                                                  _customPurposeController.clear();
+                                                });
+                                              }
+                                            },
                                           ),
                                         ),
                                       ],
-                                    ],
+                                    ),
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-
-                              // 👤 SPENT FOR Row
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _buildFieldLabel('👤 SPENT FOR', color: textSecondary),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        flex: isOtherSpentFor ? 4 : 10,
-                                        child: SizedBox(
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        _buildFieldLabel('👤 SPENT FOR', color: textSecondary),
+                                        SizedBox(
                                           height: 46,
                                           child: PopupSelectField(
-                                            key: ValueKey('spentFor_${_selectedSpentFor}_$_isSplitModeEnabled'),
+                                            key: ValueKey('spentFor_${_selectedSpentFor}_${_customSpentForController.text}_$_isSplitModeEnabled'),
                                             label: 'Spent For',
                                             placeholder: 'Select',
                                             items: _availableSpentFors,
-                                            selectedValue: _selectedSpentFor,
+                                            selectedValue: (_selectedSpentFor == 'Other' && _customSpentForController.text.trim().isNotEmpty)
+                                                ? _customSpentForController.text.trim()
+                                                : _selectedSpentFor,
                                             enableSearch: true,
                                             validator: (val) => (val == null || val.isEmpty) ? 'Select Spent For' : null,
                                             onSelected: _onSpentForSelected,
                                           ),
                                         ),
-                                      ),
-                                      if (isOtherSpentFor) ...[
-                                        const SizedBox(width: 6),
-                                        Expanded(
-                                          flex: 6,
-                                          child: Container(
-                                            height: 46,
-                                            alignment: Alignment.center,
-                                            decoration: BoxDecoration(
-                                              color: inputBg,
-                                              borderRadius: BorderRadius.circular(12),
-                                              border: Border.all(color: inputBorder, width: 1.2),
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                Expanded(
-                                                  child: TextFormField(
-                                                    controller: _customSpentForController,
-                                                    textAlignVertical: TextAlignVertical.center,
-                                                    style: TextStyle(fontSize: 13.5, color: textPrimary),
-                                                    decoration: const InputDecoration(
-                                                      hintText: 'Name / Contact',
-                                                      isDense: true,
-                                                      filled: false,
-                                                      border: InputBorder.none,
-                                                      enabledBorder: InputBorder.none,
-                                                      focusedBorder: InputBorder.none,
-                                                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                                    ),
-                                                  ),
-                                                ),
-                                                IconButton(
-                                                  icon: const Icon(Icons.contacts_rounded, size: 18, color: cyanAccent),
-                                                  padding: EdgeInsets.zero,
-                                                  constraints: const BoxConstraints(minWidth: 38, minHeight: 44),
-                                                  tooltip: 'Pick Contact',
-                                                  onPressed: _pickContactForSpentFor,
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
                                       ],
-                                    ],
+                                    ),
                                   ),
                                 ],
                               ),
+                              const SizedBox(height: 4),
                                 ],
                               ),
                             ),
@@ -6315,63 +6171,33 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                                     ],
                                                   ),
                                                 )
-                                              : (_customOtherRecipientIds.contains(recipient.id)
-                                                  ? SizedBox(
-                                                      height: 46,
-                                                      child: TextField(
-                                                        controller: _splitOtherControllers.putIfAbsent(
-                                                          recipient.id,
-                                                          () => TextEditingController(
-                                                            text: recipient.name == 'Other' ? '' : recipient.name,
-                                                          ),
-                                                        ),
-                                                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: textPrimary),
-                                                        decoration: InputDecoration(
-                                                          hintText: 'Enter person name',
-                                                          hintStyle: TextStyle(fontSize: 12, color: textSecondary),
-                                                          isDense: true,
-                                                          filled: true,
-                                                          fillColor: inputBg,
-                                                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
-                                                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                                                          enabledBorder: OutlineInputBorder(
-                                                            borderRadius: BorderRadius.circular(10),
-                                                            borderSide: BorderSide(color: inputBorder, width: 1.2),
-                                                          ),
-                                                          suffixIcon: IconButton(
-                                                            icon: Icon(Icons.arrow_drop_down_rounded, color: textSecondary),
-                                                            tooltip: 'Back to list',
-                                                            onPressed: () {
-                                                              setState(() {
-                                                                _customOtherRecipientIds.remove(recipient.id);
-                                                              });
-                                                            },
-                                                          ),
-                                                        ),
-                                                        onChanged: (val) {
-                                                          recipient.name = val.trim();
-                                                        },
-                                                      ),
-                                                    )
-                                                  : PopupSelectField(
-                                                      key: ValueKey('split_rep_${recipient.id}_${recipient.name}'),
-                                                      label: 'Spent For',
-                                                      placeholder: 'Select Member',
-                                                      items: _spentFors.where((s) => s != 'Split' && s != 'Self').toList(),
-                                                      selectedValue: recipient.name,
-                                                      onSelected: (val) {
+                                              : PopupSelectField(
+                                                  key: ValueKey('split_rep_${recipient.id}_${recipient.name}'),
+                                                  label: 'Spent For',
+                                                  placeholder: 'Select Member',
+                                                  items: _spentFors.where((s) => s != 'Split' && s != 'Self').toList(),
+                                                  selectedValue: recipient.name,
+                                                  onSelected: (val) async {
+                                                    if (val == 'Other') {
+                                                      final custom = await showOtherInputDialog(
+                                                        context,
+                                                        title: 'Custom Borrower / Person',
+                                                        initialValue: recipient.name == 'Other' ? '' : recipient.name,
+                                                        hint: 'Enter person name',
+                                                      );
+                                                      if (!mounted) return;
+                                                      if (custom != null) {
                                                         setState(() {
-                                                          if (val == 'Other') {
-                                                            _customOtherRecipientIds.add(recipient.id);
-                                                            _splitOtherControllers[recipient.id]?.clear();
-                                                            recipient.name = '';
-                                                          } else {
-                                                            _customOtherRecipientIds.remove(recipient.id);
-                                                            recipient.name = val;
-                                                          }
+                                                          recipient.name = custom;
                                                         });
-                                                      },
-                                                    )),
+                                                      }
+                                                    } else {
+                                                      setState(() {
+                                                        recipient.name = val;
+                                                      });
+                                                    }
+                                                  },
+                                                ),
                                         ),
                                         const SizedBox(width: 6),
                                         SizedBox(

@@ -35,7 +35,9 @@ void main() {
 
     await tester.pumpWidget(const DailyFinanceApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Open Entry Form'));
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Direct Form'));
     await tester.pumpAndSettle();
 
     // Open Quick-Switch -> Masters -> Templates
@@ -97,7 +99,9 @@ void main() {
 
     await tester.pumpWidget(const DailyFinanceApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Open Entry Form'));
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Direct Form'));
     await tester.pumpAndSettle();
 
     // Open Quick-Switch -> Masters -> Templates
@@ -147,7 +151,9 @@ void main() {
 
     await tester.pumpWidget(const DailyFinanceApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Open Entry Form'));
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Direct Form'));
     await tester.pumpAndSettle();
 
     // Switch to Recurrence mode by tapping ⌛ sand timer
@@ -217,7 +223,9 @@ void main() {
 
     await tester.pumpWidget(const DailyFinanceApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Open Entry Form'));
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Direct Form'));
     await tester.pumpAndSettle();
 
     // Verify bell icon is NOT shown when there are no badges (dueCount == 0)
@@ -273,7 +281,9 @@ void main() {
 
     await tester.pumpWidget(const DailyFinanceApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Open Entry Form'));
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Direct Form'));
     await tester.pumpAndSettle();
 
     // 1. Open Quick-Switch -> Masters -> Recurring

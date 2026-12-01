@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/app_theme_colors.dart';
 import '../widgets/app_top_bar_controls.dart';
 import '../widgets/glass_surface.dart';
+import '../widgets/top_island_toast.dart';
 
 class VaultFieldDef {
   final String id;
@@ -84,7 +86,7 @@ class VaultRecord {
       );
 }
 
-/// Customizable Google-Form-style Vault for storing user-defined records (Item #11).
+/// Redesigned Google-Form-style customizable Vault (Items #8, #11).
 class VaultScreen extends StatefulWidget {
   const VaultScreen({super.key});
 
@@ -143,6 +145,21 @@ class _VaultScreenState extends State<VaultScreen> {
     await prefs.setString(_recordsKey, jsonEncode(_records.map((r) => r.toJson()).toList()));
   }
 
+  IconData _iconForType(String type) {
+    switch (type) {
+      case 'Number':
+        return Icons.numbers_rounded;
+      case 'Date':
+        return Icons.calendar_today_rounded;
+      case 'Secret':
+        return Icons.lock_outline_rounded;
+      case 'Notes':
+        return Icons.notes_rounded;
+      default:
+        return Icons.short_text_rounded;
+    }
+  }
+
   Future<void> _openFormBuilder({VaultFormTemplate? existing}) async {
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
     final fields = existing != null
@@ -150,7 +167,7 @@ class _VaultScreenState extends State<VaultScreen> {
         : <VaultFieldDef>[
             VaultFieldDef(
               id: 'f_${DateTime.now().millisecondsSinceEpoch}',
-              label: 'Title / Name',
+              label: 'Title / Label',
               type: 'Text',
             ),
           ];
@@ -164,31 +181,62 @@ class _VaultScreenState extends State<VaultScreen> {
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        final colors = AppThemeColors.of(ctx);
         return StatefulBuilder(
           builder: (sheetCtx, setSheetState) {
             return Container(
-              constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.88),
               padding: EdgeInsets.fromLTRB(
                 18,
-                16,
+                0,
                 18,
                 MediaQuery.of(ctx).viewInsets.bottom + 20,
               ),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF151932) : Colors.white,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                color: isDark ? const Color(0xFF151932) : const Color(0xFFF8FAFC),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  // Google-Form-style gradient accent strip
+                  Container(
+                    height: 6,
+                    width: 120,
+                    margin: const EdgeInsets.only(top: 10, bottom: 14),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [colors.primaryGradStart, colors.purpleAccent],
+                      ),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
                   Row(
                     children: [
-                      const Icon(Icons.dynamic_form_rounded, color: Color(0xFF6366F1)),
-                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [colors.primaryGradStart, colors.purpleAccent],
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(Icons.dynamic_form_rounded, color: Colors.white, size: 18),
+                      ),
+                      const SizedBox(width: 10),
                       Expanded(
-                        child: Text(
-                          existing == null ? 'Create Vault Form' : 'Edit Vault Form',
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              existing == null ? 'Design Vault Form' : 'Edit Vault Form',
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                            ),
+                            Text(
+                              'Customize fields & formats',
+                              style: TextStyle(fontSize: 11.5, color: colors.textSecondary),
+                            ),
+                          ],
                         ),
                       ),
                       IconButton(
@@ -197,13 +245,32 @@ class _VaultScreenState extends State<VaultScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: titleCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Form Title (e.g. Bank Passwords, Insurance)',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                      isDense: true,
+                  const SizedBox(height: 12),
+                  // Form Header Card
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF1E2240) : Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border(
+                        top: BorderSide(color: colors.purpleAccent, width: 4),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.05),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: TextField(
+                      controller: titleCtrl,
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                      decoration: InputDecoration(
+                        labelText: 'Form Name (e.g. Bank Logins, Insurance, Docs)',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        isDense: true,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -211,61 +278,98 @@ class _VaultScreenState extends State<VaultScreen> {
                     child: ListView.separated(
                       shrinkWrap: true,
                       itemCount: fields.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
                       itemBuilder: (_, idx) {
                         final f = fields[idx];
-                        return Row(
-                          children: [
-                            Expanded(
-                              flex: 3,
-                              child: TextField(
-                                controller: labelCtrls[f.id],
-                                decoration: InputDecoration(
-                                  labelText: 'Field ${idx + 1}',
-                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                                  isDense: true,
+                        return Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: isDark ? const Color(0xFF1E2240) : Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: colors.inputBorder),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 11,
+                                    backgroundColor: colors.purpleAccent.withValues(alpha: 0.14),
+                                    child: Text(
+                                      '${idx + 1}',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: colors.purpleAccent,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: labelCtrls[f.id],
+                                      decoration: InputDecoration(
+                                        hintText: 'Field label',
+                                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                                        isDense: true,
+                                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                                      ),
+                                    ),
+                                  ),
+                                  if (fields.length > 1)
+                                    IconButton(
+                                      icon: const Icon(Icons.delete_outline_rounded, color: Colors.red, size: 20),
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () {
+                                        setSheetState(() {
+                                          labelCtrls[f.id]?.dispose();
+                                          labelCtrls.remove(f.id);
+                                          fields.removeAt(idx);
+                                        });
+                                      },
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: ['Text', 'Number', 'Date', 'Secret', 'Notes'].map((t) {
+                                    final isSel = f.type == t;
+                                    return Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: ChoiceChip(
+                                        avatar: Icon(
+                                          _iconForType(t),
+                                          size: 14,
+                                          color: isSel ? Colors.white : colors.textSecondary,
+                                        ),
+                                        label: Text(t, style: const TextStyle(fontSize: 11)),
+                                        labelStyle: TextStyle(
+                                          fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
+                                          color: isSel ? Colors.white : colors.textSecondary,
+                                        ),
+                                        selected: isSel,
+                                        selectedColor: colors.purpleAccent,
+                                        visualDensity: VisualDensity.compact,
+                                        onSelected: (_) {
+                                          setSheetState(() {
+                                            fields[idx] = VaultFieldDef(id: f.id, label: f.label, type: t);
+                                          });
+                                        },
+                                      ),
+                                    );
+                                  }).toList(),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              flex: 2,
-                              child: DropdownButtonFormField<String>(
-                                initialValue: f.type,
-                                isDense: true,
-                                decoration: InputDecoration(
-                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                                ),
-                                items: const ['Text', 'Number', 'Date', 'Secret', 'Notes']
-                                    .map((t) => DropdownMenuItem(value: t, child: Text(t, style: TextStyle(fontSize: 12))))
-                                    .toList(),
-                                onChanged: (val) {
-                                  if (val != null) {
-                                    setSheetState(() {
-                                      fields[idx] = VaultFieldDef(id: f.id, label: f.label, type: val);
-                                    });
-                                  }
-                                },
-                              ),
-                            ),
-                            if (fields.length > 1)
-                              IconButton(
-                                icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
-                                onPressed: () {
-                                  setSheetState(() {
-                                    labelCtrls[f.id]?.dispose();
-                                    labelCtrls.remove(f.id);
-                                    fields.removeAt(idx);
-                                  });
-                                },
-                              ),
-                          ],
+                            ],
+                          ),
                         );
                       },
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       OutlinedButton.icon(
@@ -280,7 +384,7 @@ class _VaultScreenState extends State<VaultScreen> {
                         label: const Text('Add Field'),
                       ),
                       const Spacer(),
-                      FilledButton(
+                      FilledButton.icon(
                         onPressed: () async {
                           final title = titleCtrl.text.trim();
                           if (title.isEmpty) return;
@@ -310,7 +414,8 @@ class _VaultScreenState extends State<VaultScreen> {
                           await _persistVault();
                           if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
                         },
-                        child: const Text('Save Form'),
+                        icon: const Icon(Icons.check_rounded, size: 18),
+                        label: const Text('Save Form'),
                       ),
                     ],
                   ),
@@ -332,18 +437,31 @@ class _VaultScreenState extends State<VaultScreen> {
     await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Text(existing == null ? 'New ${template.title}' : 'Edit ${template.title}'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            const Icon(Icons.assignment_outlined, color: Color(0xFF6366F1), size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                existing == null ? 'New ${template.title}' : 'Edit ${template.title}',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
         content: SizedBox(
           width: 340,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: template.fields.map((f) {
+                final isDate = f.type == 'Date';
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: TextField(
                     controller: ctrls[f.id],
+                    readOnly: isDate,
                     obscureText: f.type == 'Secret',
                     maxLines: f.type == 'Notes' ? 3 : 1,
                     keyboardType: f.type == 'Number'
@@ -352,9 +470,23 @@ class _VaultScreenState extends State<VaultScreen> {
                     inputFormatters: f.type == 'Number'
                         ? [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))]
                         : null,
+                    onTap: isDate
+                        ? () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: DateTime.now(),
+                              firstDate: DateTime(1950),
+                              lastDate: DateTime(2100),
+                            );
+                            if (picked != null) {
+                              ctrls[f.id]!.text = DateFormat('dd MMM yyyy').format(picked);
+                            }
+                          }
+                        : null,
                     decoration: InputDecoration(
-                      labelText: '${f.label} (${f.type})',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      labelText: f.label,
+                      prefixIcon: Icon(_iconForType(f.type), size: 17),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                       isDense: true,
                     ),
                   ),
@@ -436,28 +568,41 @@ class _VaultScreenState extends State<VaultScreen> {
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.lock_person_rounded, size: 54, color: colors.purpleAccent),
-                          const SizedBox(height: 12),
-                          const Text(
-                            'Your Custom Vault',
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Create custom Google-Form-style templates with any number of fields (Text, Number, Date, Secret, Notes).',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 13, color: colors.textSecondary),
-                          ),
-                          const SizedBox(height: 16),
-                          FilledButton.icon(
-                            onPressed: () => _openFormBuilder(),
-                            icon: const Icon(Icons.add_rounded),
-                            label: const Text('Create First Form'),
-                          ),
-                        ],
+                      child: GlassContainer(
+                        borderRadius: BorderRadius.circular(24),
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [colors.primaryGradStart, colors.purpleAccent],
+                                ),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.lock_person_rounded, size: 34, color: Colors.white),
+                            ),
+                            const SizedBox(height: 14),
+                            const Text(
+                              'Your Custom Vault',
+                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Build Google-Form-style templates with custom fields (Text, Number, Date, Secret, Notes).',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 13, color: colors.textSecondary),
+                            ),
+                            const SizedBox(height: 18),
+                            FilledButton.icon(
+                              onPressed: () => _openFormBuilder(),
+                              icon: const Icon(Icons.add_rounded),
+                              label: const Text('Create First Form'),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   )
@@ -497,8 +642,10 @@ class _VaultScreenState extends State<VaultScreen> {
                                     hintText: 'Search ${selectedTemplate.title}...',
                                     prefixIcon: const Icon(Icons.search, size: 18),
                                     isDense: true,
-                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                                    contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+                                    filled: true,
+                                    fillColor: colors.inputBg,
+                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                                    contentPadding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
                                   ),
                                   onChanged: (v) => setState(() => _searchQuery = v.trim()),
                                 ),
@@ -527,103 +674,132 @@ class _VaultScreenState extends State<VaultScreen> {
                                   itemBuilder: (_, idx) {
                                     final rec = matchingRecords[idx];
                                     return Container(
-                                      padding: const EdgeInsets.all(14),
                                       decoration: BoxDecoration(
                                         color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-                                        borderRadius: BorderRadius.circular(16),
+                                        borderRadius: BorderRadius.circular(18),
                                         border: Border.all(color: colors.inputBorder),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Colors.black.withValues(alpha: 0.04),
+                                            blurRadius: 8,
+                                            offset: const Offset(0, 2),
+                                          ),
+                                        ],
                                       ),
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-                                          Row(
-                                            children: [
-                                              Expanded(
-                                                child: Text(
-                                                  rec.values[selectedTemplate.fields.first.id]?.isNotEmpty == true
-                                                      ? rec.values[selectedTemplate.fields.first.id]!
-                                                      : selectedTemplate.title,
-                                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
-                                                ),
+                                          Container(
+                                            height: 4,
+                                            decoration: BoxDecoration(
+                                              gradient: LinearGradient(
+                                                colors: [colors.primaryGradStart, colors.purpleAccent],
                                               ),
-                                              IconButton(
-                                                icon: const Icon(Icons.edit_outlined, size: 18),
-                                                visualDensity: VisualDensity.compact,
-                                                onPressed: () => _openRecordEntryDialog(selectedTemplate, existing: rec),
-                                              ),
-                                              IconButton(
-                                                icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                                                visualDensity: VisualDensity.compact,
-                                                onPressed: () async {
-                                                  setState(() => _records.removeWhere((r) => r.id == rec.id));
-                                                  await _persistVault();
-                                                },
-                                              ),
-                                            ],
+                                              borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+                                            ),
                                           ),
-                                          const Divider(height: 10),
-                                          ...selectedTemplate.fields.map((f) {
-                                            final val = rec.values[f.id] ?? '';
-                                            if (val.isEmpty) return const SizedBox.shrink();
-                                            final isSecret = f.type == 'Secret';
-                                            final secretKey = '${rec.id}_${f.id}';
-                                            final isRevealed = _revealedSecrets.contains(secretKey);
-                                            return Padding(
-                                              padding: const EdgeInsets.symmetric(vertical: 3),
-                                              child: Row(
-                                                children: [
-                                                  SizedBox(
-                                                    width: 100,
-                                                    child: Text(
-                                                      f.label,
-                                                      style: TextStyle(fontSize: 11.5, color: colors.textSecondary),
-                                                    ),
-                                                  ),
-                                                  Expanded(
-                                                    child: Text(
-                                                      isSecret && !isRevealed ? '••••••••' : val,
-                                                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                                                    ),
-                                                  ),
-                                                  if (isSecret)
-                                                    InkWell(
-                                                      onTap: () {
-                                                        setState(() {
-                                                          if (isRevealed) {
-                                                            _revealedSecrets.remove(secretKey);
-                                                          } else {
-                                                            _revealedSecrets.add(secretKey);
-                                                          }
-                                                        });
-                                                      },
-                                                      child: Padding(
-                                                        padding: const EdgeInsets.all(4),
-                                                        child: Icon(
-                                                          isRevealed ? Icons.visibility_off : Icons.visibility,
-                                                          size: 16,
-                                                          color: colors.textSecondary,
-                                                        ),
+                                          Padding(
+                                            padding: const EdgeInsets.all(14),
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: Text(
+                                                        rec.values[selectedTemplate.fields.first.id]?.isNotEmpty == true
+                                                            ? rec.values[selectedTemplate.fields.first.id]!
+                                                            : selectedTemplate.title,
+                                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                                                       ),
                                                     ),
-                                                  InkWell(
-                                                    onTap: () {
-                                                      Clipboard.setData(ClipboardData(text: val));
-                                                      ScaffoldMessenger.of(context).showSnackBar(
-                                                        SnackBar(
-                                                          content: Text('Copied ${f.label}'),
-                                                          duration: const Duration(seconds: 1),
-                                                        ),
-                                                      );
-                                                    },
-                                                    child: Padding(
-                                                      padding: const EdgeInsets.all(4),
-                                                      child: Icon(Icons.copy_rounded, size: 15, color: colors.primaryGradStart),
+                                                    IconButton(
+                                                      icon: const Icon(Icons.edit_outlined, size: 18),
+                                                      visualDensity: VisualDensity.compact,
+                                                      onPressed: () =>
+                                                          _openRecordEntryDialog(selectedTemplate, existing: rec),
                                                     ),
-                                                  ),
-                                                ],
-                                              ),
-                                            );
-                                          }),
+                                                    IconButton(
+                                                      icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                                                      visualDensity: VisualDensity.compact,
+                                                      onPressed: () async {
+                                                        setState(() => _records.removeWhere((r) => r.id == rec.id));
+                                                        await _persistVault();
+                                                      },
+                                                    ),
+                                                  ],
+                                                ),
+                                                const Divider(height: 12),
+                                                ...selectedTemplate.fields.map((f) {
+                                                  final val = rec.values[f.id] ?? '';
+                                                  if (val.isEmpty) return const SizedBox.shrink();
+                                                  final isSecret = f.type == 'Secret';
+                                                  final secretKey = '${rec.id}_${f.id}';
+                                                  final isRevealed = _revealedSecrets.contains(secretKey);
+                                                  return Padding(
+                                                    padding: const EdgeInsets.symmetric(vertical: 4),
+                                                    child: Row(
+                                                      children: [
+                                                        Icon(_iconForType(f.type),
+                                                            size: 14, color: colors.textSecondary),
+                                                        const SizedBox(width: 6),
+                                                        SizedBox(
+                                                          width: 92,
+                                                          child: Text(
+                                                            f.label,
+                                                            style: TextStyle(fontSize: 11.5, color: colors.textSecondary),
+                                                          ),
+                                                        ),
+                                                        Expanded(
+                                                          child: Text(
+                                                            isSecret && !isRevealed ? '••••••••' : val,
+                                                            style: const TextStyle(
+                                                                fontSize: 12.5, fontWeight: FontWeight.w600),
+                                                          ),
+                                                        ),
+                                                        if (isSecret)
+                                                          InkWell(
+                                                            onTap: () {
+                                                              setState(() {
+                                                                if (isRevealed) {
+                                                                  _revealedSecrets.remove(secretKey);
+                                                                } else {
+                                                                  _revealedSecrets.add(secretKey);
+                                                                }
+                                                              });
+                                                            },
+                                                            child: Padding(
+                                                              padding: const EdgeInsets.all(4),
+                                                              child: Icon(
+                                                                isRevealed ? Icons.visibility_off : Icons.visibility,
+                                                                size: 16,
+                                                                color: colors.textSecondary,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        InkWell(
+                                                          onTap: () {
+                                                            Clipboard.setData(ClipboardData(text: val));
+                                                            TopIslandToast.show(
+                                                              context,
+                                                              message: 'Copied ${f.label}',
+                                                              icon: Icons.copy_rounded,
+                                                              duration: const Duration(seconds: 1),
+                                                            );
+                                                          },
+                                                          child: Padding(
+                                                            padding: const EdgeInsets.all(4),
+                                                            child: Icon(Icons.copy_rounded,
+                                                                size: 15, color: colors.primaryGradStart),
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  );
+                                                }),
+                                              ],
+                                            ),
+                                          ),
                                         ],
                                       ),
                                     );

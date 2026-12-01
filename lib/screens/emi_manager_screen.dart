@@ -10,6 +10,7 @@ import '../utils/currency_formatter.dart';
 import '../widgets/emi_conversion_sheet.dart';
 import '../widgets/app_top_bar_controls.dart';
 import '../widgets/glass_surface.dart';
+import '../widgets/swipe_to_delete_wrapper.dart';
 import 'transaction_history_screen.dart';
 
 class EmiManagerScreen extends StatefulWidget {
@@ -741,52 +742,96 @@ class _EmiManagerScreenState extends State<EmiManagerScreen> with SingleTickerPr
         separatorBuilder: (_, _) => const SizedBox(height: 10),
         itemBuilder: (_, idx) {
           final r = _recurrings[idx];
-          return Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: cardBg,
+          return SwipeToDeleteWrapper(
+            key: ValueKey('rec_${r.id}'),
+            borderRadius: BorderRadius.circular(16),
+            rightLabel: 'EDIT',
+            onSwipeRight: () {
+              QuickNavController.instance.pendingRecurring.value = (recurring: r, isForEdit: true);
+              QuickNavController.instance.navigateTo('Entry');
+            },
+            onDelete: () async {
+              await _storage.deleteRecurringTransaction(r.id);
+              await _loadRecurrings();
+            },
+            child: InkWell(
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: borderColor),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: (r.isPaused ? Colors.grey : const Color(0xFF10B981)).withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    r.isPaused ? Icons.pause_circle_outline_rounded : Icons.autorenew_rounded,
-                    color: r.isPaused ? Colors.grey : const Color(0xFF10B981),
-                  ),
+              onTap: () {
+                QuickNavController.instance.pendingRecurring.value = (recurring: r, isForEdit: false);
+                QuickNavController.instance.navigateTo('Entry');
+              },
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: borderColor),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        r.narration.isNotEmpty ? r.narration : r.purpose,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: textPrimary),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: (r.isPaused ? Colors.grey : const Color(0xFF10B981)).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${r.frequency} · Next: ${DateFormat('dd MMM yyyy').format(r.nextDueDate)}${r.isPaused ? ' · Paused' : ''}',
-                        style: TextStyle(fontSize: 11.5, color: textSecondary),
+                      child: Icon(
+                        r.isPaused ? Icons.pause_circle_outline_rounded : Icons.autorenew_rounded,
+                        color: r.isPaused ? Colors.grey : const Color(0xFF10B981),
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            r.narration.isNotEmpty ? r.narration : r.purpose,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: textPrimary),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${r.frequency} · Next: ${DateFormat('dd MMM yyyy').format(r.nextDueDate)}${r.isPaused ? ' · Paused' : ''}',
+                            style: TextStyle(fontSize: 11.5, color: textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '₹${IndianCurrency.formatSmart(r.totalAmount)}',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: coral),
+                    ),
+                    PopupMenuButton<String>(
+                      icon: Icon(Icons.more_vert_rounded, size: 19, color: textSecondary),
+                      onSelected: (action) async {
+                        if (action == 'load') {
+                          QuickNavController.instance.pendingRecurring.value = (recurring: r, isForEdit: false);
+                          QuickNavController.instance.navigateTo('Entry');
+                        } else if (action == 'edit') {
+                          QuickNavController.instance.pendingRecurring.value = (recurring: r, isForEdit: true);
+                          QuickNavController.instance.navigateTo('Entry');
+                        } else if (action == 'pause') {
+                          await _storage.saveRecurringTransaction(r.copyWith(isPaused: !r.isPaused));
+                          await _loadRecurrings();
+                        } else if (action == 'delete') {
+                          await _storage.deleteRecurringTransaction(r.id);
+                          await _loadRecurrings();
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(value: 'load', child: Text('Load into Form')),
+                        const PopupMenuItem(value: 'edit', child: Text('Edit Rule')),
+                        PopupMenuItem(value: 'pause', child: Text(r.isPaused ? 'Resume Rule' : 'Pause Rule')),
+                        const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
+                      ],
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  '₹${IndianCurrency.formatSmart(r.totalAmount)}',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: coral),
-                ),
-              ],
+              ),
             ),
           );
         },

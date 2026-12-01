@@ -533,130 +533,48 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
   String _labelForCategory(String category) {
     if (category == 'Credit Cards') return 'Credit Card';
     if (category == 'Wallets') return 'Wallet';
+    if (category == 'Rewards') return 'Reward Account';
     return 'Bank Account';
   }
 
-  Future<void> _showCardBillFilterSheet(
+  void _showCardBillFilterSheet(
     String card, {
     required bool isBilled,
     int? billDay,
-  }) async {
-    final allTxs = await _storage.getTransactions();
+  }) {
     final now = DateTime.now();
-    DateTime? cycleBoundary;
+    DateTime? startDate;
+    DateTime? endDate;
     if (billDay != null && billDay >= 1 && billDay <= 31) {
       final clampedThisMonth = billDay.clamp(1, DateUtils.getDaysInMonth(now.year, now.month));
       final candidate = DateTime(now.year, now.month, clampedThisMonth);
-      cycleBoundary = candidate.isAfter(now)
+      final cycleBoundary = candidate.isAfter(now)
           ? DateTime(now.year, now.month - 1, billDay.clamp(1, DateUtils.getDaysInMonth(now.year, now.month - 1)))
           : candidate;
+      if (isBilled) {
+        final prevMonth = DateTime(cycleBoundary.year, cycleBoundary.month - 1, 1);
+        startDate = DateTime(
+          prevMonth.year,
+          prevMonth.month,
+          billDay.clamp(1, DateUtils.getDaysInMonth(prevMonth.year, prevMonth.month)),
+        ).add(const Duration(days: 1));
+        endDate = cycleBoundary;
+      } else {
+        startDate = cycleBoundary.add(const Duration(days: 1));
+        endDate = DateTime(now.year, now.month, now.day);
+      }
     }
 
-    final matching = allTxs.where((tx) {
-      final usesCard = tx.breakdowns.any(
-        (b) => b.account == card && (b.paymentType ?? '').toLowerCase() == 'credit',
-      );
-      if (!usesCard) return false;
-      if (cycleBoundary == null) return true;
-      final txDay = DateTime(tx.date.year, tx.date.month, tx.date.day);
-      return isBilled ? !txDay.isAfter(cycleBoundary) : txDay.isAfter(cycleBoundary);
-    }).toList()
-      ..sort((a, b) => b.date.compareTo(a.date));
-
-    if (!mounted) return;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return Container(
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.72),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF151932) : Colors.white,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.withValues(alpha: 0.35),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                child: Row(
-                  children: [
-                    Icon(
-                      isBilled ? Icons.receipt_rounded : Icons.pending_actions_rounded,
-                      color: isBilled ? const Color(0xFFEF4444) : const Color(0xFFF59E0B),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '$card · ${isBilled ? 'Billed' : 'Unbilled'} (${matching.length})',
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded),
-                      onPressed: () => Navigator.of(ctx).pop(),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              if (matching.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(28),
-                  child: Text('No matching transactions found for this cycle.'),
-                )
-              else
-                Flexible(
-                  child: ListView.separated(
-                    padding: const EdgeInsets.all(14),
-                    itemCount: matching.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (_, idx) {
-                      final tx = matching[idx];
-                      final amt = tx.breakdowns
-                          .where((b) => b.account == card)
-                          .fold<double>(0.0, (s, b) => s + b.amount);
-                      return ListTile(
-                        dense: true,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        tileColor: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.04),
-                        title: Text(
-                          tx.narration.isNotEmpty ? tx.narration : tx.purpose,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                        ),
-                        subtitle: Text(
-                          DateFormat('dd MMM yyyy').format(tx.date),
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                        trailing: Text(
-                          '₹${IndianCurrency.formatSmart(amt)}',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                            color: isBilled ? const Color(0xFFEF4444) : const Color(0xFFF59E0B),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        settings: const RouteSettings(name: 'History'),
+        builder: (_) => TransactionHistoryScreen(
+          initialAccountFilter: card,
+          initialPaymentTypeFilter: 'Credit',
+          initialStartDate: startDate,
+          initialEndDate: endDate,
+        ),
+      ),
     );
   }
 
@@ -2195,18 +2113,26 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                         color: !isShared ? const Color(0xFF6366F1) : textSecondary,
                       ),
                     ),
-                    Switch.adaptive(
-                      value: isShared,
-                      activeTrackColor: const Color(0xFF6366F1),
-                      onChanged: (selected) {
-                        setState(() {
-                          _ccIsShared[card] = selected;
-                          if (selected && (_ccGroupControllers[card]?.text.isEmpty ?? true)) {
-                            final parts = card.split(' ');
-                            _ccGroupControllers[card]?.text = parts.isNotEmpty ? '${parts.first} Bank Cards' : 'Shared Cards';
-                          }
-                        });
-                      },
+                    SizedBox(
+                      height: 28,
+                      width: 44,
+                      child: Transform.scale(
+                        scale: 0.72,
+                        child: Switch.adaptive(
+                          value: isShared,
+                          activeTrackColor: const Color(0xFF6366F1),
+                          onChanged: (selected) {
+                            setState(() {
+                              _ccIsShared[card] = selected;
+                              if (selected && (_ccGroupControllers[card]?.text.isEmpty ?? true)) {
+                                final parts = card.split(' ');
+                                _ccGroupControllers[card]?.text =
+                                    parts.isNotEmpty ? '${parts.first} Bank Cards' : 'Shared Cards';
+                              }
+                            });
+                          },
+                        ),
+                      ),
                     ),
                     Text(
                       'Shared Group',
@@ -3489,6 +3415,12 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                           ),
                         ),
                       ),
+                    IconButton(
+                      icon: const Icon(Icons.edit_outlined, size: 19, color: Color(0xFF3B82F6)),
+                      tooltip: 'Edit Reward Account',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _renameAccountDialog('Rewards', acc),
+                    ),
                     IconButton(
                       icon: const Icon(Icons.delete_outline_rounded, size: 20, color: Color(0xFFEF4444)),
                       tooltip: 'Remove Account',

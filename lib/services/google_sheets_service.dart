@@ -24,6 +24,7 @@ class GoogleSheetsService {
 
   // In-memory runtime session cache
   List<FinanceTransaction>? cachedTransactions;
+  List<FinanceTransaction>? cachedMonthlyTransactions;
   List<LoanEntry>? cachedLoanEntries;
 
   Future<String?> getSpreadsheetId({String? email}) async {
@@ -968,11 +969,16 @@ class GoogleSheetsService {
         ));
       }
 
-      // 3. Index Monthly Transaction Personal Shares
+      // 3. Index Monthly Transaction Personal Shares & cache Monthly Transaction rows
       final Map<String, double> personalSharesByRef = {};
+      final List<FinanceTransaction> parsedMonthly = [];
       for (final r in monthlyRows) {
         if (r.isEmpty) continue;
         if (r[0]?.toString().toLowerCase() == 'date') continue;
+        final parsedM = parseRowToTransaction(r);
+        if (parsedM != null) {
+          parsedMonthly.add(parsedM);
+        }
         final rawRef = extractReference(r, defaultIdx: 9);
         final baseRef = normalizeReferenceId(rawRef);
         if (baseRef.isEmpty) continue;
@@ -1560,6 +1566,8 @@ class GoogleSheetsService {
       }
 
       parsedList.sort((a, b) => b.date.compareTo(a.date));
+      parsedMonthly.sort((a, b) => b.date.compareTo(a.date));
+      cachedMonthlyTransactions = parsedMonthly;
       cachedTransactions = parsedList;
       syncStatusNotifier.value = 'Loaded ${parsedList.length} transactions merged from Google Sheet';
       return List<FinanceTransaction>.from(cachedTransactions!);
@@ -1568,7 +1576,16 @@ class GoogleSheetsService {
     }
 
     cachedTransactions ??= [];
+    cachedMonthlyTransactions ??= [];
     return List<FinanceTransaction>.from(cachedTransactions!);
+  }
+
+  /// Returns transactions parsed directly from the "Monthly Transaction" sheet.
+  Future<List<FinanceTransaction>> fetchMonthlyTransactions({bool forceRefresh = false}) async {
+    if (forceRefresh || cachedMonthlyTransactions == null) {
+      await fetchTransactions(forceRefresh: forceRefresh);
+    }
+    return List<FinanceTransaction>.from(cachedMonthlyTransactions ?? []);
   }
 
   /// Fetches all loan & borrower ledger entries from the 'loan' sheet, enriched

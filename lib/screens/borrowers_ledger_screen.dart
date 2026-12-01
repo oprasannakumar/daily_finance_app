@@ -50,7 +50,7 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     final initial = widget.initialBorrowerName?.trim();
     if (initial != null && initial.isNotEmpty) {
       _searchQuery = initial;
@@ -334,30 +334,51 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
                           ],
                         ),
                         labelColor: Colors.white,
-                        labelStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+                        labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                         unselectedLabelColor: textSecondary,
-                        unselectedLabelStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                        unselectedLabelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                         tabs: [
                           const Tab(
                             height: 36,
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.dashboard_outlined, size: 16),
-                                SizedBox(width: 6),
-                                Text('Dashboard'),
-                              ],
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.dashboard_outlined, size: 15),
+                                  SizedBox(width: 4),
+                                  Text('Dashboard'),
+                                ],
+                              ),
                             ),
                           ),
                           Tab(
                             height: 36,
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const Icon(Icons.receipt_long_outlined, size: 16),
-                                const SizedBox(width: 6),
-                                Text('All Entries (${filtered.length})'),
-                              ],
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(Icons.receipt_long_outlined, size: 15),
+                                  const SizedBox(width: 4),
+                                  Text('Entries (${filtered.length})'),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Tab(
+                            height: 36,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(Icons.event_note_rounded, size: 15),
+                                  const SizedBox(width: 4),
+                                  Text('Events (${availableEventTags.length})'),
+                                ],
+                              ),
                             ),
                           ),
                         ],
@@ -627,6 +648,15 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
                   ),
                           ],
                         ),
+                        _buildEventsTab(
+                          context,
+                          isDark: isDark,
+                          cardBg: cardBg,
+                          borderColor: borderColor,
+                          textPrimary: textPrimary,
+                          textSecondary: textSecondary,
+                          primaryColor: primaryColor,
+                        ),
                       ],
                     ),
                   ),
@@ -635,6 +665,168 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
             ),
           ),
       ),
+    );
+  }
+
+  Widget _buildEventsTab(
+    BuildContext context, {
+    required bool isDark,
+    required Color cardBg,
+    required Color borderColor,
+    required Color textPrimary,
+    required Color textSecondary,
+    required Color primaryColor,
+  }) {
+    final eventTagRegex = RegExp(r'\[Event:\s*([^\]]+)\]', caseSensitive: false);
+    final Map<String, List<LoanEntry>> grouped = {};
+    for (final e in _entries) {
+      final match = eventTagRegex.firstMatch(e.narration);
+      if (match == null) continue;
+      final tag = match.group(1)?.trim() ?? '';
+      if (tag.isEmpty) continue;
+      if (_searchQuery.isNotEmpty) {
+        final q = _searchQuery.toLowerCase();
+        if (!tag.toLowerCase().contains(q) &&
+            !e.borrower.toLowerCase().contains(q) &&
+            !e.narration.toLowerCase().contains(q)) {
+          continue;
+        }
+      }
+      grouped.putIfAbsent(tag, () => []).add(e);
+    }
+
+    if (grouped.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.event_note_rounded, size: 46, color: primaryColor.withValues(alpha: 0.6)),
+              const SizedBox(height: 10),
+              Text('No Event-Tagged Splits Yet',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: textPrimary)),
+              const SizedBox(height: 6),
+              Text(
+                'Add an Event Tag in Split Mode (e.g. Goa Trip, Dinner) to track expenses & settlements by event.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: textSecondary),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final eventNames = grouped.keys.toList();
+    return ListView.separated(
+      padding: EdgeInsets.fromLTRB(14, 8, 14, 28 + widget.bottomContentPadding),
+      itemCount: eventNames.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 12),
+      itemBuilder: (ctx, idx) {
+        final eventName = eventNames[idx];
+        final items = grouped[eventName]!;
+        double given = 0;
+        double received = 0;
+        final people = <String>{};
+        for (final item in items) {
+          given += item.givenAmount;
+          received += item.receivedAmount;
+          if (item.borrower.trim().isNotEmpty) people.add(item.borrower.trim());
+        }
+        final net = given - received;
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: borderColor),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF8B5CF6).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.event_available_rounded, size: 18, color: Color(0xFF8B5CF6)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          eventName,
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: textPrimary),
+                        ),
+                        Text(
+                          '${items.length} entries · ${people.length} people',
+                          style: TextStyle(fontSize: 11.5, color: textSecondary),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        'Net: ₹${IndianCurrency.formatSmart(net.abs())}',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.bold,
+                          color: net > 0.01 ? const Color(0xFFF97316) : const Color(0xFF10B981),
+                        ),
+                      ),
+                      Text(
+                        net > 0.01 ? 'Pending' : 'Settled',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: net > 0.01 ? const Color(0xFFF97316) : const Color(0xFF10B981),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Text('Given: ₹${IndianCurrency.formatSmart(given)}',
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: textSecondary)),
+                  const SizedBox(width: 14),
+                  Text('Received: ₹${IndianCurrency.formatSmart(received)}',
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF10B981))),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: people.map((p) {
+                  return ActionChip(
+                    label: Text(p, style: const TextStyle(fontSize: 11)),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      setState(() {
+                        _selectedEventTag = eventName;
+                        _searchQuery = p;
+                        _searchCtrl.text = p;
+                      });
+                      _tabController.animateTo(1);
+                    },
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 

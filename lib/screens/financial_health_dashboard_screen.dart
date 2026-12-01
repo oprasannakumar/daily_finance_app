@@ -27,6 +27,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
   FinancialHealthSummary? _healthSummary;
   LiveAccountBalanceSummary? _balanceSummary;
   List<FinanceTransaction> _transactions = [];
+  List<FinanceTransaction> _monthlyTransactions = [];
   Map<String, double> _budgets = {};
   List<String> _purposes = [];
   List<EmiPlan> _emiPlans = [];
@@ -46,6 +47,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
     final storage = StorageService.instance;
     final balanceSummary = await storage.getLiveAccountBalances();
     final txs = await storage.getTransactions();
+    final monthlyTxs = await storage.getMonthlyTransactions();
     final budgets = await storage.getMonthlyBudgets();
     final purposes = await storage.getPurposes();
     final emiPlans = await storage.getCachedEmiPlans();
@@ -62,6 +64,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
         _balanceSummary = balanceSummary;
         _healthSummary = health;
         _transactions = txs;
+        _monthlyTransactions = monthlyTxs;
         _budgets = budgets;
         _purposes = purposes;
         _emiPlans = emiPlans;
@@ -193,7 +196,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
           ),
           actions: [
             _buildNotificationBellButton(isDark),
-            const AppNavActions(),
+            const AppNavActions(showFormButton: false),
           ],
         ),
         body: _isLoading
@@ -414,6 +417,17 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
             color: const Color(0xFF8B5CF6),
             isDark: isDark,
             onTap: () => _launchFormFromFab(const EntryDraft(enableSplit: true)),
+          ),
+          const SizedBox(height: 10),
+          _SpeedDialItem(
+            label: 'Invoice',
+            icon: Icons.document_scanner_rounded,
+            color: const Color(0xFFEC4899),
+            isDark: isDark,
+            onTap: () {
+              setState(() => _isFabExpanded = false);
+              QuickNavController.instance.navigateTo('Invoices');
+            },
           ),
           const SizedBox(height: 10),
           _SpeedDialItem(
@@ -907,18 +921,19 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
 
   List<({String label, DateTime? monthDate, double inflow, double outflow})> _computeTrendSeries() {
     final now = DateTime.now();
+    final sourceTxs = _monthlyTransactions.isNotEmpty ? _monthlyTransactions : _transactions;
     if (_isYearlyTrend) {
       final endYear = now.year - (_trendPageOffset * 5);
       final years = List.generate(5, (i) => endYear - (4 - i));
       final Map<int, double> yIn = {};
       final Map<int, double> yOut = {};
-      for (final tx in _transactions) {
+      for (final tx in sourceTxs) {
         final isTransfer = tx.isSelfTransfer || tx.flow.toLowerCase().contains('transfer');
         if (isTransfer) continue;
         final f = tx.flow.toLowerCase();
-        if (f == 'inflow') {
+        if (f == 'deposit' || f == 'inflow') {
           yIn[tx.date.year] = (yIn[tx.date.year] ?? 0.0) + tx.totalAmount;
-        } else if (f == 'outflow') {
+        } else if (f == 'withdraw' || f == 'outflow') {
           yOut[tx.date.year] = (yOut[tx.date.year] ?? 0.0) + tx.totalAmount;
         }
       }
@@ -938,14 +953,14 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
       });
       final Map<String, double> mIn = {};
       final Map<String, double> mOut = {};
-      for (final tx in _transactions) {
+      for (final tx in sourceTxs) {
         final isTransfer = tx.isSelfTransfer || tx.flow.toLowerCase().contains('transfer');
         if (isTransfer) continue;
         final k = '${tx.date.year}-${tx.date.month}';
         final f = tx.flow.toLowerCase();
-        if (f == 'inflow') {
+        if (f == 'deposit' || f == 'inflow') {
           mIn[k] = (mIn[k] ?? 0.0) + tx.totalAmount;
-        } else if (f == 'outflow') {
+        } else if (f == 'withdraw' || f == 'outflow') {
           mOut[k] = (mOut[k] ?? 0.0) + tx.totalAmount;
         }
       }
@@ -953,7 +968,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
           .map((m) {
             final k = '${m.year}-${m.month}';
             return (
-              label: DateFormat('MMM').format(m),
+              label: DateFormat("MMM ''yy").format(m),
               monthDate: m as DateTime?,
               inflow: mIn[k] ?? 0.0,
               outflow: mOut[k] ?? 0.0,
@@ -2347,25 +2362,29 @@ class _SpeedDialItem extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E293B) : Colors.white,
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.16),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
+        InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF1E293B) : Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.16),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: isDark ? Colors.white : const Color(0xFF1E293B),
               ),
-            ],
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-              color: isDark ? Colors.white : const Color(0xFF1E293B),
             ),
           ),
         ),

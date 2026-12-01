@@ -32,6 +32,7 @@ void main() {
     await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
     expect(find.text('Direct Form'), findsOneWidget);
+    expect(find.text('Invoice'), findsOneWidget);
     expect(find.text('Split Mode'), findsOneWidget);
     expect(find.text('Self Transfer'), findsOneWidget);
     expect(find.text('Recurring'), findsOneWidget);
@@ -116,7 +117,8 @@ void main() {
     expect(indicator.gradient, isA<LinearGradient>());
 
     expect(find.text('Dashboard'), findsOneWidget);
-    expect(find.text('All Entries (0)'), findsOneWidget);
+    expect(find.text('Entries (0)'), findsOneWidget);
+    expect(find.text('Events (0)'), findsOneWidget);
 
     await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1000);
     await tester.pumpAndSettle();

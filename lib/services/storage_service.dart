@@ -706,6 +706,23 @@ class StorageService {
     return List<FinanceTransaction>.from(_cachedTransactions ?? []);
   }
 
+  /// Returns logs from the "Monthly Transaction" sheet (or local personal P&L fallback when offline).
+  Future<List<FinanceTransaction>> getMonthlyTransactions({bool forceRefresh = false}) async {
+    try {
+      final remoteMonthly = await GoogleSheetsService.instance.fetchMonthlyTransactions(forceRefresh: forceRefresh);
+      if (remoteMonthly.isNotEmpty) {
+        return remoteMonthly;
+      }
+    } catch (e) {
+      debugPrint('Error fetching monthly transactions: $e');
+    }
+    final all = await getTransactions(forceRefresh: false);
+    return all.where((tx) {
+      final isTransfer = tx.isSelfTransfer || tx.flow.toLowerCase().contains('transfer');
+      return !isTransfer;
+    }).toList();
+  }
+
   Future<List<FinanceTransaction>> _mergeWithPendingLocal(
     SharedPreferences prefs,
     List<FinanceTransaction> remoteList,
