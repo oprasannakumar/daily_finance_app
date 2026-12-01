@@ -130,7 +130,7 @@ class _WorkspaceHubScreenState extends State<WorkspaceHubScreen> {
             ],
           ),
           actions: const [
-            AppNavActions(showHubButton: false, showBellButton: true),
+            AppNavActions(showHubButton: false),
           ],
         ),
         body: RefreshIndicator(

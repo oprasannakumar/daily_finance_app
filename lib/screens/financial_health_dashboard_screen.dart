@@ -196,9 +196,8 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
               ),
             ],
           ),
-          actions: [
-            _buildNotificationBellButton(isDark),
-            const AppNavActions(showFormButton: false),
+          actions: const [
+            AppNavActions(showFormButton: false, showBellButton: true),
           ],
         ),
         body: _isLoading
