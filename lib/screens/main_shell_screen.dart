@@ -1,16 +1,20 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../services/quick_nav_controller.dart';
-import '../theme/app_theme_colors.dart';
+import '../widgets/ai_settings_dialog.dart';
+import '../widgets/app_top_bar_controls.dart';
 import 'account_balances_screen.dart';
 import 'borrowers_ledger_screen.dart';
+import 'emi_manager_screen.dart';
+import 'financial_health_dashboard_screen.dart';
+import 'invoice_manager_screen.dart';
+import 'manage_details_screen.dart';
 import 'transaction_form_screen.dart';
 import 'transaction_history_screen.dart';
+import 'vault_screen.dart';
 import 'workspace_hub_screen.dart';
 
-/// Root multi-workspace shell featuring a floating frosted-glass bottom capsule dock
-/// for instant 1-tap switching across Entry, History, Balances, Borrowers, and Command Hub.
+/// Root application shell hosting [FinancialHealthDashboardScreen] as the main
+/// landing screen (Items #20, #22) with centralized [QuickNavController] routing.
 class MainShellScreen extends StatefulWidget {
   const MainShellScreen({super.key});
 
@@ -19,263 +23,182 @@ class MainShellScreen extends StatefulWidget {
 }
 
 class _MainShellScreenState extends State<MainShellScreen> {
-  static const List<String> _tabLabels = [
-    'Entry',
-    'History',
-    'Balances',
-    'Borrowers',
-    'Hub',
-  ];
-
-  int _currentIndex = 0;
-  final Set<int> _visitedTabs = {0};
-  final List<int> _tabHistory = [0];
   final ValueNotifier<int> _historyRefreshNotifier = ValueNotifier<int>(0);
 
   @override
   void initState() {
     super.initState();
+    QuickNavController.instance.registerRootHandler(_handleRootNavigation);
     QuickNavController.instance.registerShellTabHandler(_handleShellTabRequest);
+    QuickNavController.instance.pendingEditTransactions.addListener(_onPendingEdit);
+    QuickNavController.instance.pendingEntryDraft.addListener(_onPendingDraft);
+    QuickNavController.instance.syncShellScreen('Dashboard');
   }
 
   @override
   void dispose() {
+    QuickNavController.instance.unregisterRootHandler(_handleRootNavigation);
     QuickNavController.instance.unregisterShellTabHandler(_handleShellTabRequest);
+    QuickNavController.instance.pendingEditTransactions.removeListener(_onPendingEdit);
+    QuickNavController.instance.pendingEntryDraft.removeListener(_onPendingDraft);
     _historyRefreshNotifier.dispose();
     super.dispose();
   }
 
-  void _pushTabHistory(int idx) {
-    if (_tabHistory.isEmpty || _tabHistory.last != idx) {
-      _tabHistory.add(idx);
-      if (_tabHistory.length > 20) {
-        _tabHistory.removeAt(0);
-      }
+  void _onPendingEdit() {
+    if (!mounted) return;
+    if (QuickNavController.instance.pendingEditTransactions.value != null) {
+      _openEntryForm();
+    }
+  }
+
+  void _onPendingDraft() {
+    if (!mounted) return;
+    if (QuickNavController.instance.pendingEntryDraft.value != null) {
+      _openEntryForm();
     }
   }
 
   bool _handleShellTabRequest(String label) {
-    final idx = _tabLabels.indexOf(label);
-    if (idx == -1) return false;
-    if (mounted) {
-      setState(() {
-        _currentIndex = idx;
-        _visitedTabs.add(idx);
-        _pushTabHistory(idx);
-      });
+    if (label == 'Dashboard' || label == 'Financial Health') {
+      if (mounted) {
+        Navigator.of(context).popUntil((r) => r.isFirst);
+        QuickNavController.instance.syncShellScreen('Dashboard');
+      }
+      return true;
     }
-    return true;
+    return false;
   }
 
-  void _selectTab(int idx) {
-    HapticFeedback.selectionClick();
-    if (_currentIndex != idx) {
-      setState(() {
-        _currentIndex = idx;
-        _visitedTabs.add(idx);
-        _pushTabHistory(idx);
-      });
-      QuickNavController.instance.syncShellScreen(_tabLabels[idx]);
-    }
+  void _openEntryForm() {
+    if (!mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        settings: const RouteSettings(name: 'Entry'),
+        builder: (_) => TransactionFormScreen(
+          onTransactionSaved: () => _historyRefreshNotifier.value++,
+        ),
+      ),
+    );
   }
 
-  void _handleBackNavigation() {
-    HapticFeedback.selectionClick();
-    if (_tabHistory.length > 1) {
-      setState(() {
-        _tabHistory.removeLast();
-        final prevIdx = _tabHistory.last;
-        _currentIndex = prevIdx;
-        _visitedTabs.add(prevIdx);
-      });
-      QuickNavController.instance.syncShellScreen(_tabLabels[_currentIndex]);
-    } else if (_currentIndex != 0) {
-      setState(() {
-        _currentIndex = 0;
-        _tabHistory
-          ..clear()
-          ..add(0);
-      });
-      QuickNavController.instance.syncShellScreen(_tabLabels[0]);
+  void _handleRootNavigation(String label) {
+    if (!mounted) return;
+    switch (label) {
+      case 'Dashboard':
+      case 'Financial Health':
+        Navigator.of(context).popUntil((r) => r.isFirst);
+        QuickNavController.instance.syncShellScreen('Dashboard');
+        break;
+      case 'Entry':
+        _openEntryForm();
+        break;
+      case 'Hub':
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            settings: const RouteSettings(name: 'Hub'),
+            builder: (_) => const WorkspaceHubScreen(),
+          ),
+        );
+        break;
+      case 'History':
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            settings: const RouteSettings(name: 'History'),
+            builder: (_) => TransactionHistoryScreen(
+              refreshListenable: _historyRefreshNotifier,
+            ),
+          ),
+        );
+        break;
+      case 'Balances':
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            settings: const RouteSettings(name: 'Balances'),
+            builder: (_) => const AccountBalancesScreen(),
+          ),
+        );
+        break;
+      case 'Borrowers':
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            settings: const RouteSettings(name: 'Borrowers'),
+            builder: (_) => const BorrowersLedgerScreen(),
+          ),
+        );
+        break;
+      case 'Invoices':
+      case 'Invoice Manager':
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            settings: const RouteSettings(name: 'Invoices'),
+            builder: (_) => const InvoiceManagerScreen(),
+          ),
+        );
+        break;
+      case 'EMIs':
+      case 'Credit Card EMIs':
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            settings: const RouteSettings(name: 'EMIs'),
+            builder: (_) => const EmiManagerScreen(),
+          ),
+        );
+        break;
+      case 'Masters':
+      case 'Parameters':
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            settings: const RouteSettings(name: 'Parameters'),
+            builder: (_) => const ManageDetailsScreen(),
+          ),
+        );
+        break;
+      case 'Templates':
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            settings: const RouteSettings(name: 'Templates'),
+            builder: (_) => const ManageDetailsScreen(initialCategory: 'Templates'),
+          ),
+        );
+        break;
+      case 'Recurring':
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            settings: const RouteSettings(name: 'Recurring'),
+            builder: (_) => const EmiManagerScreen(initialTabIndex: 1),
+          ),
+        );
+        break;
+      case 'API Keys':
+        showAiSettingsDialog(context);
+        break;
+      case 'Vault':
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            settings: const RouteSettings(name: 'Vault'),
+            builder: (_) => const VaultScreen(),
+          ),
+        );
+        break;
+      case 'Google Sheets':
+        showProfileAccountSheet(context);
+        break;
+      default:
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('$label: Coming soon!', textAlign: TextAlign.center),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            duration: const Duration(seconds: 1),
+          ),
+        );
+        break;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final mq = MediaQuery.of(context);
-    final isKeyboardOpen = mq.viewInsets.bottom > 80;
-    const dockHeight = 64.0;
-    final bottomPad = dockHeight + 24.0;
-
-    return PopScope(
-      canPop: _currentIndex == 0 && _tabHistory.length <= 1,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        _handleBackNavigation();
-      },
-      child: Stack(
-        children: [
-        IndexedStack(
-          index: _currentIndex,
-          children: [
-            TransactionFormScreen(
-              bottomContentPadding: bottomPad,
-              onTransactionSaved: () => _historyRefreshNotifier.value++,
-            ),
-            _visitedTabs.contains(1)
-                ? TransactionHistoryScreen(
-                    refreshListenable: _historyRefreshNotifier,
-                    bottomContentPadding: bottomPad,
-                  )
-                : const SizedBox.shrink(),
-            _visitedTabs.contains(2)
-                ? AccountBalancesScreen(bottomContentPadding: bottomPad)
-                : const SizedBox.shrink(),
-            _visitedTabs.contains(3)
-                ? BorrowersLedgerScreen(bottomContentPadding: bottomPad)
-                : const SizedBox.shrink(),
-            _visitedTabs.contains(4)
-                ? WorkspaceHubScreen(bottomContentPadding: bottomPad)
-                : const SizedBox.shrink(),
-          ],
-        ),
-        AnimatedPositioned(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          left: 16,
-          right: 16,
-          bottom: isKeyboardOpen ? -100 : (mq.padding.bottom + 10),
-          child: IgnorePointer(
-            ignoring: isKeyboardOpen,
-            child: _FloatingGlassDock(
-              currentIndex: _currentIndex,
-              onSelect: _selectTab,
-            ),
-          ),
-        ),
-      ],
-      ),
-    );
-  }
-}
-
-class _FloatingGlassDock extends StatelessWidget {
-  final int currentIndex;
-  final ValueChanged<int> onSelect;
-
-  const _FloatingGlassDock({
-    required this.currentIndex,
-    required this.onSelect,
-  });
-
-  static const List<({String label, IconData icon, IconData activeIcon})> _items = [
-    (label: 'Entry', icon: Icons.add_circle_outline_rounded, activeIcon: Icons.add_circle_rounded),
-    (label: 'History', icon: Icons.receipt_long_outlined, activeIcon: Icons.receipt_long_rounded),
-    (label: 'Wallet', icon: Icons.account_balance_wallet_outlined, activeIcon: Icons.account_balance_wallet_rounded),
-    (label: 'People', icon: Icons.people_outline_rounded, activeIcon: Icons.people_rounded),
-    (label: 'Hub', icon: Icons.grid_view_outlined, activeIcon: Icons.grid_view_rounded),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final colors = AppThemeColors.of(context);
-
-    return Container(
-      height: 64,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(32),
-        boxShadow: [
-          BoxShadow(
-            color: isDark
-                ? Colors.black.withValues(alpha: 0.55)
-                : colors.heroGradStart.withValues(alpha: 0.16),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(32),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(32),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: isDark
-                    ? [const Color(0xE0171E42), const Color(0xCC0D122C)]
-                    : [const Color(0xEBFFFFFF), const Color(0xDDF8FAFF)],
-              ),
-              border: Border.all(
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.16)
-                    : Colors.white.withValues(alpha: 0.95),
-                width: 1.3,
-              ),
-            ),
-            child: Row(
-              children: List.generate(_items.length, (i) {
-                final item = _items[i];
-                final active = i == currentIndex;
-                return Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => onSelect(i),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutCubic,
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                      decoration: BoxDecoration(
-                        gradient: active ? colors.primaryGradient : null,
-                        borderRadius: BorderRadius.circular(24),
-                        boxShadow: active
-                            ? [
-                                BoxShadow(
-                                  color: colors.primaryGradStart.withValues(alpha: 0.35),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 3),
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            active ? item.activeIcon : item.icon,
-                            size: active ? 21 : 20,
-                            color: active
-                                ? Colors.white
-                                : (isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            item.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-                              color: active
-                                  ? Colors.white
-                                  : (isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              }),
-            ),
-          ),
-        ),
-      ),
-    );
+    return const FinancialHealthDashboardScreen();
   }
 }

@@ -7,7 +7,9 @@ import '../models/financial_health_model.dart';
 import '../models/transaction_model.dart';
 import '../services/quick_nav_controller.dart';
 import '../services/storage_service.dart';
+import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
+import '../widgets/app_top_bar_controls.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/statement_export_dialog.dart';
 import 'transaction_history_screen.dart';
@@ -21,6 +23,7 @@ class FinancialHealthDashboardScreen extends StatefulWidget {
 
 class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboardScreen> {
   bool _isLoading = true;
+  bool _isFabExpanded = false;
   FinancialHealthSummary? _healthSummary;
   LiveAccountBalanceSummary? _balanceSummary;
   List<FinanceTransaction> _transactions = [];
@@ -29,6 +32,8 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
   List<EmiPlan> _emiPlans = [];
   List<RecurringTransaction> _recurrings = [];
   DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
+  bool _isYearlyTrend = false;
+  int _trendPageOffset = 0;
 
   @override
   void initState() {
@@ -165,9 +170,14 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
+          automaticallyImplyLeading: false,
           backgroundColor: Colors.transparent,
           elevation: 0,
           flexibleSpace: buildGlassAppBarFlexibleSpace(context),
+          leading: const Padding(
+            padding: EdgeInsets.only(left: 12),
+            child: Center(child: ProfileAvatarButton()),
+          ),
           title: const Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -181,51 +191,40 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
               ),
             ],
           ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.picture_as_pdf_outlined),
-            tooltip: 'Export Statement',
-            onPressed: () {
-              StatementExportDialog.show(
-                context,
-                prefilteredTransactions: _transactions,
-              );
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded),
-            tooltip: 'Refresh',
-            onPressed: _loadHealthData,
-          ),
-        ],
-      ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _loadHealthData,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          actions: [
+            _buildNotificationBellButton(isDark),
+            const AppNavActions(),
+          ],
+        ),
+        body: _isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : Stack(
+                children: [
+                  RefreshIndicator(
+                    onRefresh: _loadHealthData,
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // 0. Month-wise Switcher Bar
-                    _buildMonthSwitcherBar(isDark),
-                    const SizedBox(height: 14),
+                    // 0. Merged Net Liquidity & Liquid Asset Allocation Hero Card (Items #18, #23)
+                    _buildMergedLiquidityCard(isDark),
+                    const SizedBox(height: 16),
 
-                    // 0.5 Dual Radial Savings & Credit Telemetry Gauges
+                    // 1. Dual Radial Savings & Credit Telemetry Gauges (with Month Switcher - Item #30)
                     _buildRadialTelemetryCard(isDark),
                     const SizedBox(height: 16),
 
-                    // 1. Month Cash Flow & Velocity Grid (with MoM deltas)
+                    // 2. Month Cash Flow & Velocity Grid (with MoM deltas)
                     _buildCashFlowGrid(isDark),
                     const SizedBox(height: 16),
 
-                    // 2. 6-Month Trend Chart (tap any bar to switch month)
+                    // 3. Swipeable Month/Year Line Graph Cash Flow Trend (Items #16, #17)
                     _buildMonthlyTrendCard(isDark),
                     const SizedBox(height: 16),
 
-                    // 3. Selected Month Top Spending Categories, Budgets & Payment Modes
+                    // 4. Selected Month Top Spending Categories, Budgets & Payment Modes
                     _buildTopSpendingPurposesCard(isDark),
                     const SizedBox(height: 16),
                     _buildMonthlyBudgetsCard(isDark),
@@ -233,47 +232,228 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
                     _buildMonthlyPaymentModesCard(isDark),
                     const SizedBox(height: 16),
 
-                    // 4. 30-Day Upcoming Obligations Timeline
+                    // 5. 30-Day Upcoming Obligations Timeline
                     _buildUpcomingObligationsCard(isDark),
                     const SizedBox(height: 16),
 
-                    // 4. Net Liquidity Hero Card (Live Today)
-                    _buildNetLiquidityCard(isDark),
-                    const SizedBox(height: 16),
-
-                    // 5. Credit Health & Utilization Card
-                    _buildCreditUtilizationCard(isDark),
-                    const SizedBox(height: 16),
-
-                    // 6. Asset Allocation Breakdown
-                    _buildAssetAllocationCard(isDark),
-                    const SizedBox(height: 16),
-
-                    // 7. Credit Cards & Dues Status Matrix
+                    // 6. Credit Cards & Dues Status Matrix
                     _buildCreditCardsStatusCard(isDark),
                     const SizedBox(height: 24),
 
-                    // 8. Statement Export Action Bar
+                    // 7. Statement Export Action Bar
                     _buildExportBanner(isDark),
                     const SizedBox(height: 24),
                   ],
                 ),
               ),
             ),
+                  if (_isFabExpanded)
+                    Positioned.fill(
+                      child: GestureDetector(
+                        onTap: () => setState(() => _isFabExpanded = false),
+                        child: Container(color: Colors.black.withValues(alpha: 0.35)),
+                      ),
+                    ),
+                ],
+              ),
+        floatingActionButton: _buildDashboardSpeedDialFab(isDark),
       ),
     );
   }
 
+  void _launchFormFromFab(EntryDraft draft) {
+    setState(() => _isFabExpanded = false);
+    QuickNavController.instance.openEntryWithDraft(draft);
+  }
+
+  int get _dueAlertCount {
+    final dueBills = _balanceSummary?.totalDueBillsCount ?? 0;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final dueRecs = _recurrings.where((r) => !r.isPaused && !r.nextDueDate.isAfter(today)).length;
+    return dueBills + dueRecs;
+  }
+
+  Widget _buildNotificationBellButton(bool isDark) {
+    final count = _dueAlertCount;
+    return IconButton(
+      tooltip: 'Alerts & Due Reminders',
+      onPressed: () => _showDashboardNotificationsSheet(isDark),
+      icon: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          const Icon(Icons.notifications_none_rounded, size: 22),
+          if (count > 0)
+            Positioned(
+              right: -4,
+              top: -4,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '$count',
+                  style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _showDashboardNotificationsSheet(bool isDark) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final dueBills = _balanceSummary?.dueBills ?? [];
+    final dueRecs = _recurrings.where((r) => !r.isPaused && !r.nextDueDate.isAfter(today)).toList();
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Container(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF151932) : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.notifications_active_rounded, color: Color(0xFF6366F1)),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Alerts & Due Reminders',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (dueBills.isEmpty && dueRecs.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Center(child: Text('All caught up! No pending due bills or recurring alerts.')),
+                )
+              else ...[
+                ...dueBills.map((b) => ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.credit_card_rounded, color: Color(0xFFEF4444)),
+                      title: Text('${b.cardName} Bill Due', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Text('Due ${DateFormat('dd MMM').format(b.dueDate)}'),
+                      trailing: Text('₹${IndianCurrency.formatSmart(b.remainingDue)}',
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFEF4444))),
+                    )),
+                ...dueRecs.map((r) => ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.autorenew_rounded, color: Color(0xFF10B981)),
+                      title: Text(r.narration.isNotEmpty ? r.narration : r.purpose,
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Text('Recurring (${r.frequency}) · Due ${DateFormat('dd MMM').format(r.nextDueDate)}'),
+                      trailing: Text('₹${IndianCurrency.formatSmart(r.totalAmount)}',
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF10B981))),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        QuickNavController.instance.openEntryWithDraft(
+                          EntryDraft(
+                            flow: r.flow,
+                            purpose: r.purpose,
+                            spentFor: r.spentFor,
+                            narration: r.narration,
+                            amount: r.totalAmount,
+                            enableRecurring: false,
+                          ),
+                        );
+                      },
+                    )),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildDashboardSpeedDialFab(bool isDark) {
+    final colors = AppThemeColors.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (_isFabExpanded) ...[
+          _SpeedDialItem(
+            label: 'Recurring',
+            icon: Icons.autorenew_rounded,
+            color: const Color(0xFF10B981),
+            isDark: isDark,
+            onTap: () => _launchFormFromFab(const EntryDraft(enableRecurring: true)),
+          ),
+          const SizedBox(height: 10),
+          _SpeedDialItem(
+            label: 'Self Transfer',
+            icon: Icons.swap_horiz_rounded,
+            color: const Color(0xFF3B82F6),
+            isDark: isDark,
+            onTap: () => _launchFormFromFab(const EntryDraft(isSelfTransfer: true)),
+          ),
+          const SizedBox(height: 10),
+          _SpeedDialItem(
+            label: 'Split Mode',
+            icon: Icons.call_split_rounded,
+            color: const Color(0xFF8B5CF6),
+            isDark: isDark,
+            onTap: () => _launchFormFromFab(const EntryDraft(enableSplit: true)),
+          ),
+          const SizedBox(height: 10),
+          _SpeedDialItem(
+            label: 'Direct Form',
+            icon: Icons.receipt_long_rounded,
+            color: colors.primaryGradStart,
+            isDark: isDark,
+            onTap: () => _launchFormFromFab(const EntryDraft()),
+          ),
+          const SizedBox(height: 12),
+        ],
+        FloatingActionButton(
+          heroTag: 'dashboard_speed_dial_fab',
+          onPressed: () => setState(() => _isFabExpanded = !_isFabExpanded),
+          backgroundColor: colors.primaryGradStart,
+          foregroundColor: Colors.white,
+          child: AnimatedRotation(
+            turns: _isFabExpanded ? 0.125 : 0.0,
+            duration: const Duration(milliseconds: 200),
+            child: const Icon(Icons.add_rounded, size: 28),
+          ),
+        ),
+      ],
+    );
+  }
+
   // =========================================================================
-  // 1. NET LIQUIDITY CARD
+  // 1. MERGED NET LIQUIDITY + LIQUID ASSET ALLOCATION CARD (Items #18, #23)
   // =========================================================================
-  Widget _buildNetLiquidityCard(bool isDark) {
+  Widget _buildMergedLiquidityCard(bool isDark) {
     final h = _healthSummary!;
     final isPositive = h.netLiquidity >= 0;
+    final total = h.totalLiquidAssets;
+    final bankPct = total > 0 ? (h.totalBankBalance / total) : 0.0;
+    final cashPct = total > 0 ? (h.totalCashInHand / total) : 0.0;
+    final walletPct = total > 0 ? (h.totalWalletBalance / total) : 0.0;
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: isPositive
@@ -282,7 +462,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(22),
         boxShadow: [
           BoxShadow(
             color: (isPositive ? const Color(0xFF3B82F6) : const Color(0xFFE11D48)).withValues(alpha: 0.28),
@@ -298,12 +478,12 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text(
-                'NET LIQUIDITY',
+                'NET LIQUIDITY & ALLOCATION',
                 style: TextStyle(
                   color: Colors.white70,
-                  fontSize: 12,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.bold,
-                  letterSpacing: 1.2,
+                  letterSpacing: 1.1,
                 ),
               ),
               Container(
@@ -323,7 +503,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Text(
             '₹${IndianCurrency.format(h.netLiquidity)}',
             style: const TextStyle(
@@ -333,26 +513,80 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
               letterSpacing: 0.5,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(
-            'Assets: ₹${IndianCurrency.format(h.totalLiquidAssets)}  -  Liabilities: ₹${IndianCurrency.format(h.totalCreditCardLiabilities)}',
+            'Assets: ₹${IndianCurrency.format(h.totalLiquidAssets)}  ·  Liabilities: ₹${IndianCurrency.format(h.totalCreditCardLiabilities)}',
             style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 11),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
+          // Liquid Asset Allocation Segmented Bar
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(
+              height: 10,
+              child: Row(
+                children: [
+                  if (bankPct > 0)
+                    Expanded(
+                      flex: (bankPct * 100).round().clamp(1, 100),
+                      child: Container(color: const Color(0xFF60A5FA)),
+                    ),
+                  if (cashPct > 0)
+                    Expanded(
+                      flex: (cashPct * 100).round().clamp(1, 100),
+                      child: Container(color: const Color(0xFF34D399)),
+                    ),
+                  if (walletPct > 0)
+                    Expanded(
+                      flex: (walletPct * 100).round().clamp(1, 100),
+                      child: Container(color: const Color(0xFFC084FC)),
+                    ),
+                  if (total <= 0)
+                    Expanded(
+                      child: Container(color: Colors.white24),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.18),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildHeroSubStat('🏦 Banks', '₹${IndianCurrency.format(h.totalBankBalance)}'),
-                Container(height: 20, width: 1, color: Colors.white24),
-                _buildHeroSubStat('💵 Cash', '₹${IndianCurrency.format(h.totalCashInHand)}'),
-                Container(height: 20, width: 1, color: Colors.white24),
-                _buildHeroSubStat('📱 Wallets', '₹${IndianCurrency.format(h.totalWalletBalance)}'),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: _buildHeroSubStat(
+                      '🏦 Banks (${(bankPct * 100).toStringAsFixed(1)}%)',
+                      '₹${IndianCurrency.format(h.totalBankBalance)}',
+                    ),
+                  ),
+                ),
+                Container(height: 20, width: 1, margin: const EdgeInsets.symmetric(horizontal: 6), color: Colors.white24),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: _buildHeroSubStat(
+                      '💵 Cash (${(cashPct * 100).toStringAsFixed(1)}%)',
+                      '₹${IndianCurrency.format(h.totalCashInHand)}',
+                    ),
+                  ),
+                ),
+                Container(height: 20, width: 1, margin: const EdgeInsets.symmetric(horizontal: 6), color: Colors.white24),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: _buildHeroSubStat(
+                      '📱 Wallets (${(walletPct * 100).toStringAsFixed(1)}%)',
+                      '₹${IndianCurrency.format(h.totalWalletBalance)}',
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -671,121 +905,223 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
     );
   }
 
+  List<({String label, DateTime? monthDate, double inflow, double outflow})> _computeTrendSeries() {
+    final now = DateTime.now();
+    if (_isYearlyTrend) {
+      final endYear = now.year - (_trendPageOffset * 5);
+      final years = List.generate(5, (i) => endYear - (4 - i));
+      final Map<int, double> yIn = {};
+      final Map<int, double> yOut = {};
+      for (final tx in _transactions) {
+        final isTransfer = tx.isSelfTransfer || tx.flow.toLowerCase().contains('transfer');
+        if (isTransfer) continue;
+        final f = tx.flow.toLowerCase();
+        if (f == 'inflow') {
+          yIn[tx.date.year] = (yIn[tx.date.year] ?? 0.0) + tx.totalAmount;
+        } else if (f == 'outflow') {
+          yOut[tx.date.year] = (yOut[tx.date.year] ?? 0.0) + tx.totalAmount;
+        }
+      }
+      return years
+          .map((y) => (
+                label: '$y',
+                monthDate: null,
+                inflow: yIn[y] ?? 0.0,
+                outflow: yOut[y] ?? 0.0,
+              ))
+          .toList();
+    } else {
+      final endMonth = DateTime(now.year, now.month - (_trendPageOffset * 6), 1);
+      final months = List.generate(6, (i) {
+        final d = DateTime(endMonth.year, endMonth.month - (5 - i), 1);
+        return DateTime(d.year, d.month, 1);
+      });
+      final Map<String, double> mIn = {};
+      final Map<String, double> mOut = {};
+      for (final tx in _transactions) {
+        final isTransfer = tx.isSelfTransfer || tx.flow.toLowerCase().contains('transfer');
+        if (isTransfer) continue;
+        final k = '${tx.date.year}-${tx.date.month}';
+        final f = tx.flow.toLowerCase();
+        if (f == 'inflow') {
+          mIn[k] = (mIn[k] ?? 0.0) + tx.totalAmount;
+        } else if (f == 'outflow') {
+          mOut[k] = (mOut[k] ?? 0.0) + tx.totalAmount;
+        }
+      }
+      return months
+          .map((m) {
+            final k = '${m.year}-${m.month}';
+            return (
+              label: DateFormat('MMM').format(m),
+              monthDate: m as DateTime?,
+              inflow: mIn[k] ?? 0.0,
+              outflow: mOut[k] ?? 0.0,
+            );
+          })
+          .toList();
+    }
+  }
+
   Widget _buildMonthlyTrendCard(bool isDark) {
     final h = _healthSummary!;
-    final trends = h.monthlyTrends;
+    final points = _computeTrendSeries();
     double maxVal = 1.0;
-    for (final pt in trends) {
+    for (final pt in points) {
       if (pt.inflow > maxVal) maxVal = pt.inflow;
       if (pt.outflow > maxVal) maxVal = pt.outflow;
     }
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.withValues(alpha: 0.12)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Text(
-                '6-Month Cash Flow Trend',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-              ),
-              const Spacer(),
-              Container(
-                width: 8,
-                height: 8,
-                decoration: const BoxDecoration(color: Color(0xFF10B981), shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 4),
-              const Text('Inflow', style: TextStyle(fontSize: 10, color: Colors.grey)),
-              const SizedBox(width: 10),
-              Container(
-                width: 8,
-                height: 8,
-                decoration: const BoxDecoration(color: Color(0xFFEF4444), shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 4),
-              const Text('Outflow', style: TextStyle(fontSize: 10, color: Colors.grey)),
-            ],
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            height: 120,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: trends.map((pt) {
-                final isSelected = pt.monthDate.year == h.selectedMonth.year &&
-                    pt.monthDate.month == h.selectedMonth.month;
-                final inFrac = (pt.inflow / maxVal).clamp(0.04, 1.0);
-                final outFrac = (pt.outflow / maxVal).clamp(0.04, 1.0);
-                return Expanded(
-                  child: InkWell(
+    return GestureDetector(
+      onHorizontalDragEnd: (details) {
+        final v = details.primaryVelocity ?? 0;
+        if (v > 200) {
+          setState(() => _trendPageOffset++);
+        } else if (v < -200 && _trendPageOffset > 0) {
+          setState(() => _trendPageOffset--);
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.grey.withValues(alpha: 0.12)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(
+                  _isYearlyTrend ? 'Yearly Cash Flow Trend' : '6-Month Cash Flow Trend',
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
+                ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
                     borderRadius: BorderRadius.circular(10),
-                    onTap: () => _changeMonth(pt.monthDate),
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? const Color(0xFF6366F1).withValues(alpha: 0.10)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(10),
-                        border: isSelected
-                            ? Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.45))
-                            : null,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          Expanded(
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Container(
-                                  width: 10,
-                                  height: 78 * inFrac,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF10B981),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                ),
-                                const SizedBox(width: 3),
-                                Container(
-                                  width: 10,
-                                  height: 78 * outFrac,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFEF4444),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                ),
-                              ],
-                            ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => setState(() {
+                          _isYearlyTrend = false;
+                          _trendPageOffset = 0;
+                        }),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: !_isYearlyTrend ? const Color(0xFF6366F1) : Colors.transparent,
+                            borderRadius: BorderRadius.circular(8),
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            DateFormat('MMM').format(pt.monthDate),
+                          child: Text(
+                            'Month',
                             style: TextStyle(
                               fontSize: 10.5,
-                              fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                              color: isSelected ? const Color(0xFF6366F1) : Colors.grey,
+                              fontWeight: FontWeight.w700,
+                              color: !_isYearlyTrend ? Colors.white : Colors.grey,
                             ),
                           ),
-                        ],
+                        ),
+                      ),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => setState(() {
+                          _isYearlyTrend = true;
+                          _trendPageOffset = 0;
+                        }),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: _isYearlyTrend ? const Color(0xFF6366F1) : Colors.transparent,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            'Year',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: _isYearlyTrend ? Colors.white : Colors.grey,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: const BoxDecoration(color: Color(0xFF10B981), shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 4),
+                const Text('Inflow', style: TextStyle(fontSize: 10, color: Colors.grey)),
+                const SizedBox(width: 10),
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: const BoxDecoration(color: Color(0xFFEF4444), shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 4),
+                const Text('Outflow', style: TextStyle(fontSize: 10, color: Colors.grey)),
+                const Spacer(),
+                Text(
+                  _trendPageOffset > 0 ? 'Swipe ◀ ▶' : 'Swipe ▶ for older',
+                  style: TextStyle(fontSize: 10, color: Colors.grey.shade500),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 120,
+              width: double.infinity,
+              child: CustomPaint(
+                painter: _CashFlowLineChartPainter(
+                  inflows: points.map((p) => p.inflow).toList(),
+                  outflows: points.map((p) => p.outflow).toList(),
+                  maxVal: maxVal,
+                  isDark: isDark,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: points.map((pt) {
+                final isSelected = pt.monthDate != null &&
+                    pt.monthDate!.year == h.selectedMonth.year &&
+                    pt.monthDate!.month == h.selectedMonth.month;
+                return Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: pt.monthDate != null ? () => _changeMonth(pt.monthDate!) : null,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Text(
+                        pt.label,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                          color: isSelected ? const Color(0xFF6366F1) : Colors.grey,
+                        ),
                       ),
                     ),
                   ),
                 );
               }).toList(),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -834,12 +1170,16 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Payment Modes (${DateFormat('MMM yyyy').format(h.selectedMonth)})',
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+              Expanded(
+                child: Text(
+                  'Payment Modes (${DateFormat('MMM yyyy').format(h.selectedMonth)})',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                ),
               ),
+              const SizedBox(width: 8),
               Text(
                 'Tap to filter',
                 style: TextStyle(fontSize: 10.5, color: Colors.grey.shade500),
@@ -996,11 +1336,14 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
         children: [
           Row(
             children: [
-              const Text(
-                'Monthly Category Budgets',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+              const Expanded(
+                child: Text(
+                  'Monthly Category Budgets',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                ),
               ),
-              const Spacer(),
               TextButton.icon(
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -1428,12 +1771,16 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Top Spending Categories (${DateFormat('MMM yyyy').format(h.selectedMonth)})',
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+              Expanded(
+                child: Text(
+                  'Top Spending Categories (${DateFormat('MMM yyyy').format(h.selectedMonth)})',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                ),
               ),
+              const SizedBox(width: 8),
               Text(
                 '₹${IndianCurrency.format(totalOutflow)}',
                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.red),
@@ -1733,21 +2080,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
                 ),
               ),
               const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: savingsColor.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  savingsRate >= 0 ? '+${savingsRate.toStringAsFixed(0)}% Saved' : 'Deficit Month',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: savingsColor,
-                  ),
-                ),
-              ),
+              _buildCompactMonthSelector(isDark),
             ],
           ),
           const SizedBox(height: 14),
@@ -1821,6 +2154,61 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCompactMonthSelector(bool isDark) {
+    final nowMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
+    final isCurrent = _selectedMonth.year == nowMonth.year && _selectedMonth.month == nowMonth.month;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFF6366F1).withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => _changeMonth(DateTime(_selectedMonth.year, _selectedMonth.month - 1, 1)),
+            child: const Padding(
+              padding: EdgeInsets.all(2),
+              child: Icon(Icons.chevron_left_rounded, size: 16, color: Color(0xFF6366F1)),
+            ),
+          ),
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => _pickMonthDialog(isDark),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              child: Text(
+                DateFormat('MMM yyyy').format(_selectedMonth),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: isDark ? Colors.white : const Color(0xFF312E81),
+                ),
+              ),
+            ),
+          ),
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: isCurrent
+                ? null
+                : () => _changeMonth(DateTime(_selectedMonth.year, _selectedMonth.month + 1, 1)),
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: Icon(
+                Icons.chevron_right_rounded,
+                size: 16,
+                color: isCurrent ? Colors.grey.withValues(alpha: 0.4) : const Color(0xFF6366F1),
+              ),
+            ),
           ),
         ],
       ),
@@ -1936,5 +2324,136 @@ class _RadialRingPainter extends CustomPainter {
     return oldDelegate.progress != progress ||
         oldDelegate.color != color ||
         oldDelegate.trackColor != trackColor;
+  }
+}
+
+class _SpeedDialItem extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final Color color;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  const _SpeedDialItem({
+    required this.label,
+    required this.icon,
+    required this.color,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.16),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: isDark ? Colors.white : const Color(0xFF1E293B),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        FloatingActionButton.small(
+          heroTag: 'fab_item_$label',
+          onPressed: onTap,
+          backgroundColor: color,
+          foregroundColor: Colors.white,
+          child: Icon(icon, size: 20),
+        ),
+      ],
+    );
+  }
+}
+
+class _CashFlowLineChartPainter extends CustomPainter {
+  final List<double> inflows;
+  final List<double> outflows;
+  final double maxVal;
+  final bool isDark;
+
+  _CashFlowLineChartPainter({
+    required this.inflows,
+    required this.outflows,
+    required this.maxVal,
+    required this.isDark,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final count = inflows.length;
+    if (count < 2) return;
+
+    final gridPaint = Paint()
+      ..color = (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06)
+      ..strokeWidth = 1;
+    for (int i = 1; i <= 3; i++) {
+      final y = size.height * (i / 4);
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
+
+    const padTop = 10.0;
+    const padBottom = 8.0;
+    final usableH = size.height - padTop - padBottom;
+    final stepX = size.width / count;
+
+    List<Offset> toOffsets(List<double> values) {
+      return List.generate(count, (i) {
+        final x = stepX * i + stepX / 2;
+        final frac = maxVal > 0 ? (values[i] / maxVal).clamp(0.0, 1.0) : 0.0;
+        final y = padTop + usableH * (1.0 - frac);
+        return Offset(x, y);
+      });
+    }
+
+    void drawSeries(List<double> values, Color color) {
+      final pts = toOffsets(values);
+      final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+      for (int i = 0; i < pts.length - 1; i++) {
+        final midX = (pts[i].dx + pts[i + 1].dx) / 2;
+        path.cubicTo(midX, pts[i].dy, midX, pts[i + 1].dy, pts[i + 1].dx, pts[i + 1].dy);
+      }
+
+      final linePaint = Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.6
+        ..strokeCap = StrokeCap.round;
+      canvas.drawPath(path, linePaint);
+
+      final dotPaint = Paint()..color = color;
+      final dotInner = Paint()..color = isDark ? const Color(0xFF1E1E2E) : Colors.white;
+      for (final p in pts) {
+        canvas.drawCircle(p, 4.2, dotPaint);
+        canvas.drawCircle(p, 1.8, dotInner);
+      }
+    }
+
+    drawSeries(inflows, const Color(0xFF10B981));
+    drawSeries(outflows, const Color(0xFFEF4444));
+  }
+
+  @override
+  bool shouldRepaint(covariant _CashFlowLineChartPainter oldDelegate) {
+    return oldDelegate.inflows != inflows ||
+        oldDelegate.outflows != outflows ||
+        oldDelegate.maxVal != maxVal ||
+        oldDelegate.isDark != isDark;
   }
 }

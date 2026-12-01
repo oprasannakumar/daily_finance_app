@@ -1129,9 +1129,34 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
                   ),
                   const SizedBox(height: 14),
 
-                  // Tenure Selector Chips
-                  Text('Tenure (Months)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: textSecondary)),
-                  const SizedBox(height: 6),
+                  // Tenure Selector Chips + Custom Months Input (Item #3)
+                  Row(
+                    children: [
+                      Text('Tenure (Months)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: textSecondary)),
+                      const Spacer(),
+                      SizedBox(
+                        width: 110,
+                        height: 36,
+                        child: TextFormField(
+                          controller: _tenureController,
+                          keyboardType: TextInputType.number,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: textPrimary, fontSize: 12.5, fontWeight: FontWeight.bold),
+                          decoration: InputDecoration(
+                            hintText: 'Custom',
+                            suffixText: 'M',
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                            filled: true,
+                            fillColor: cardBg,
+                          ),
+                          onChanged: (_) => setState(() => _recalculateMathematicalSchedule()),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(

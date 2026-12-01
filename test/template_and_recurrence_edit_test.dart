@@ -35,6 +35,8 @@ void main() {
 
     await tester.pumpWidget(const DailyFinanceApp());
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open Entry Form'));
+    await tester.pumpAndSettle();
 
     // Open Quick-Switch -> Masters -> Templates
     QuickNavController.instance.navigateTo('Masters');
@@ -45,7 +47,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Verify Manage Masters is open on Templates tab
-    expect(find.text('Manage Masters'), findsOneWidget);
+    expect(find.text('Parameters'), findsOneWidget);
     expect(find.text('Monthly Rent'), findsOneWidget);
 
     // SWIPE from LEFT to RIGHT on the template card to load for EDIT
@@ -95,6 +97,8 @@ void main() {
 
     await tester.pumpWidget(const DailyFinanceApp());
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open Entry Form'));
+    await tester.pumpAndSettle();
 
     // Open Quick-Switch -> Masters -> Templates
     QuickNavController.instance.navigateTo('Masters');
@@ -142,6 +146,8 @@ void main() {
     final storage = StorageService.instance;
 
     await tester.pumpWidget(const DailyFinanceApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open Entry Form'));
     await tester.pumpAndSettle();
 
     // Switch to Recurrence mode by tapping ⌛ sand timer
@@ -211,6 +217,8 @@ void main() {
 
     await tester.pumpWidget(const DailyFinanceApp());
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open Entry Form'));
+    await tester.pumpAndSettle();
 
     // Verify bell icon is NOT shown when there are no badges (dueCount == 0)
     expect(find.text('🔔'), findsNothing);
@@ -264,6 +272,8 @@ void main() {
     );
 
     await tester.pumpWidget(const DailyFinanceApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open Entry Form'));
     await tester.pumpAndSettle();
 
     // 1. Open Quick-Switch -> Masters -> Recurring

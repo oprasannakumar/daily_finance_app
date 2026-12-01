@@ -5,6 +5,7 @@ import '../models/transaction_model.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
+import '../widgets/app_top_bar_controls.dart';
 import '../widgets/borrower_faceted_filter_sheet.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/transaction_details_dialog.dart';
@@ -36,6 +37,7 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
 
   // Quick Type Filter (All, Given, Received)
   String _quickType = 'All';
+  String? _selectedEventTag;
 
   // Dashboard vs Ledger View Toggle
   late TabController _tabController;
@@ -182,10 +184,26 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
     final textSecondary = colors.textSecondary;
     final borderColor = colors.inputBorder;
 
+    // Extract unique [Event: ...] tags from loan entries for tracking (Item #8)
+    final eventTagRegex = RegExp(r'\[Event:\s*([^\]]+)\]', caseSensitive: false);
+    final Set<String> availableEventTags = {};
+    for (final e in _entries) {
+      final match = eventTagRegex.firstMatch(e.narration);
+      if (match != null) {
+        final tag = match.group(1)?.trim() ?? '';
+        if (tag.isNotEmpty) availableEventTags.add(tag);
+      }
+    }
+
     // Filter entries using faceted filter criteria + quick filters
     final filtered = _entries.where((e) {
       if (!_filterCriteria.matches(e)) {
         return false;
+      }
+      if (_selectedEventTag != null) {
+        final match = eventTagRegex.firstMatch(e.narration);
+        final tag = match?.group(1)?.trim() ?? '';
+        if (tag != _selectedEventTag) return false;
       }
       if (_quickType == 'Given' && !e.isGiven) {
         return false;
@@ -226,9 +244,14 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
+          automaticallyImplyLeading: false,
           backgroundColor: Colors.transparent,
           elevation: 0,
           flexibleSpace: buildGlassAppBarFlexibleSpace(context),
+          leading: const Padding(
+            padding: EdgeInsets.only(left: 12),
+            child: Center(child: ProfileAvatarButton()),
+          ),
           title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -347,7 +370,7 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
                       child: TextField(
                         controller: _searchCtrl,
                         decoration: InputDecoration(
-                          hintText: 'Search borrower, narration, card, ref...',
+                          hintText: 'Search borrower, description, card, ref...',
                           prefixIcon: const Icon(Icons.search, size: 20),
                           suffixIconConstraints: const BoxConstraints(
                             minWidth: 40,
@@ -471,6 +494,28 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
                               ),
                             );
                           }),
+                          if (availableEventTags.isNotEmpty)
+                            ...availableEventTags.map((tag) {
+                              final isEventSelected = _selectedEventTag == tag;
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 6.0),
+                                child: ChoiceChip(
+                                  label: Text('🏷️ $tag', style: const TextStyle(fontSize: 12)),
+                                  labelStyle: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: isEventSelected ? FontWeight.bold : FontWeight.normal,
+                                    color: isEventSelected ? Colors.white : textSecondary,
+                                  ),
+                                  selected: isEventSelected,
+                                  selectedColor: const Color(0xFF8B5CF6),
+                                  backgroundColor: cardBg,
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: (val) {
+                                    setState(() => _selectedEventTag = val ? tag : null);
+                                  },
+                                ),
+                              );
+                            }),
                         ],
                       ),
                     ),
@@ -1292,7 +1337,7 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
               _buildSheetRow('Type', item.isGiven ? 'Given (Loan/Borrowing)' : 'Received (Repayment)'),
               _buildSheetRow('Amount', '₹${IndianCurrency.format(item.amount)}'),
               if (item.account.isNotEmpty) _buildSheetRow('Account / Card', item.account),
-              if (item.narration.isNotEmpty) _buildSheetRow('Narration', item.narration),
+              if (item.narration.isNotEmpty) _buildSheetRow('Description', item.narration),
               if (item.invoice.isNotEmpty) _buildSheetRow('Invoice No.', item.invoice),
               if (item.referenceId.isNotEmpty) _buildSheetRow('Reference ID', item.referenceId),
             ],

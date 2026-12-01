@@ -9,6 +9,7 @@ import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/faceted_filter_sheet.dart';
+import '../widgets/app_top_bar_controls.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/statement_export_dialog.dart';
 import '../widgets/emi_conversion_sheet.dart';
@@ -478,7 +479,7 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
             ),
             const SizedBox(height: 12),
 
-            _buildDetailRow(Icons.notes, 'Narration', tx.narration),
+            _buildDetailRow(Icons.notes, 'Description', tx.narration),
             if (tx.invoice.isNotEmpty) _buildDetailRow(Icons.receipt, 'Invoice', tx.invoice),
             if (!isTransfer) ...[
               _buildDetailRow(Icons.category, 'Purpose', tx.purpose),
@@ -957,9 +958,14 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
+          automaticallyImplyLeading: false,
           backgroundColor: Colors.transparent,
           elevation: 0,
           flexibleSpace: buildGlassAppBarFlexibleSpace(context),
+          leading: const Padding(
+            padding: EdgeInsets.only(left: 12),
+            child: Center(child: ProfileAvatarButton()),
+          ),
           title: _isSelectionActive
               ? Row(
                   children: [
@@ -1060,7 +1066,7 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                           child: TextField(
                             controller: _searchController,
                             decoration: InputDecoration(
-                              hintText: 'Search narration, ref, accounts...',
+                              hintText: 'Search description, ref, accounts...',
                               prefixIcon: const Icon(Icons.search, size: 20),
                               suffixIconConstraints: const BoxConstraints(
                                 minWidth: 40,

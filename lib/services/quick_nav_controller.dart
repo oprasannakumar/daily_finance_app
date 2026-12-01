@@ -10,6 +10,8 @@ class EntryDraft {
   final String? narration;
   final double? amount;
   final bool isSelfTransfer;
+  final bool enableSplit;
+  final bool enableRecurring;
   final String? toAccount;
   final String? toPaymentType;
   final String? splitBorrower;
@@ -21,6 +23,8 @@ class EntryDraft {
     this.narration,
     this.amount,
     this.isSelfTransfer = false,
+    this.enableSplit = false,
+    this.enableRecurring = false,
     this.toAccount,
     this.toPaymentType,
     this.splitBorrower,
@@ -60,7 +64,7 @@ class QuickNavController extends ChangeNotifier {
 
   late final NavigatorObserver observer = _QuickNavObserver(this);
 
-  String _currentScreen = 'Entry';
+  String _currentScreen = 'Dashboard';
   String get currentScreen => _currentScreen;
 
   int _popupDepth = 0;
@@ -72,6 +76,10 @@ class QuickNavController extends ChangeNotifier {
   final ValueNotifier<EntryDraft?> pendingEntryDraft = ValueNotifier<EntryDraft?>(null);
   final ValueNotifier<List<FinanceTransaction>?> pendingEditTransactions =
       ValueNotifier<List<FinanceTransaction>?>(null);
+  final ValueNotifier<({TransactionTemplate template, bool isForEdit})?> pendingTemplate =
+      ValueNotifier<({TransactionTemplate template, bool isForEdit})?>(null);
+  final ValueNotifier<({RecurringTransaction recurring, bool isForEdit})?> pendingRecurring =
+      ValueNotifier<({RecurringTransaction recurring, bool isForEdit})?>(null);
 
   void openEntryWithDraft(EntryDraft draft) {
     pendingEntryDraft.value = draft;
@@ -135,7 +143,7 @@ class QuickNavController extends ChangeNotifier {
   void _updateFromRoute(Route<dynamic>? route) {
     if (route == null || route is PopupRoute) return;
     final name = route.settings.name;
-    final resolved = (name == null || name.isEmpty || name == '/') ? 'Entry' : name;
+    final resolved = (name == null || name.isEmpty || name == '/') ? 'Dashboard' : name;
     if (_currentScreen != resolved) {
       _currentScreen = resolved;
       notifyListeners();
@@ -172,10 +180,10 @@ class QuickNavController extends ChangeNotifier {
       return;
     }
 
-    if (label == 'Entry') {
+    if (label == 'Dashboard' || label == 'Financial Health') {
       nav.popUntil((route) => route.isFirst);
-      _shellTabHandler?.call('Entry');
-      _currentScreen = 'Entry';
+      _shellTabHandler?.call('Dashboard');
+      _currentScreen = 'Dashboard';
       notifyListeners();
       return;
     }

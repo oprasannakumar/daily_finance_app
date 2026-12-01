@@ -7,6 +7,7 @@ import '../services/quick_nav_controller.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
+import '../widgets/app_top_bar_controls.dart';
 import '../widgets/glass_surface.dart';
 import 'emi_manager_screen.dart';
 import 'financial_health_dashboard_screen.dart';
@@ -284,8 +285,10 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
       final used = double.tryParse(_ccUsedControllers[card]?.text.trim() ?? '') ?? 0.0;
       final isShared = _ccIsShared[card] ?? false;
       final groupName = isShared ? _ccGroupControllers[card]?.text.trim() : null;
-      final billDay = int.tryParse(_ccBillDayControllers[card]?.text.trim() ?? '');
-      final dueDay = int.tryParse(_ccDueDayControllers[card]?.text.trim() ?? '');
+      final billDayRaw = int.tryParse(_ccBillDayControllers[card]?.text.trim() ?? '');
+      final dueDayRaw = int.tryParse(_ccDueDayControllers[card]?.text.trim() ?? '');
+      final billDay = billDayRaw != null ? billDayRaw.clamp(1, 31) : null;
+      final dueDay = dueDayRaw != null ? dueDayRaw.clamp(1, 31) : null;
       final billedAmt = double.tryParse(_ccBilledAmountControllers[card]?.text.trim() ?? '');
 
       final prev = _config.creditCardLimits[card];
@@ -482,6 +485,181 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
     );
   }
 
+  Future<void> _renameAccountDialog(String category, String oldName) async {
+    final textController = TextEditingController(text: oldName);
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('Edit ${_labelForCategory(category)}'),
+        content: TextField(
+          controller: textController,
+          autofocus: true,
+          decoration: InputDecoration(
+            labelText: 'Account Name',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final newName = textController.text.trim();
+              if (newName.isNotEmpty && newName != oldName) {
+                final accounts = await _storage.getCategoryAccounts();
+                final list = List<String>.from(accounts[category] ?? []);
+                final idx = list.indexOf(oldName);
+                if (idx != -1) {
+                  list[idx] = newName;
+                  accounts[category] = list;
+                  await _storage.saveCategoryAccounts(accounts);
+                }
+                if (ctx.mounted) Navigator.of(ctx).pop();
+                await _loadInitialData();
+              } else {
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _labelForCategory(String category) {
+    if (category == 'Credit Cards') return 'Credit Card';
+    if (category == 'Wallets') return 'Wallet';
+    return 'Bank Account';
+  }
+
+  Future<void> _showCardBillFilterSheet(
+    String card, {
+    required bool isBilled,
+    int? billDay,
+  }) async {
+    final allTxs = await _storage.getTransactions();
+    final now = DateTime.now();
+    DateTime? cycleBoundary;
+    if (billDay != null && billDay >= 1 && billDay <= 31) {
+      final clampedThisMonth = billDay.clamp(1, DateUtils.getDaysInMonth(now.year, now.month));
+      final candidate = DateTime(now.year, now.month, clampedThisMonth);
+      cycleBoundary = candidate.isAfter(now)
+          ? DateTime(now.year, now.month - 1, billDay.clamp(1, DateUtils.getDaysInMonth(now.year, now.month - 1)))
+          : candidate;
+    }
+
+    final matching = allTxs.where((tx) {
+      final usesCard = tx.breakdowns.any(
+        (b) => b.account == card && (b.paymentType ?? '').toLowerCase() == 'credit',
+      );
+      if (!usesCard) return false;
+      if (cycleBoundary == null) return true;
+      final txDay = DateTime(tx.date.year, tx.date.month, tx.date.day);
+      return isBilled ? !txDay.isAfter(cycleBoundary) : txDay.isAfter(cycleBoundary);
+    }).toList()
+      ..sort((a, b) => b.date.compareTo(a.date));
+
+    if (!mounted) return;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Container(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.72),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF151932) : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                child: Row(
+                  children: [
+                    Icon(
+                      isBilled ? Icons.receipt_rounded : Icons.pending_actions_rounded,
+                      color: isBilled ? const Color(0xFFEF4444) : const Color(0xFFF59E0B),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '$card · ${isBilled ? 'Billed' : 'Unbilled'} (${matching.length})',
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              if (matching.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(28),
+                  child: Text('No matching transactions found for this cycle.'),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    padding: const EdgeInsets.all(14),
+                    itemCount: matching.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (_, idx) {
+                      final tx = matching[idx];
+                      final amt = tx.breakdowns
+                          .where((b) => b.account == card)
+                          .fold<double>(0.0, (s, b) => s + b.amount);
+                      return ListTile(
+                        dense: true,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        tileColor: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.04),
+                        title: Text(
+                          tx.narration.isNotEmpty ? tx.narration : tx.purpose,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                        ),
+                        subtitle: Text(
+                          DateFormat('dd MMM yyyy').format(tx.date),
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        trailing: Text(
+                          '₹${IndianCurrency.formatSmart(amt)}',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: isBilled ? const Color(0xFFEF4444) : const Color(0xFFF59E0B),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -496,9 +674,14 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
+          automaticallyImplyLeading: false,
           backgroundColor: Colors.transparent,
           elevation: 0,
           flexibleSpace: buildGlassAppBarFlexibleSpace(context),
+          leading: const Padding(
+            padding: EdgeInsets.only(left: 12),
+            child: Center(child: ProfileAvatarButton()),
+          ),
           title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -976,6 +1159,12 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                           ),
                         ),
                       ),
+                    IconButton(
+                      icon: const Icon(Icons.edit_outlined, size: 19, color: Color(0xFF3B82F6)),
+                      tooltip: 'Edit Account',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _renameAccountDialog('Bank Accounts', acc),
+                    ),
                     IconButton(
                       icon: const Icon(Icons.delete_outline_rounded, size: 20, color: Color(0xFFEF4444)),
                       tooltip: 'Remove Account',
@@ -1550,14 +1739,22 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                         runSpacing: 6,
                         children: [
                           if (liveSummary.billedDueAmount > 0.01)
-                            _buildCardSplitPill(
-                              'Billed: ₹${IndianCurrency.format(liveSummary.billedDueAmount)}',
-                              const Color(0xFFEF4444),
+                            InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => _showCardBillFilterSheet(card, isBilled: true, billDay: billDay),
+                              child: _buildCardSplitPill(
+                                'Billed: ₹${IndianCurrency.format(liveSummary.billedDueAmount)}',
+                                const Color(0xFFEF4444),
+                              ),
                             ),
                           if (liveSummary.unbilledSpendAmount > 0.01)
-                            _buildCardSplitPill(
-                              'Unbilled: ₹${IndianCurrency.format(liveSummary.unbilledSpendAmount)}',
-                              const Color(0xFFF59E0B),
+                            InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => _showCardBillFilterSheet(card, isBilled: false, billDay: billDay),
+                              child: _buildCardSplitPill(
+                                'Unbilled: ₹${IndianCurrency.format(liveSummary.unbilledSpendAmount)}',
+                                const Color(0xFFF59E0B),
+                              ),
                             ),
                           if (liveSummary.blockedEmiPrincipal > 0.01)
                             _buildCardSplitPill(
@@ -1969,6 +2166,12 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                       ),
                     ),
                     IconButton(
+                      icon: const Icon(Icons.edit_outlined, size: 19, color: Color(0xFF3B82F6)),
+                      tooltip: 'Edit Card',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _renameAccountDialog('Credit Cards', card),
+                    ),
+                    IconButton(
                       icon: const Icon(Icons.delete_outline_rounded, size: 20, color: Color(0xFFEF4444)),
                       tooltip: 'Remove Card',
                       visualDensity: VisualDensity.compact,
@@ -1979,27 +2182,23 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
 
                 const SizedBox(height: 10),
 
-                // Limit Mode Selector: Standalone vs Shared Group
+                // Limit Mode Selector: Single Toggle (Standalone / Shared Group - Item #9)
                 Row(
                   children: [
                     Text('Limit Mode:', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: textSecondary)),
                     const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: const Text('Standalone', style: TextStyle(fontSize: 11)),
-                      selected: !isShared,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (selected) {
-                        setState(() {
-                          _ccIsShared[card] = !selected;
-                        });
-                      },
+                    Text(
+                      'Standalone',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: !isShared ? FontWeight.bold : FontWeight.w500,
+                        color: !isShared ? const Color(0xFF6366F1) : textSecondary,
+                      ),
                     ),
-                    const SizedBox(width: 6),
-                    ChoiceChip(
-                      label: const Text('Shared Group', style: TextStyle(fontSize: 11)),
-                      selected: isShared,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (selected) {
+                    Switch.adaptive(
+                      value: isShared,
+                      activeTrackColor: const Color(0xFF6366F1),
+                      onChanged: (selected) {
                         setState(() {
                           _ccIsShared[card] = selected;
                           if (selected && (_ccGroupControllers[card]?.text.isEmpty ?? true)) {
@@ -2008,6 +2207,14 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                           }
                         });
                       },
+                    ),
+                    Text(
+                      'Shared Group',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: isShared ? FontWeight.bold : FontWeight.w500,
+                        color: isShared ? const Color(0xFF6366F1) : textSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -2042,6 +2249,9 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                         child: TextField(
                           controller: _ccTotalControllers[card],
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+                          ],
                           onChanged: (_) => setState(() {}),
                           decoration: InputDecoration(
                             labelText: isShared ? 'Group Total Limit (₹)' : 'Total Limit (₹)',
@@ -2061,6 +2271,9 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                         child: TextField(
                           controller: _ccUsedControllers[card],
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+                          ],
                           onChanged: (_) => setState(() {}),
                           decoration: InputDecoration(
                             labelText: 'Initial Used (₹)',
@@ -2078,7 +2291,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
 
                 const SizedBox(height: 10),
 
-                // Bill Day & Due Day Inputs
+                // Bill Day & Due Day Inputs (1-31 validated - Item #1)
                 Row(
                   children: [
                     Expanded(
@@ -2087,6 +2300,10 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                         child: TextField(
                           controller: _ccBillDayControllers[card],
                           keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            _DayOfMonthInputFormatter(),
+                          ],
                           decoration: InputDecoration(
                             labelText: 'Bill Day (1-31)',
                             hintText: 'e.g. 15',
@@ -2105,6 +2322,10 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                         child: TextField(
                           controller: _ccDueDayControllers[card],
                           keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            _DayOfMonthInputFormatter(),
+                          ],
                           decoration: InputDecoration(
                             labelText: 'Due Day (1-31)',
                             hintText: 'e.g. 2',
@@ -2887,6 +3108,12 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                         ),
                       ),
                     IconButton(
+                      icon: const Icon(Icons.edit_outlined, size: 19, color: Color(0xFF3B82F6)),
+                      tooltip: 'Edit Wallet',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _renameAccountDialog('Wallets', acc),
+                    ),
+                    IconButton(
                       icon: const Icon(Icons.delete_outline_rounded, size: 20, color: Color(0xFFEF4444)),
                       tooltip: 'Remove Account',
                       visualDensity: VisualDensity.compact,
@@ -3388,5 +3615,21 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
         ),
       ),
     );
+  }
+}
+
+class _DayOfMonthInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text;
+    if (text.isEmpty) return newValue;
+    final parsed = int.tryParse(text);
+    if (parsed == null || parsed < 1 || parsed > 31) {
+      return oldValue;
+    }
+    return newValue;
   }
 }

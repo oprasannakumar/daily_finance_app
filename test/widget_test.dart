@@ -12,7 +12,11 @@ void main() {
     await tester.pumpWidget(const DailyFinanceApp());
     await tester.pumpAndSettle();
 
-    // Verify main components render
+    // Verify Dashboard renders as main screen, then open Entry Form
+    expect(find.text('Financial Health & Liquidity'), findsOneWidget);
+    await tester.tap(find.byTooltip('Open Entry Form'));
+    await tester.pumpAndSettle();
+
     expect(find.text('Smart Entry'), findsOneWidget);
 
     // Scroll to see Payment Breakdown

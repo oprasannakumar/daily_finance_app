@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../services/ai_transaction_service.dart';
 import '../services/invoice_extractor_service.dart';
 import '../services/storage_service.dart';
@@ -185,6 +186,67 @@ class _AiSettingsDialogContentState extends State<_AiSettingsDialogContent> {
             Text(
               'Select your preferred models and keys. Available models load directly from each provider.',
               style: TextStyle(fontSize: 12, color: textSecondary),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF6366F1).withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.22)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'How to create free API keys',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: textPrimary),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '1. Groq: Open console.groq.com/keys → Create API Key → Paste below.',
+                          style: TextStyle(fontSize: 11, color: textSecondary),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.copy_rounded, size: 15),
+                        tooltip: 'Copy Groq Keys URL',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () {
+                          Clipboard.setData(const ClipboardData(text: 'https://console.groq.com/keys'));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Copied Groq API Keys URL'), duration: Duration(seconds: 1)),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '2. Gemini: Open aistudio.google.com/apikey → Create API Key → Paste below.',
+                          style: TextStyle(fontSize: 11, color: textSecondary),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.copy_rounded, size: 15),
+                        tooltip: 'Copy Gemini AI Studio URL',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () {
+                          Clipboard.setData(const ClipboardData(text: 'https://aistudio.google.com/apikey'));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Copied Gemini AI Studio URL'), duration: Duration(seconds: 1)),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 14),
 

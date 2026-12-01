@@ -260,8 +260,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Financial Health & Liquidity'), findsOneWidget);
-      expect(find.text('NET LIQUIDITY'), findsOneWidget);
-      expect(find.text('Credit Card Utilization'), findsOneWidget);
+      expect(find.text('NET LIQUIDITY & ALLOCATION'), findsOneWidget);
+      expect(find.text('TELEMETRY PULSE'), findsOneWidget);
     });
 
     test('BorrowerStatementSummary calculates total given, received and net due correctly', () {

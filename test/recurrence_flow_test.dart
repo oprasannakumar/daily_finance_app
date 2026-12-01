@@ -20,6 +20,8 @@ void main() {
 
     await tester.pumpWidget(const DailyFinanceApp());
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open Entry Form'));
+    await tester.pumpAndSettle();
 
     // Verify main screen loaded
     expect(find.text('Smart Entry'), findsOneWidget);
@@ -86,6 +88,8 @@ void main() {
     );
 
     await tester.pumpWidget(const DailyFinanceApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open Entry Form'));
     await tester.pumpAndSettle();
 
     // Verify Bell icon badge shows '1' since 1 recurrence is due today

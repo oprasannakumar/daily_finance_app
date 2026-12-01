@@ -3,42 +3,69 @@ import 'package:intl/intl.dart';
 import '../models/emi_plan_model.dart';
 import '../models/transaction_model.dart';
 import '../services/google_sheets_service.dart';
+import '../services/quick_nav_controller.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/emi_conversion_sheet.dart';
+import '../widgets/app_top_bar_controls.dart';
 import '../widgets/glass_surface.dart';
 import 'transaction_history_screen.dart';
 
 class EmiManagerScreen extends StatefulWidget {
   final String? initialPlanId;
+  final int initialTabIndex;
 
-  const EmiManagerScreen({super.key, this.initialPlanId});
+  const EmiManagerScreen({
+    super.key,
+    this.initialPlanId,
+    this.initialTabIndex = 0,
+  });
 
   @override
   State<EmiManagerScreen> createState() => _EmiManagerScreenState();
 }
 
-class _EmiManagerScreenState extends State<EmiManagerScreen> {
+class _EmiManagerScreenState extends State<EmiManagerScreen> with SingleTickerProviderStateMixin {
   final StorageService _storage = StorageService.instance;
   final GoogleSheetsService _sheets = GoogleSheetsService.instance;
 
+  late TabController _tabController;
   bool _isLoading = true;
   bool _isRefreshing = false;
   String _filter = 'ACTIVE'; // 'ACTIVE', 'COMPLETED', 'ALL'
   List<EmiPlan> _plans = [];
+  List<RecurringTransaction> _recurrings = [];
 
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(
+      length: 2,
+      initialIndex: widget.initialTabIndex.clamp(0, 1),
+      vsync: this,
+    )..addListener(() {
+        if (mounted) setState(() {});
+      });
     _loadPlans();
+    _loadRecurrings();
     _storage.emiPlansNotifier.addListener(_onPlansChanged);
+    _storage.recurringNotifier.addListener(_loadRecurrings);
   }
 
   @override
   void dispose() {
+    _tabController.dispose();
     _storage.emiPlansNotifier.removeListener(_onPlansChanged);
+    _storage.recurringNotifier.removeListener(_loadRecurrings);
     super.dispose();
+  }
+
+  Future<void> _loadRecurrings() async {
+    final list = await _storage.getRecurringTransactions();
+    if (mounted) {
+      setState(() => _recurrings = list);
+    }
   }
 
   void _onPlansChanged() {
@@ -483,10 +510,15 @@ class _EmiManagerScreenState extends State<EmiManagerScreen> {
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
+          automaticallyImplyLeading: false,
           backgroundColor: Colors.transparent,
           elevation: 0,
           flexibleSpace: buildGlassAppBarFlexibleSpace(context),
-          title: const Text('Credit Card EMIs', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+          leading: const Padding(
+            padding: EdgeInsets.only(left: 12),
+            child: Center(child: ProfileAvatarButton()),
+          ),
+          title: const Text('EMIs & Recurring', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
           centerTitle: false,
           actions: [
             IconButton(
@@ -494,22 +526,68 @@ class _EmiManagerScreenState extends State<EmiManagerScreen> {
                   ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: coral))
                   : const Icon(Icons.sync),
               tooltip: 'Sync with Google Sheets',
-              onPressed: () => _loadPlans(forceRefresh: true),
+              onPressed: () {
+                _loadPlans(forceRefresh: true);
+                _loadRecurrings();
+              },
             ),
             IconButton(
               icon: Icon(Icons.add_circle, color: coral, size: 28),
-              tooltip: 'New EMI Plan',
-              onPressed: () => _openConversionSheet(),
+              tooltip: _tabController.index == 1 ? 'Add Recurring Rule' : 'New EMI Plan',
+              onPressed: () {
+                if (_tabController.index == 1) {
+                  QuickNavController.instance.openEntryWithDraft(
+                    const EntryDraft(enableRecurring: true),
+                  );
+                } else {
+                  _openConversionSheet();
+                }
+              },
             ),
             const SizedBox(width: 8),
           ],
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(50),
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.08),
+                ),
+              ),
+              child: TabBar(
+                controller: _tabController,
+                dividerColor: Colors.transparent,
+                indicatorSize: TabBarIndicatorSize.tab,
+                indicator: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [colors.primaryGradStart, colors.secondaryGradStart],
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                labelColor: Colors.white,
+                labelStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                unselectedLabelColor: textSecondary,
+                tabs: [
+                  Tab(height: 34, text: 'EMIs (${_plans.length})'),
+                  Tab(height: 34, text: 'Recurring (${_recurrings.length})'),
+                ],
+              ),
+            ),
+          ),
         ),
         body: _isLoading
             ? Center(child: CircularProgressIndicator(color: coral))
-            : RefreshIndicator(
-                color: coral,
-                onRefresh: () => _loadPlans(forceRefresh: true),
-                child: ListView(
+            : TabBarView(
+                controller: _tabController,
+                children: [
+                  RefreshIndicator(
+                    color: coral,
+                    onRefresh: () => _loadPlans(forceRefresh: true),
+                    child: ListView(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                   children: [
                     // KPI Banner
@@ -609,6 +687,109 @@ class _EmiManagerScreenState extends State<EmiManagerScreen> {
                   ],
                 ),
               ),
+                  _buildRecurringTab(isDark, cardBg, borderColor, textPrimary, textSecondary, coral),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _buildRecurringTab(
+    bool isDark,
+    Color cardBg,
+    Color borderColor,
+    Color textPrimary,
+    Color textSecondary,
+    Color coral,
+  ) {
+    if (_recurrings.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.autorenew_rounded, size: 48, color: coral.withValues(alpha: 0.7)),
+              const SizedBox(height: 12),
+              Text('No Recurring Rules Yet', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: textPrimary)),
+              const SizedBox(height: 6),
+              Text(
+                'Tap + above to create a recurring transaction.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: textSecondary),
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () => QuickNavController.instance.openEntryWithDraft(
+                  const EntryDraft(enableRecurring: true),
+                ),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Add Recurring Transaction'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      color: coral,
+      onRefresh: _loadRecurrings,
+      child: ListView.separated(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        itemCount: _recurrings.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (_, idx) {
+          final r = _recurrings[idx];
+          return Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: borderColor),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: (r.isPaused ? Colors.grey : const Color(0xFF10B981)).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    r.isPaused ? Icons.pause_circle_outline_rounded : Icons.autorenew_rounded,
+                    color: r.isPaused ? Colors.grey : const Color(0xFF10B981),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        r.narration.isNotEmpty ? r.narration : r.purpose,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: textPrimary),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${r.frequency} · Next: ${DateFormat('dd MMM yyyy').format(r.nextDueDate)}${r.isPaused ? ' · Paused' : ''}',
+                        style: TextStyle(fontSize: 11.5, color: textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '₹${IndianCurrency.formatSmart(r.totalAmount)}',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: coral),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }

@@ -66,6 +66,11 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
   final TextEditingController _invoiceController = TextEditingController();
   final TextEditingController _customPurposeController = TextEditingController();
   final TextEditingController _customSpentForController = TextEditingController();
+  final TextEditingController _eventTagController = TextEditingController();
+  final FocusNode _referenceIdFocusNode = FocusNode();
+  bool _isReferenceIdEditable = false;
+  final Set<String> _customOtherRecipientIds = {};
+  final Map<String, TextEditingController> _splitOtherControllers = {};
 
   String? _flow; // Nullable: defaults to "Select"
   String? _selectedPurpose; // Nullable: defaults to "Select"
@@ -119,7 +124,6 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    QuickNavController.instance.registerRootHandler(_handleMenuItemClick);
     _speech = stt.SpeechToText();
     _initSpeech();
     _referenceId = FinanceTransaction.generateReferenceId(_selectedDate);
@@ -139,13 +143,31 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     StorageService.instance.transactionsNotifier.addListener(_refreshFloatingStats);
     QuickNavController.instance.pendingEntryDraft.addListener(_onPendingEntryDraft);
     QuickNavController.instance.pendingEditTransactions.addListener(_onPendingEditTransactions);
+    QuickNavController.instance.pendingTemplate.addListener(_onPendingTemplate);
+    QuickNavController.instance.pendingRecurring.addListener(_onPendingRecurring);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _handleStartupFlow();
       _checkDueEmiInstallmentsOnStartup();
       _checkUpcomingDueReminders();
       _onPendingEntryDraft();
       _onPendingEditTransactions();
+      _onPendingTemplate();
+      _onPendingRecurring();
     });
+  }
+
+  void _onPendingTemplate() {
+    final p = QuickNavController.instance.pendingTemplate.value;
+    if (p == null || !mounted) return;
+    QuickNavController.instance.pendingTemplate.value = null;
+    _applyTemplate(p.template, isForEdit: p.isForEdit);
+  }
+
+  void _onPendingRecurring() {
+    final p = QuickNavController.instance.pendingRecurring.value;
+    if (p == null || !mounted) return;
+    QuickNavController.instance.pendingRecurring.value = null;
+    _loadRecurringIntoForm(p.recurring, isEdit: p.isForEdit);
   }
 
   void _onPendingEditTransactions() {
@@ -195,6 +217,13 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
             account: draft.toAccount!,
             amount: amt,
           ));
+      }
+      if (draft.enableSplit) {
+        _isSplitModeEnabled = true;
+        _selectedSpentFor = 'Split';
+      }
+      if (draft.enableRecurring) {
+        _isRecurrenceMode = true;
       }
       if (draft.splitBorrower != null && draft.splitBorrower!.isNotEmpty) {
         _isSplitModeEnabled = true;
@@ -657,7 +686,6 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    QuickNavController.instance.unregisterRootHandler(_handleMenuItemClick);
     try {
       _speech.stop();
     } catch (_) {}
@@ -671,12 +699,20 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     StorageService.instance.transactionsNotifier.removeListener(_refreshFloatingStats);
     QuickNavController.instance.pendingEntryDraft.removeListener(_onPendingEntryDraft);
     QuickNavController.instance.pendingEditTransactions.removeListener(_onPendingEditTransactions);
+    QuickNavController.instance.pendingTemplate.removeListener(_onPendingTemplate);
+    QuickNavController.instance.pendingRecurring.removeListener(_onPendingRecurring);
     _referenceIdController.dispose();
     _narrationController.removeListener(_onNarrationChanged);
     _narrationController.dispose();
     _invoiceController.dispose();
     _customPurposeController.dispose();
     _customSpentForController.dispose();
+    _eventTagController.dispose();
+    _referenceIdFocusNode.dispose();
+    for (final ctrl in _splitOtherControllers.values) {
+      ctrl.dispose();
+    }
+    _splitOtherControllers.clear();
     super.dispose();
   }
 
@@ -1264,7 +1300,6 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       if (enabled) {
         _isSelfTransferMode = false;
         _selectedSpentFor = 'Split';
-        _selectedPurpose = (_flow == 'Deposit') ? 'Loan Received' : 'Loan Given';
         if (_splitRecipients.isEmpty) {
           _initDefaultSplitRecipients();
         }
@@ -1331,9 +1366,6 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
   void _onFlowSelected(String val) {
     setState(() {
       _flow = val;
-      if (_isSplitModeEnabled) {
-        _selectedPurpose = (val == 'Deposit') ? 'Loan Received' : 'Loan Given';
-      }
     });
   }
 
@@ -1341,7 +1373,6 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     setState(() {
       _selectedSpentFor = val;
       if (val == 'Split' && _isSplitModeEnabled) {
-        _selectedPurpose = (_flow == 'Deposit') ? 'Loan Received' : 'Loan Given';
         if (_splitRecipients.isEmpty) {
           _initDefaultSplitRecipients();
         }
@@ -2864,13 +2895,19 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     }
 
     final isUpdate = _editingTransactionId != null;
+    final baseNarration = _narrationController.text.trim().isNotEmpty
+        ? _narrationController.text.trim()
+        : effectivePurpose;
+    final eventTag = _eventTagController.text.trim();
+    final finalNarration = (isSplitActive && eventTag.isNotEmpty && !baseNarration.contains('[Event:'))
+        ? '$baseNarration [Event: $eventTag]'
+        : baseNarration;
+
     final transaction = FinanceTransaction(
       id: _editingTransactionId,
       date: _selectedDate,
       referenceId: effectiveRefId,
-      narration: _narrationController.text.trim().isNotEmpty
-          ? _narrationController.text.trim()
-          : effectivePurpose,
+      narration: finalNarration,
       flow: _flow!,
       invoice: _invoiceController.text.trim(), // Invoice is optional!
       purpose: effectivePurpose,
@@ -5137,7 +5174,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                                     ),
                                                     const SizedBox(height: 1),
                                                     Text(
-                                                      'Paste copied transaction or use narration',
+                                                      'Paste copied transaction or use description',
                                                       maxLines: 1,
                                                       overflow: TextOverflow.ellipsis,
                                                       style: TextStyle(
@@ -5189,23 +5226,45 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                     // Labeled 5-Mode Quick Strip
                                     Row(
                                       children: [
-                                        _buildModeCard(
-                                          emoji: '🏍️',
-                                          label: 'Fuel',
-                                          isSelected: _selectedPurpose == 'Fuel',
-                                          isDark: isDark,
-                                          activeColor: coralAccent,
-                                          activeBg: isDark ? const Color(0xFF38201E) : const Color(0xFFFFF1ED),
-                                          onTap: () {
-                                            setState(() => _selectedPurpose = 'Fuel');
-                                            ScaffoldMessenger.of(context).showSnackBar(
-                                              const SnackBar(
-                                                content: Text('Purpose set to Fuel / Travel', textAlign: TextAlign.center),
-                                                behavior: SnackBarBehavior.floating,
-                                                duration: Duration(milliseconds: 900),
+                                        Expanded(
+                                          child: InkWell(
+                                            onTap: _handleAutoFill,
+                                            borderRadius: BorderRadius.circular(14),
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+                                              decoration: BoxDecoration(
+                                                color: isDark
+                                                    ? const Color(0xFF2B1F4D)
+                                                    : const Color(0xFFF5F3FF),
+                                                borderRadius: BorderRadius.circular(14),
+                                                border: Border.all(
+                                                  color: colors.purpleAccent.withValues(alpha: 0.35),
+                                                  width: 1.1,
+                                                ),
                                               ),
-                                            );
-                                          },
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    Icons.assignment_returned_outlined,
+                                                    size: 19,
+                                                    color: colors.purpleAccent,
+                                                  ),
+                                                  const SizedBox(height: 3),
+                                                  Text(
+                                                    'Auto-Fill',
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 10.5,
+                                                      fontWeight: FontWeight.w700,
+                                                      color: isDark ? Colors.white : const Color(0xFF4C1D95),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
                                         ),
                                         const SizedBox(width: 6),
                                         _buildModeCard(
@@ -5465,6 +5524,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                         height: 46,
                                         child: TextFormField(
                                           controller: _referenceIdController,
+                                          focusNode: _referenceIdFocusNode,
+                                          readOnly: !_isReferenceIdEditable,
                                           style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: textPrimary),
                                           decoration: InputDecoration(
                                             isDense: true,
@@ -5475,14 +5536,27 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                                             enabledBorder: OutlineInputBorder(
                                               borderRadius: BorderRadius.circular(12),
-                                              borderSide: BorderSide(color: inputBorder, width: 1.2),
+                                              borderSide: BorderSide(
+                                                color: _isReferenceIdEditable ? cyanAccent : inputBorder,
+                                                width: 1.2,
+                                              ),
                                             ),
                                             suffixIconConstraints: const BoxConstraints(minWidth: 26, minHeight: 26, maxWidth: 26, maxHeight: 26),
                                             suffixIcon: IconButton(
-                                              icon: const Icon(Icons.autorenew, size: 16, color: cyanAccent),
+                                              icon: Icon(
+                                                _isReferenceIdEditable ? Icons.check_rounded : Icons.edit_rounded,
+                                                size: 16,
+                                                color: _isReferenceIdEditable ? const Color(0xFF10B981) : cyanAccent,
+                                              ),
+                                              tooltip: _isReferenceIdEditable ? 'Lock Reference ID' : 'Edit Reference ID',
                                               padding: EdgeInsets.zero,
                                               constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                                              onPressed: _regenerateReferenceId,
+                                              onPressed: () {
+                                                setState(() => _isReferenceIdEditable = !_isReferenceIdEditable);
+                                                if (_isReferenceIdEditable) {
+                                                  Future.microtask(() => _referenceIdFocusNode.requestFocus());
+                                                }
+                                              },
                                             ),
                                           ),
                                         ),
@@ -5494,11 +5568,11 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                             ),
                             const SizedBox(height: 12),
 
-                            // 5. 📝 NARRATION Row
+                            // 5. 📝 DESCRIPTION Row
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                _buildFieldLabel('📝 NARRATION', color: textSecondary),
+                                _buildFieldLabel('📝 DESCRIPTION', color: textSecondary),
                                 Row(
                                   children: [
                                     Expanded(
@@ -5513,7 +5587,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                           },
                                           style: TextStyle(fontSize: 13, color: textPrimary),
                                           decoration: InputDecoration(
-                                            hintText: 'Enter narration / description',
+                                            hintText: 'Enter description',
                                             hintStyle: TextStyle(
                                               fontSize: 12,
                                               color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
@@ -6241,18 +6315,63 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                                     ],
                                                   ),
                                                 )
-                                              : PopupSelectField(
-                                                  key: ValueKey('split_rep_${recipient.id}_${recipient.name}'),
-                                                  label: 'Spent For',
-                                                  placeholder: 'Select Member',
-                                                  items: _spentFors.where((s) => s != 'Split').toList(),
-                                                  selectedValue: recipient.name,
-                                                  onSelected: (val) {
-                                                    setState(() {
-                                                      recipient.name = val;
-                                                    });
-                                                  },
-                                                ),
+                                              : (_customOtherRecipientIds.contains(recipient.id)
+                                                  ? SizedBox(
+                                                      height: 46,
+                                                      child: TextField(
+                                                        controller: _splitOtherControllers.putIfAbsent(
+                                                          recipient.id,
+                                                          () => TextEditingController(
+                                                            text: recipient.name == 'Other' ? '' : recipient.name,
+                                                          ),
+                                                        ),
+                                                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: textPrimary),
+                                                        decoration: InputDecoration(
+                                                          hintText: 'Enter person name',
+                                                          hintStyle: TextStyle(fontSize: 12, color: textSecondary),
+                                                          isDense: true,
+                                                          filled: true,
+                                                          fillColor: inputBg,
+                                                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+                                                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                                                          enabledBorder: OutlineInputBorder(
+                                                            borderRadius: BorderRadius.circular(10),
+                                                            borderSide: BorderSide(color: inputBorder, width: 1.2),
+                                                          ),
+                                                          suffixIcon: IconButton(
+                                                            icon: Icon(Icons.arrow_drop_down_rounded, color: textSecondary),
+                                                            tooltip: 'Back to list',
+                                                            onPressed: () {
+                                                              setState(() {
+                                                                _customOtherRecipientIds.remove(recipient.id);
+                                                              });
+                                                            },
+                                                          ),
+                                                        ),
+                                                        onChanged: (val) {
+                                                          recipient.name = val.trim();
+                                                        },
+                                                      ),
+                                                    )
+                                                  : PopupSelectField(
+                                                      key: ValueKey('split_rep_${recipient.id}_${recipient.name}'),
+                                                      label: 'Spent For',
+                                                      placeholder: 'Select Member',
+                                                      items: _spentFors.where((s) => s != 'Split' && s != 'Self').toList(),
+                                                      selectedValue: recipient.name,
+                                                      onSelected: (val) {
+                                                        setState(() {
+                                                          if (val == 'Other') {
+                                                            _customOtherRecipientIds.add(recipient.id);
+                                                            _splitOtherControllers[recipient.id]?.clear();
+                                                            recipient.name = '';
+                                                          } else {
+                                                            _customOtherRecipientIds.remove(recipient.id);
+                                                            recipient.name = val;
+                                                          }
+                                                        });
+                                                      },
+                                                    )),
                                         ),
                                         const SizedBox(width: 6),
                                         SizedBox(
@@ -6301,6 +6420,26 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                     child: rowWidget,
                                   );
                                 }),
+                                const SizedBox(height: 8),
+                                // Event Tagging for Split Mode (Item #8)
+                                TextField(
+                                  controller: _eventTagController,
+                                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: textPrimary),
+                                  decoration: InputDecoration(
+                                    hintText: 'Event Tag (optional, e.g. Goa Trip, Dinner)',
+                                    hintStyle: TextStyle(fontSize: 12, color: textSecondary),
+                                    prefixIcon: const Icon(Icons.event_note_rounded, size: 17, color: Color(0xFF8B5CF6)),
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: inputBg,
+                                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                      borderSide: BorderSide(color: inputBorder, width: 1.1),
+                                    ),
+                                  ),
+                                ),
                                 const SizedBox(height: 8),
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(6),

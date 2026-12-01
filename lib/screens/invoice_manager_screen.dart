@@ -11,6 +11,7 @@ import '../services/invoice_extractor_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../widgets/ai_settings_dialog.dart';
+import '../widgets/app_top_bar_controls.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/popup_select_field.dart';
 import '../widgets/swipe_to_delete_wrapper.dart';
@@ -968,6 +969,17 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
 
     if (success) {
       setState(() {
+        _billNoController.clear();
+        _dealerController.clear();
+        _selectedDate = DateTime.now();
+        for (final r in _draftRecipients) {
+          for (final item in r.items) {
+            item.dispose();
+          }
+        }
+        _draftRecipients
+          ..clear()
+          ..add(_InvoiceRecipientDraft(recipient: 'Self', items: [_InvoiceItemDraft()]));
         _cachedExtractedInvoice = null;
         _cachedMappedDealer = '';
         _cachedMappedBillNo = '';
@@ -1201,9 +1213,14 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
+          automaticallyImplyLeading: false,
           backgroundColor: Colors.transparent,
           elevation: 0,
           flexibleSpace: buildGlassAppBarFlexibleSpace(context),
+          leading: const Padding(
+            padding: EdgeInsets.only(left: 12),
+            child: Center(child: ProfileAvatarButton()),
+          ),
           title: const Text(
             '🧾 Invoice Manager',
             style: TextStyle(fontWeight: FontWeight.bold),

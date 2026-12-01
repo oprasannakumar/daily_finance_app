@@ -116,6 +116,15 @@ void main() {
     await tester.drag(dismissibleFinder.last, const Offset(-500.0, 0.0));
     await tester.pumpAndSettle();
 
+    // Select Purpose -> 'Loan Given' (since Split mode no longer auto-selects it - Item #5)
+    final purposeFinder2 = find.byWidgetPredicate(
+      (w) => w is PopupSelectField && w.label == 'Purpose',
+    );
+    await tester.tap(purposeFinder2);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Loan Given').last);
+    await tester.pumpAndSettle();
+
     // Tap Save button
     await tester.scrollUntilVisible(
       find.text('Save'),
@@ -189,6 +198,15 @@ void main() {
 
     // Split container must NOT be visible since 'Split' is not selected in Spent For
     expect(find.text('My Share (You)'), findsNothing);
+
+    // Select Purpose -> 'Loan Given' (since Split mode no longer auto-selects it - Item #5)
+    final purposeFinder2 = find.byWidgetPredicate(
+      (w) => w is PopupSelectField && w.label == 'Purpose',
+    );
+    await tester.tap(purposeFinder2);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Loan Given').last);
+    await tester.pumpAndSettle();
 
     // Tap Save button
     await tester.scrollUntilVisible(

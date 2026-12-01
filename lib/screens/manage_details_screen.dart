@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import '../services/quick_nav_controller.dart';
 import '../services/storage_service.dart';
 import '../models/transaction_model.dart';
 import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
+import '../widgets/app_top_bar_controls.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/swipe_to_delete_wrapper.dart';
 
@@ -558,8 +560,13 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
           margin: const EdgeInsets.symmetric(vertical: 4),
           rightLabel: 'LOAD',
           onSwipeRight: () {
-            widget.onEditTemplate?.call(t);
-            if (mounted) Navigator.of(context).pop();
+            if (widget.onEditTemplate != null) {
+              widget.onEditTemplate!(t);
+              if (mounted) Navigator.of(context).pop();
+            } else {
+              QuickNavController.instance.pendingTemplate.value = (template: t, isForEdit: true);
+              QuickNavController.instance.navigateTo('Entry');
+            }
           },
           onDelete: () => _onSwipeDeleteTemplate(t),
           child: Container(
@@ -575,10 +582,14 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
                 onTap: () {
                   if (widget.onSelectTemplate != null) {
                     widget.onSelectTemplate!(t);
+                    if (mounted) Navigator.of(context).pop();
+                  } else if (widget.onEditTemplate != null) {
+                    widget.onEditTemplate!(t);
+                    if (mounted) Navigator.of(context).pop();
                   } else {
-                    widget.onEditTemplate?.call(t);
+                    QuickNavController.instance.pendingTemplate.value = (template: t, isForEdit: false);
+                    QuickNavController.instance.navigateTo('Entry');
                   }
-                  if (mounted) Navigator.of(context).pop();
                 },
                 leading: CircleAvatar(
                   radius: 14,
@@ -689,8 +700,13 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
           backgroundBorder: recBorder,
           rightLabel: 'EDIT',
           onSwipeRight: () {
-            widget.onEditRecurring?.call(r);
-            if (mounted) Navigator.of(context).pop();
+            if (widget.onEditRecurring != null) {
+              widget.onEditRecurring!(r);
+              if (mounted) Navigator.of(context).pop();
+            } else {
+              QuickNavController.instance.pendingRecurring.value = (recurring: r, isForEdit: true);
+              QuickNavController.instance.navigateTo('Entry');
+            }
           },
           onDelete: () async {
             await _storage.deleteRecurringTransaction(r.id);
@@ -709,10 +725,14 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
                   onTap: () {
                     if (widget.onSelectRecurring != null) {
                       widget.onSelectRecurring!(r);
+                      if (mounted) Navigator.of(context).pop();
+                    } else if (widget.onEditRecurring != null) {
+                      widget.onEditRecurring!(r);
+                      if (mounted) Navigator.of(context).pop();
                     } else {
-                      widget.onEditRecurring?.call(r);
+                      QuickNavController.instance.pendingRecurring.value = (recurring: r, isForEdit: false);
+                      QuickNavController.instance.navigateTo('Entry');
                     }
-                    if (mounted) Navigator.of(context).pop();
                   },
                   leading: CircleAvatar(
                     radius: 14,
@@ -1020,10 +1040,15 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
+          automaticallyImplyLeading: false,
           backgroundColor: Colors.transparent,
           elevation: 0,
           flexibleSpace: buildGlassAppBarFlexibleSpace(context),
-          title: const Text('Manage Masters'),
+          leading: const Padding(
+            padding: EdgeInsets.only(left: 12),
+            child: Center(child: ProfileAvatarButton()),
+          ),
+          title: const Text('Parameters'),
           actions: [
             TextButton.icon(
               onPressed: () => setState(() => _isEditMode = !_isEditMode),

@@ -518,11 +518,11 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(
-                          '${isGiven ? '+' : '-'}₹${IndianCurrency.format(entry.amount)}',
+                          '${isGiven ? '-' : '+'}₹${IndianCurrency.format(entry.amount)}',
                           style: TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.bold,
-                            color: isGiven ? netColor : const Color(0xFF10B981),
+                            color: isGiven ? const Color(0xFFEF4444) : const Color(0xFF10B981),
                           ),
                         ),
                         Text(
