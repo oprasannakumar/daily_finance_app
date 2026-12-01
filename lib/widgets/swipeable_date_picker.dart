@@ -281,10 +281,10 @@ class _SwipeableDatePickerDialogState extends State<SwipeableDatePickerDialog> {
               onHorizontalDragEnd: _handleDragEnd,
               onVerticalDragEnd: _handleVerticalDragEnd,
               behavior: HitTestBehavior.opaque,
-              child: SizedBox(
-                height: 290,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 290),
                 child: _isYearPickerMode
-                    ? _buildYearPicker(colorScheme)
+                    ? SizedBox(height: 290, child: _buildYearPicker(colorScheme))
                     : AnimatedSwitcher(
                         duration: const Duration(milliseconds: 240),
                         switchInCurve: Curves.easeOutCubic,
@@ -352,17 +352,17 @@ class _SwipeableDatePickerDialogState extends State<SwipeableDatePickerDialog> {
           ),
           const SizedBox(height: 6),
           // Days grid
-          Expanded(
-            child: GridView.builder(
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 7,
-                mainAxisSpacing: 4,
-                crossAxisSpacing: 4,
-                childAspectRatio: 1.1,
-              ),
-              itemCount: 42, // 6 weeks
-              itemBuilder: (context, index) {
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 7,
+              mainAxisSpacing: 4,
+              crossAxisSpacing: 4,
+              childAspectRatio: 1.15,
+            ),
+            itemCount: 42, // 6 weeks
+            itemBuilder: (context, index) {
                 final dayNumber = index - offset + 1;
                 if (dayNumber < 1 || dayNumber > daysInMonth) {
                   return const SizedBox.shrink();
@@ -405,7 +405,6 @@ class _SwipeableDatePickerDialogState extends State<SwipeableDatePickerDialog> {
                   ),
                 );
               },
-            ),
           ),
         ],
       ),
@@ -887,10 +886,10 @@ class _SwipeableDateRangePickerDialogState extends State<SwipeableDateRangePicke
               onHorizontalDragEnd: _handleDragEnd,
               onVerticalDragEnd: _handleVerticalDragEnd,
               behavior: HitTestBehavior.opaque,
-              child: SizedBox(
-                height: 290,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 290),
                 child: _isYearPickerMode
-                    ? _buildYearPicker(colorScheme)
+                    ? SizedBox(height: 290, child: _buildYearPicker(colorScheme))
                     : AnimatedSwitcher(
                         duration: const Duration(milliseconds: 240),
                         switchInCurve: Curves.easeOutCubic,
@@ -957,17 +956,17 @@ class _SwipeableDateRangePickerDialogState extends State<SwipeableDateRangePicke
             }).toList(),
           ),
           const SizedBox(height: 6),
-          Expanded(
-            child: GridView.builder(
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 7,
-                mainAxisSpacing: 4,
-                crossAxisSpacing: 4,
-                childAspectRatio: 1.1,
-              ),
-              itemCount: 42,
-              itemBuilder: (context, index) {
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 7,
+              mainAxisSpacing: 4,
+              crossAxisSpacing: 4,
+              childAspectRatio: 1.15,
+            ),
+            itemCount: 42,
+            itemBuilder: (context, index) {
                 final dayNumber = index - offset + 1;
                 if (dayNumber < 1 || dayNumber > daysInMonth) {
                   return const SizedBox.shrink();
@@ -1030,7 +1029,6 @@ class _SwipeableDateRangePickerDialogState extends State<SwipeableDateRangePicke
                   ),
                 );
               },
-            ),
           ),
         ],
       ),
