@@ -51,7 +51,6 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
     'Wallets',
     'Rewards',
     'Templates',
-    'Recurring',
   ];
 
   @override

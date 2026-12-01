@@ -672,15 +672,6 @@ class _VaultScreenState extends State<VaultScreen> {
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-                                          Container(
-                                            height: 4,
-                                            decoration: BoxDecoration(
-                                              gradient: LinearGradient(
-                                                colors: [colors.primaryGradStart, colors.purpleAccent],
-                                              ),
-                                              borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
-                                            ),
-                                          ),
                                           Padding(
                                             padding: const EdgeInsets.all(14),
                                             child: Column(

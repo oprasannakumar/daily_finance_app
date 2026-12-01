@@ -233,22 +233,19 @@ void main() {
     expect(find.text('1'), findsNothing);
     expect(find.text('2'), findsNothing);
 
-    // Open Quick-Switch -> Masters -> Recurring to verify both exist in Manage Masters
-    QuickNavController.instance.navigateTo('Masters');
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Recurring'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Recurring'));
+    // Open Quick-Switch -> Recurring (EMIs & Recurring tab 1)
+    QuickNavController.instance.navigateTo('Recurring');
     await tester.pumpAndSettle();
 
-    // Verify both items show in Recurring tab of Manage Masters
+    // Verify both items show in Recurring tab of EMIs & Recurring
     expect(find.text('Future Insurance'), findsOneWidget);
     expect(find.text('Paused Gym Fee'), findsOneWidget);
-    expect(find.text('ACTIVE'), findsOneWidget);
-    expect(find.text('PAUSED'), findsOneWidget);
+    expect(find.textContaining('· Paused'), findsOneWidget);
 
-    // Toggle pause on Gym fee (tap play button to resume)
-    await tester.tap(find.byTooltip('Resume recurrence'));
+    // Toggle pause on Gym fee via its popup menu ('Resume Rule')
+    await tester.tap(find.byType(PopupMenuButton<String>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Resume Rule'));
     await tester.pumpAndSettle();
 
     // Now Gym fee is ACTIVE and past date, so it should be due!
@@ -286,12 +283,8 @@ void main() {
     await tester.tap(find.text('Direct Form'));
     await tester.pumpAndSettle();
 
-    // 1. Open Quick-Switch -> Masters -> Recurring
-    QuickNavController.instance.navigateTo('Masters');
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Recurring'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Recurring'));
+    // 1. Open Quick-Switch -> Recurring
+    QuickNavController.instance.navigateTo('Recurring');
     await tester.pumpAndSettle();
 
     // 2. TAP on the recurring transaction -> MUST load as regular transaction
@@ -315,12 +308,8 @@ void main() {
     final txs = await storage.getTransactions();
     expect(txs.any((t) => t.narration == 'WiFi Fiber Internet'), isTrue);
 
-    // 3. Open Quick-Switch -> Masters -> Recurring again
-    QuickNavController.instance.navigateTo('Masters');
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Recurring'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Recurring'));
+    // 3. Open Quick-Switch -> Recurring again
+    QuickNavController.instance.navigateTo('Recurring');
     await tester.pumpAndSettle();
 
     // 4. SWIPE left-to-right -> MUST load for EDIT!
