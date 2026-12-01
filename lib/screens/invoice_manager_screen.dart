@@ -16,6 +16,7 @@ import '../widgets/calculator_keyboard_sheet.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/popup_select_field.dart';
 import '../widgets/swipe_to_delete_wrapper.dart';
+import '../widgets/top_island_toast.dart';
 
 class InvoiceManagerScreen extends StatefulWidget {
   final DateTime? initialDate;
@@ -487,7 +488,7 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
               _isExtracting = false;
               _extractionStatus = null;
             });
-            ScaffoldMessenger.of(context).showSnackBar(
+            TopIslandToast.showSnack(context, 
               SnackBar(content: Text('Failed to read PDF: $e', textAlign: TextAlign.center)),
             );
           }
@@ -549,7 +550,7 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
       });
 
       if (extracted.items.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             content: Text('No items returned by ${extracted.usedProvider}.', textAlign: TextAlign.center),
             duration: const Duration(seconds: 6),
@@ -591,7 +592,7 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
           _extractionStatus = null;
         });
         final msg = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '').trim();
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             content: Text(
               'Extraction failed:\n$msg',
@@ -718,7 +719,7 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
         }
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         SnackBar(
           content: Text('✅ Mapped $mappedEntryCount item entries from invoice!', textAlign: TextAlign.center),
           backgroundColor: const Color(0xFF10B981),
@@ -868,7 +869,7 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
 
   void _attachNewRecipient(String name) {
     if (_draftRecipients.any((r) => r.recipient.toLowerCase() == name.toLowerCase())) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$name group already exists!', textAlign: TextAlign.center)));
+      TopIslandToast.showSnack(context, SnackBar(content: Text('$name group already exists!', textAlign: TextAlign.center)));
       return;
     }
     setState(() {
@@ -897,7 +898,7 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
 
   void _removeRecipientGroup(_InvoiceRecipientDraft group) {
     if (group.recipient.toLowerCase() == 'self') {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cannot remove Self group', textAlign: TextAlign.center)));
+      TopIslandToast.showSnack(context, const SnackBar(content: Text('Cannot remove Self group', textAlign: TextAlign.center)));
       return;
     }
     setState(() {
@@ -913,11 +914,11 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
     final shopName = _dealerController.text.trim();
 
     if (billNo.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter an Invoice / Bill No.', textAlign: TextAlign.center)));
+      TopIslandToast.showSnack(context, const SnackBar(content: Text('Please enter an Invoice / Bill No.', textAlign: TextAlign.center)));
       return;
     }
     if (shopName.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter a Dealer / Shop Name.', textAlign: TextAlign.center)));
+      TopIslandToast.showSnack(context, const SnackBar(content: Text('Please enter a Dealer / Shop Name.', textAlign: TextAlign.center)));
       return;
     }
 
@@ -941,7 +942,7 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
     }
 
     if (itemsToSave.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         const SnackBar(content: Text('Please add at least one valid item with a positive total.', textAlign: TextAlign.center)),
       );
       return;
@@ -996,7 +997,7 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
       );
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             content: Text('Invoice $billNo saved successfully!', textAlign: TextAlign.center),
             backgroundColor: const Color(0xFF4ECDC4),
@@ -1019,7 +1020,7 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
       }
     } else {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           const SnackBar(content: Text('Failed to save invoice. Please check network.', textAlign: TextAlign.center)),
         );
       }
@@ -1901,7 +1902,7 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
       }
     });
 
-    ScaffoldMessenger.of(context).showSnackBar(
+    TopIslandToast.showSnack(context, 
       SnackBar(
         content: Text('Updated mapping for "$itemName".', textAlign: TextAlign.center),
         backgroundColor: const Color(0xFF10B981),
@@ -1963,7 +1964,7 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(content: Text('Failed to remap item: $e', textAlign: TextAlign.center)),
         );
       }

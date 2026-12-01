@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../services/ai_transaction_service.dart';
 import '../services/invoice_extractor_service.dart';
 import '../services/storage_service.dart';
+import 'top_island_toast.dart';
 
 /// Shared AI API Keys & Model Selector dialog used across screens.
 /// Returns `true` if keys or selected models were saved.
@@ -217,7 +218,7 @@ class _AiSettingsDialogContentState extends State<_AiSettingsDialogContent> {
                         visualDensity: VisualDensity.compact,
                         onPressed: () {
                           Clipboard.setData(const ClipboardData(text: 'https://console.groq.com/keys'));
-                          ScaffoldMessenger.of(context).showSnackBar(
+                          TopIslandToast.showSnack(context, 
                             const SnackBar(content: Text('Copied Groq API Keys URL'), duration: Duration(seconds: 1)),
                           );
                         },
@@ -238,7 +239,7 @@ class _AiSettingsDialogContentState extends State<_AiSettingsDialogContent> {
                         visualDensity: VisualDensity.compact,
                         onPressed: () {
                           Clipboard.setData(const ClipboardData(text: 'https://aistudio.google.com/apikey'));
-                          ScaffoldMessenger.of(context).showSnackBar(
+                          TopIslandToast.showSnack(context, 
                             const SnackBar(content: Text('Copied Gemini AI Studio URL'), duration: Duration(seconds: 1)),
                           );
                         },

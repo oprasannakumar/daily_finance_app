@@ -51,6 +51,9 @@ void main() {
     expect(myShareDismissible, findsOneWidget);
     await tester.drag(myShareDismissible, const Offset(-500.0, 0.0));
     await tester.pumpAndSettle();
+    expect(find.text('Confirm Delete'), findsOneWidget);
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
     expect(find.text('My Share (You)'), findsNothing);
   });
 
@@ -114,6 +117,9 @@ void main() {
     );
     expect(dismissibleFinder, findsNWidgets(2));
     await tester.drag(dismissibleFinder.last, const Offset(-500.0, 0.0));
+    await tester.pumpAndSettle();
+    expect(find.text('Confirm Delete'), findsOneWidget);
+    await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
 
     // Select Purpose -> 'Loan Given' (since Split mode no longer auto-selects it - Item #5)

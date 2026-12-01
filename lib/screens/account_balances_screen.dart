@@ -13,6 +13,7 @@ import '../widgets/glass_surface.dart';
 import 'emi_manager_screen.dart';
 import 'financial_health_dashboard_screen.dart';
 import 'transaction_history_screen.dart';
+import '../widgets/top_island_toast.dart';
 
 class AccountBalancesScreen extends StatefulWidget {
   final bool isInitialSetup;
@@ -366,7 +367,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
         _isEditing = false;
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         SnackBar(
           content: const Row(
             children: [
@@ -422,7 +423,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
     if (confirmed == true && mounted) {
       await _storage.removeAccountFromBalances(category, accountName);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             content: Text('Removed "$accountName" successfully', textAlign: TextAlign.center),
             backgroundColor: const Color(0xFFEF4444),

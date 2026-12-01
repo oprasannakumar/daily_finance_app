@@ -4,6 +4,7 @@ import '../models/transaction_model.dart';
 import '../services/statement_export_service.dart';
 import '../services/storage_service.dart';
 import '../utils/currency_formatter.dart';
+import 'top_island_toast.dart';
 
 class StatementExportDialog extends StatefulWidget {
   final List<FinanceTransaction>? prefilteredTransactions;
@@ -254,7 +255,7 @@ class _StatementExportDialogState extends State<StatementExportDialog> {
   }
 
   void _showEmptyNotice() {
-    ScaffoldMessenger.of(context).showSnackBar(
+    TopIslandToast.showSnack(context, 
       const SnackBar(
         content: Text('No transactions found matching the selected filters.', textAlign: TextAlign.center),
         backgroundColor: Colors.orange,
@@ -263,7 +264,7 @@ class _StatementExportDialogState extends State<StatementExportDialog> {
   }
 
   void _showErrorNotice(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
+    TopIslandToast.showSnack(context, 
       SnackBar(content: Text(msg, textAlign: TextAlign.center), backgroundColor: Colors.red),
     );
   }

@@ -7,7 +7,9 @@ import '../services/quick_nav_controller.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
+import 'due_notifications_sheet.dart';
 import 'theme_toggle_button.dart';
+import 'top_island_toast.dart';
 
 /// Compact circular Google Profile avatar button used in place of back buttons
 /// on primary & secondary AppBars (Item #21).
@@ -106,12 +108,14 @@ class ProfileAvatarButton extends StatelessWidget {
 class AppNavActions extends StatelessWidget {
   final bool showFormButton;
   final bool showHubButton;
+  final bool showBellButton;
   final bool showThemeButton;
 
   const AppNavActions({
     super.key,
     this.showFormButton = true,
     this.showHubButton = true,
+    this.showBellButton = false,
     this.showThemeButton = true,
   });
 
@@ -138,6 +142,11 @@ class AppNavActions extends StatelessWidget {
               HapticFeedback.selectionClick();
               QuickNavController.instance.navigateTo('Hub');
             },
+          ),
+        if (showBellButton)
+          const Padding(
+            padding: EdgeInsets.only(right: 6),
+            child: DueNotificationsBellButton(),
           ),
         if (showThemeButton)
           Padding(
@@ -337,15 +346,14 @@ void showProfileAccountSheet(
                                 onPressed: isSyncing
                                     ? null
                                     : () async {
-                                        final messenger = ScaffoldMessenger.of(sheetCtx);
-                                        final txs = await storage.getTransactions(forceRefresh: true);
+                                                                                final txs = await storage.getTransactions(forceRefresh: true);
                                         unawaited(GoogleSheetsService.instance.fetchDealerPrices(forceRefresh: true));
                                         unawaited(GoogleSheetsService.instance.fetchInvoiceItems(forceRefresh: true));
                                         if (onAfterSyncOrRestore != null) {
                                           await onAfterSyncOrRestore();
                                         }
                                         if (!sheetCtx.mounted) return;
-                                        messenger.showSnackBar(
+                                        TopIslandToast.showSnack(sheetCtx, 
                                           SnackBar(
                                             content: Text(
                                               '✅ Loaded ${txs.length} transactions live from Google Sheets!',
@@ -425,15 +433,14 @@ void showProfileAccountSheet(
                                   padding: const EdgeInsets.symmetric(vertical: 10),
                                 ),
                                 onPressed: () async {
-                                  final messenger = ScaffoldMessenger.of(sheetCtx);
-                                  messenger.showSnackBar(
+                                                                    TopIslandToast.showSnack(sheetCtx, 
                                     const SnackBar(
                                       content: Text('Backing up Masters, Templates, Balances & Recurring...', textAlign: TextAlign.center),
                                       behavior: SnackBarBehavior.floating,
                                     ),
                                   );
                                   final ok = await GoogleSheetsService.instance.backupAllConfigAndMasters();
-                                  messenger.showSnackBar(
+                                  TopIslandToast.showSnack(sheetCtx, 
                                     SnackBar(
                                       content: Text(
                                         ok ? '✅ Backup completed successfully to Google Drive!' : '❌ Backup failed. Check connection.',
@@ -458,11 +465,10 @@ void showProfileAccountSheet(
                                   padding: const EdgeInsets.symmetric(vertical: 10),
                                 ),
                                 onPressed: () async {
-                                  final messenger = ScaffoldMessenger.of(sheetCtx);
-                                  final token = await GoogleAuthService.instance.getAccessToken();
+                                                                    final token = await GoogleAuthService.instance.getAccessToken();
                                   final sheetId = await GoogleSheetsService.instance.getSpreadsheetId();
                                   if (token != null && sheetId != null) {
-                                    messenger.showSnackBar(
+                                    TopIslandToast.showSnack(sheetCtx, 
                                       const SnackBar(
                                         content: Text('Restoring Masters, Templates & Balances from Google Drive...', textAlign: TextAlign.center),
                                         behavior: SnackBarBehavior.floating,
@@ -472,7 +478,7 @@ void showProfileAccountSheet(
                                     if (onAfterSyncOrRestore != null) {
                                       await onAfterSyncOrRestore();
                                     }
-                                    messenger.showSnackBar(
+                                    TopIslandToast.showSnack(sheetCtx, 
                                       const SnackBar(
                                         content: Text('✅ Restored all configurations from Google Drive!', textAlign: TextAlign.center),
                                         backgroundColor: Color(0xFF10B981),
@@ -551,7 +557,7 @@ void showProfileAccountSheet(
                               }
                               if (sheetCtx.mounted) {
                                 Navigator.of(sheetCtx).pop();
-                                ScaffoldMessenger.of(context).showSnackBar(
+                                TopIslandToast.showSnack(context, 
                                   const SnackBar(
                                     content: Text('Account disconnected and local data cleared.'),
                                   ),
@@ -599,12 +605,11 @@ void showProfileAccountSheet(
                                       onPressed: isLoading
                                           ? null
                                           : () async {
-                                              final messenger = ScaffoldMessenger.of(sheetCtx);
-                                              final res = await GoogleAuthService.instance.signIn();
+                                                                                            final res = await GoogleAuthService.instance.signIn();
                                               if (sheetCtx.mounted) setSheetState(() {});
                                               if (!sheetCtx.mounted) return;
                                               if (res != null) {
-                                                messenger.showSnackBar(
+                                                TopIslandToast.showSnack(sheetCtx, 
                                                   SnackBar(
                                                     content: Text(
                                                       '✅ Connected as ${res.displayName ?? res.email}! Checking Google Sheet...',
@@ -626,7 +631,7 @@ void showProfileAccountSheet(
                                               } else {
                                                 final err = GoogleAuthService.instance.errorMessageNotifier.value;
                                                 if (err != null && err.isNotEmpty) {
-                                                  messenger.showSnackBar(
+                                                  TopIslandToast.showSnack(sheetCtx, 
                                                     SnackBar(
                                                       content: Text(err, textAlign: TextAlign.center),
                                                       backgroundColor: const Color(0xFFEF4444),
@@ -724,7 +729,7 @@ Future<void> _openPendingSyncSheet(BuildContext sheetCtx) async {
                       final ok = await storage.syncPendingNow();
                       if (!ctx.mounted) return;
                       Navigator.of(ctx).pop();
-                      ScaffoldMessenger.of(sheetCtx).showSnackBar(
+                      TopIslandToast.showSnack(sheetCtx, 
                         SnackBar(
                           content: Text(ok
                               ? 'All queued items synced!'
@@ -834,7 +839,7 @@ Future<void> _openAppLockSetupDialog(BuildContext sheetCtx) async {
                     await storage.setBiometricLockEnabled(false);
                     if (!dlgCtx.mounted) return;
                     Navigator.of(dlgCtx).pop();
-                    ScaffoldMessenger.of(sheetCtx).showSnackBar(
+                    TopIslandToast.showSnack(sheetCtx, 
                       const SnackBar(content: Text('App Lock disabled.')),
                     );
                   },
@@ -853,7 +858,7 @@ Future<void> _openAppLockSetupDialog(BuildContext sheetCtx) async {
                   await storage.setBiometricLockEnabled(bioEnabled);
                   if (!dlgCtx.mounted) return;
                   Navigator.of(dlgCtx).pop();
-                  ScaffoldMessenger.of(sheetCtx).showSnackBar(
+                  TopIslandToast.showSnack(sheetCtx, 
                     const SnackBar(content: Text('App Lock settings saved.')),
                   );
                 },

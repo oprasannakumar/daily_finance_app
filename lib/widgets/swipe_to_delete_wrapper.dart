@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'top_island_toast.dart';
 
 /// A rounded swipe-to-delete wrapper matching the partial-reveal + full-swipe
 /// delete interaction. Clips the crimson `DELETE` background to [borderRadius].
@@ -6,6 +7,8 @@ class SwipeToDeleteWrapper extends StatefulWidget {
   final Widget child;
   final VoidCallback onDelete;
   final Future<bool> Function()? confirmDelete;
+  final VoidCallback? onUndo;
+  final String? deleteToastMessage;
   final VoidCallback? onSwipeRight;
   final String rightLabel;
   final IconData rightIcon;
@@ -21,6 +24,8 @@ class SwipeToDeleteWrapper extends StatefulWidget {
     required this.child,
     required this.onDelete,
     this.confirmDelete,
+    this.onUndo,
+    this.deleteToastMessage,
     this.onSwipeRight,
     this.rightLabel = 'LOAD',
     this.rightIcon = Icons.edit_note_rounded,
@@ -75,16 +80,49 @@ class _SwipeToDeleteWrapperState extends State<SwipeToDeleteWrapper>
 
   Future<void> _triggerDelete() async {
     if (_isDeleting) return;
+    bool ok = true;
     if (widget.confirmDelete != null) {
-      final ok = await widget.confirmDelete!();
-      if (!mounted) return;
-      if (!ok) {
-        _animateTo(0.0);
-        return;
-      }
+      ok = await widget.confirmDelete!();
+    } else {
+      ok = await showDialog<bool>(
+            context: context,
+            builder: (dlgCtx) => AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+              title: const Text('Confirm Delete'),
+              content: const Text('Are you sure you want to delete this item?'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dlgCtx).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEF4444)),
+                  onPressed: () => Navigator.of(dlgCtx).pop(true),
+                  child: const Text('Delete'),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+    }
+    if (!mounted) return;
+    if (!ok) {
+      _animateTo(0.0);
+      return;
     }
     _isDeleting = true;
     widget.onDelete();
+    if (widget.onUndo != null) {
+      TopIslandToast.show(
+        context,
+        message: widget.deleteToastMessage ?? 'Item deleted',
+        backgroundColor: const Color(0xFFEF4444),
+        icon: Icons.delete_outline_rounded,
+        duration: const Duration(seconds: 10),
+        actionLabel: 'Undo',
+        onAction: widget.onUndo,
+      );
+    }
   }
 
   @override

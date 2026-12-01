@@ -26,6 +26,7 @@ import '../widgets/ai_settings_dialog.dart';
 import '../widgets/other_input_dialog.dart';
 import '../widgets/top_island_toast.dart';
 import '../widgets/glass_surface.dart';
+import '../widgets/due_notifications_sheet.dart';
 import '../widgets/app_top_bar_controls.dart';
 import '../theme/app_theme_colors.dart';
 import 'transaction_history_screen.dart';
@@ -269,7 +270,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         }
       }
       if (dueSoon.isNotEmpty && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             backgroundColor: const Color(0xFF1E293B),
             duration: const Duration(seconds: 5),
@@ -302,7 +303,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
             ? 'Logged Interest & GST for Installment #${firstItem.installment.installmentNumber} of "${firstItem.plan.title}" (₹${IndianCurrency.format(firstFee)}) on ${firstItem.plan.account}'
             : 'Logged Interest & GST for ${posted.length} due EMI installments (₹${IndianCurrency.format(totalFeeAmt)}) on credit cards';
 
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             backgroundColor: const Color(0xFF1E293B),
             duration: const Duration(seconds: 6),
@@ -324,7 +325,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
               onPressed: () async {
                 await _storage.undoAutoPostedEmiInstallments(posted);
                 if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  TopIslandToast.showSnack(context, 
                     const SnackBar(
                       content: Text('Auto-posted EMI installment(s) undone.', textAlign: TextAlign.center),
                       duration: Duration(seconds: 2),
@@ -571,9 +572,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     }
 
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    if (!silent) {
-      messenger.showSnackBar(
+        if (!silent) {
+      TopIslandToast.showSnack(context, 
         const SnackBar(
           content: Row(
             children: [
@@ -612,8 +612,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
 
       if (mounted) {
         if (!silent) {
-          messenger.hideCurrentSnackBar();
-          messenger.showSnackBar(
+          TopIslandToast.showSnack(context, 
             SnackBar(
               content: Row(
                 children: [
@@ -804,7 +803,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       }
     });
 
-    ScaffoldMessenger.of(context).showSnackBar(
+    TopIslandToast.showSnack(context, 
       SnackBar(
         content: Text(
           inv.hasBorrowers
@@ -1596,7 +1595,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         r.percentage = equalPercentage;
       }
     });
-    ScaffoldMessenger.of(context).showSnackBar(
+    TopIslandToast.showSnack(context, 
       SnackBar(
         content: Text('Split ₹${IndianCurrency.format(_totalAmount)} equally among ${_splitRecipients.length} members', textAlign: TextAlign.center),
         backgroundColor: const Color(0xFF0F766E),
@@ -1743,7 +1742,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     setState(() {
       _splitRecipients.removeAt(index);
     });
-    ScaffoldMessenger.of(context).showSnackBar(
+    TopIslandToast.showSnack(context, 
       SnackBar(
         content: Text('Removed ${removed.isPersonal ? "My Share" : removed.name} from split', textAlign: TextAlign.center),
         backgroundColor: const Color(0xFF6366F1),
@@ -1930,7 +1929,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
 
     QuickNavController.instance.switchShellTab('Entry');
 
-    ScaffoldMessenger.of(context).showSnackBar(
+    TopIslandToast.showSnack(context, 
       SnackBar(
         content: Text(isForEdit
             ? 'Loaded template for edit: "${t.name}"'
@@ -2020,7 +2019,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
 
     QuickNavController.instance.switchShellTab('Entry');
 
-    ScaffoldMessenger.of(context).showSnackBar(
+    TopIslandToast.showSnack(context, 
       SnackBar(
         content: Text(
           isEdit
@@ -2076,7 +2075,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
             widget.onTransactionSaved?.call();
 
             if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
+              TopIslandToast.showSnack(context, 
                 SnackBar(
                   content: Text(
                     'Saved ${result.remainingDrafts.length} transactions!',
@@ -2110,7 +2109,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
           await _applyDraft(_draftTransactions[0]);
 
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
+            TopIslandToast.showSnack(context, 
               SnackBar(
                 content: const Text(
                   'Loaded 1 transaction from clipboard',
@@ -2131,7 +2130,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
 
     // Nothing structured found in clipboard: inform user without modifying the form
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         SnackBar(
           content: const Text(
             'Nothing found in clipboard',
@@ -2220,7 +2219,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     final latest = await _storage.getLatestTransaction();
     if (latest == null) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           const SnackBar(
             content: Text('No previous transaction to repeat', textAlign: TextAlign.center),
             backgroundColor: Color(0xFFE11D48),
@@ -2283,7 +2282,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     });
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         SnackBar(
           content: Text('Repeated transaction (${FinanceTransaction.formatDate(latest.date)})', textAlign: TextAlign.center),
           backgroundColor: const Color(0xFF0F766E),
@@ -2347,7 +2346,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         _splitRecipients.isNotEmpty;
 
     if (!isEditing && !hasAnyBreakdown && !hasTextOrSelection) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         SnackBar(
           content: const Text(
             'No data is filled in the form',
@@ -2535,7 +2534,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       widget.onTemplateSaved?.call();
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             content: Text(isEditing
                 ? 'Template "${newTemplate.name}" updated successfully!'
@@ -2647,7 +2646,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     if (_selectedSpentFor != 'Split') return true;
 
     if (_splitRecipients.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         const SnackBar(
           content: Text('Split mode requires at least one split member', textAlign: TextAlign.center),
           backgroundColor: Colors.red,
@@ -2666,7 +2665,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     debugPrint('DBG _validateSplitAmounts: count=${_splitRecipients.length}, splitSum=$splitSum, totalAmount=$_totalAmount, diff=$diff');
     if (diff > 0.01) {
       ScaffoldMessenger.of(context).clearSnackBars();
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         SnackBar(
           content: Text(
             'Split amount mismatch! Total recipient shares (₹${IndianCurrency.format(splitSum)}) must equal Total Amount (₹${IndianCurrency.format(_totalAmount)})',
@@ -2737,7 +2736,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
 
     // Validate custom requirements
     if (_referenceIdController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         const SnackBar(
           content: Text('Reference ID cannot be empty', textAlign: TextAlign.center),
           backgroundColor: Colors.red,
@@ -2808,7 +2807,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       await _storage.saveRecurringTransaction(recurringTx);
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             content: Text(_editingRecurringId != null
                 ? 'Updated recurrence: ${recurringTx.narration}'
@@ -2835,7 +2834,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       for (int i = 0; i < _breakdowns.length; i++) {
         final b = _breakdowns[i];
         if (b.paymentType == null) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          TopIslandToast.showSnack(context, 
             SnackBar(
               content: Text('Please select Payment Type for "From" mode #${i + 1}', textAlign: TextAlign.center),
               backgroundColor: Colors.red,
@@ -2845,7 +2844,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
           return;
         }
         if (b.paymentType != 'Cash' && (b.account == null || b.account!.isEmpty)) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          TopIslandToast.showSnack(context, 
             SnackBar(
               content: Text('Please select Account for "From" mode #${i + 1} (${b.paymentType})', textAlign: TextAlign.center),
               backgroundColor: Colors.red,
@@ -2860,7 +2859,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       for (int i = 0; i < _toBreakdowns.length; i++) {
         final b = _toBreakdowns[i];
         if (b.paymentType == null) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          TopIslandToast.showSnack(context, 
             SnackBar(
               content: Text('Please select Payment Type for "To" mode #${i + 1}', textAlign: TextAlign.center),
               backgroundColor: Colors.red,
@@ -2870,7 +2869,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
           return;
         }
         if (b.paymentType != 'Cash' && (b.account == null || b.account!.isEmpty)) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          TopIslandToast.showSnack(context, 
             SnackBar(
               content: Text('Please select Account for "To" mode #${i + 1} (${b.paymentType})', textAlign: TextAlign.center),
               backgroundColor: Colors.red,
@@ -2893,7 +2892,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       }
 
       if (_totalFromAmount <= 0) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           const SnackBar(
             content: Text('"From" amount must be greater than zero', textAlign: TextAlign.center),
             backgroundColor: Colors.red,
@@ -2970,7 +2969,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       }
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             content: Text(isUpdate ? 'Updated Transfer [$effectiveRefId]' : 'Saved Transfer [$effectiveRefId]', textAlign: TextAlign.center),
             backgroundColor: const Color(0xFF6366F1),
@@ -2989,7 +2988,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     // Regular / Split Transaction Saving
     // ==========================================
     if (_flow == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         const SnackBar(
           content: Text('Please select Flow (Withdraw or Deposit)', textAlign: TextAlign.center),
           backgroundColor: Colors.red,
@@ -3000,7 +2999,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     }
 
     if (_selectedPurpose == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         const SnackBar(
           content: Text('Please select Purpose', textAlign: TextAlign.center),
           backgroundColor: Colors.red,
@@ -3011,7 +3010,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     }
 
     if (_selectedSpentFor == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         const SnackBar(
           content: Text('Please select Spent For', textAlign: TextAlign.center),
           backgroundColor: Colors.red,
@@ -3024,7 +3023,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     for (int i = 0; i < _breakdowns.length; i++) {
       final b = _breakdowns[i];
       if (b.paymentType == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             content: Text('Please select Payment Type for mode #${i + 1}', textAlign: TextAlign.center),
             backgroundColor: Colors.red,
@@ -3034,7 +3033,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         return;
       }
       if (b.paymentType != 'Cash' && (b.account == null || b.account!.isEmpty)) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             content: Text('Please select Account for mode #${i + 1} (${b.paymentType})', textAlign: TextAlign.center),
             backgroundColor: Colors.red,
@@ -3048,7 +3047,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     if (!_formKey.currentState!.validate()) return;
 
     if (_totalAmount <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         SnackBar(
           content: Text('Overall total amount must be positive (currently ₹${IndianCurrency.format(_totalAmount)})', textAlign: TextAlign.center),
           backgroundColor: Colors.red,
@@ -3638,7 +3637,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                                 setSheetState(() {});
                                                 if (mounted) {
                                                   setState(() {});
-                                                  ScaffoldMessenger.of(context).showSnackBar(
+                                                  TopIslandToast.showSnack(context, 
                                                     SnackBar(
                                                       content: Text('✅ Marked ${bill.cardName} bill as paid', textAlign: TextAlign.center),
                                                       backgroundColor: const Color(0xFF10B981),
@@ -3700,7 +3699,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                                     ),
                                                   );
                                                 });
-                                                ScaffoldMessenger.of(context).showSnackBar(
+                                                TopIslandToast.showSnack(context, 
                                                   SnackBar(
                                                     content: Text('⚡ Pre-filled Self Transfer to pay bill for ${bill.cardName}', textAlign: TextAlign.center),
                                                     backgroundColor: const Color(0xFF0F766E),
@@ -3773,7 +3772,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                               });
                               setSheetState(() {});
                               if (mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
+                                TopIslandToast.showSnack(context, 
                                   SnackBar(
                                     content: Text('Deleted recurrence: "${r.narration}"', textAlign: TextAlign.center),
                                     backgroundColor: const Color(0xFFEF4444),
@@ -4008,7 +4007,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         _showApiKeysDialog();
         break;
       default:
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             content: Text('$label: Coming soon in future update!', textAlign: TextAlign.center),
             behavior: SnackBarBehavior.floating,
@@ -4068,7 +4067,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
           },
         );
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          TopIslandToast.showSnack(context, 
             const SnackBar(
               content: Text('🎙️ Listening... Speak your transaction', textAlign: TextAlign.center),
               backgroundColor: Color(0xFF6366F1),
@@ -4079,7 +4078,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         }
       } else {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          TopIslandToast.showSnack(context, 
             const SnackBar(
               content: Text('Speech recognition unavailable or microphone permission denied.', textAlign: TextAlign.center),
               backgroundColor: Colors.red,
@@ -4091,7 +4090,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     } catch (e) {
       if (mounted) {
         setState(() => _isListening = false);
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             content: Text('Microphone error: $e', textAlign: TextAlign.center),
             backgroundColor: Colors.red,
@@ -4129,7 +4128,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
           _resetEntireForm();
         });
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          TopIslandToast.showSnack(context, 
             const SnackBar(
               content: Text('🧹 Form Cleared', textAlign: TextAlign.center),
               backgroundColor: Color(0xFF10B981),
@@ -4147,7 +4146,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
           if (matchIdx != -1) {
             _applyTemplate(_allTemplates[matchIdx]);
             if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
+              TopIslandToast.showSnack(context, 
                 SnackBar(
                   content: Text('✨ \'${_allTemplates[matchIdx].name}\' Loaded', textAlign: TextAlign.center),
                   backgroundColor: const Color(0xFF10B981),
@@ -4185,7 +4184,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
           }
         });
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          TopIslandToast.showSnack(context, 
             const SnackBar(
               content: Text('⚙️ Mode Switched', textAlign: TextAlign.center),
               backgroundColor: Color(0xFF10B981),
@@ -4372,7 +4371,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
             : parsed.source;
 
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          TopIslandToast.showSnack(context, 
             SnackBar(
               content: Text(
                 parsed.isSelfTransfer
@@ -4399,7 +4398,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
   Future<void> _showApiKeysDialog() async {
     final saved = await showAiSettingsDialog(context);
     if (saved && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         const SnackBar(
           content: Text('AI API Keys & Models saved!', textAlign: TextAlign.center),
           backgroundColor: Color(0xFF10B981),
@@ -4661,50 +4660,43 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                               ),
                             ),
                           ),
-                          if (totalDueCount > 0) ...[
-                            InkWell(
-                              onTap: _showNotificationsPopup,
-                              borderRadius: BorderRadius.circular(18),
-                              child: Container(
-                                height: 36,
-                                padding: const EdgeInsets.symmetric(horizontal: 10),
-                                decoration: BoxDecoration(
-                                  gradient: colors.heroGradient,
-                                  borderRadius: BorderRadius.circular(18),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: colors.heroGradStart.withValues(alpha: 0.30),
-                                      blurRadius: 8,
-                                      offset: const Offset(0, 3),
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: DueNotificationsBellButton(
+                              onPayBill: (bill) {
+                                setState(() {
+                                  _isSelfTransferMode = true;
+                                  _isSplitModeEnabled = false;
+                                  _flow = 'Transfer';
+                                  _selectedPurpose = 'Self Transfer';
+                                  _narrationController.text = 'Cleared card bill';
+                                  _userEditedToAmount = true;
+
+                                  if (_breakdowns.isEmpty) {
+                                    _breakdowns.add(PaymentBreakdown(amount: bill.remainingDue));
+                                  } else {
+                                    _breakdowns[0].amount = bill.remainingDue;
+                                  }
+
+                                  _toBreakdowns.clear();
+                                  _toBreakdowns.add(
+                                    PaymentBreakdown(
+                                      paymentType: 'Credit',
+                                      account: bill.cardName,
+                                      amount: bill.remainingDue,
                                     ),
-                                  ],
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Text('🔔', style: TextStyle(fontSize: 15)),
-                                    const SizedBox(width: 4),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFEF4444),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Text(
-                                        '$totalDueCount',
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                                  );
+                                });
+                                TopIslandToast.show(
+                                  context,
+                                  message: 'Pre-filled Self Transfer to pay bill for ${bill.cardName}',
+                                  backgroundColor: const Color(0xFF0F766E),
+                                  icon: Icons.flash_on_rounded,
+                                );
+                              },
+                              onLoadRecurring: (r, isEdit) => _loadRecurringIntoForm(r, isEdit: isEdit),
                             ),
-                            const SizedBox(width: 6),
-                          ],
+                          ),
                           ThemeToggleRotatingButton(
                             isDark: isDark,
                             onToggle: () => StorageService.instance.toggleDarkMode(),
@@ -4725,7 +4717,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                             _currentDraftIndex = 0;
                           });
                           if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
+                            TopIslandToast.showSnack(context, 
                               SnackBar(
                                 content: const Text(
                                   'Form cleared',
@@ -4837,7 +4829,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                                 _editingRecurringId = null;
                                               }
                                             });
-                                            ScaffoldMessenger.of(context).showSnackBar(
+                                            TopIslandToast.showSnack(context, 
                                               SnackBar(
                                                 content: Text(_isRecurrenceMode ? 'Recurrence mode enabled (⏳)' : 'Recurrence mode disabled', textAlign: TextAlign.center),
                                                 behavior: SnackBarBehavior.floating,
@@ -6402,7 +6394,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                         final ok = await _storage.syncPendingNow();
                         if (!ctx.mounted) return;
                         Navigator.of(ctx).pop();
-                        ScaffoldMessenger.of(sheetCtx).showSnackBar(
+                        TopIslandToast.showSnack(sheetCtx, 
                           SnackBar(
                             content: Text(ok
                                 ? 'All queued items synced!'
@@ -6511,7 +6503,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                       await _storage.setBiometricLockEnabled(false);
                       if (!dlgCtx.mounted) return;
                       Navigator.of(dlgCtx).pop();
-                      ScaffoldMessenger.of(sheetCtx).showSnackBar(
+                      TopIslandToast.showSnack(sheetCtx, 
                         const SnackBar(content: Text('App Lock disabled.')),
                       );
                     },
@@ -6530,7 +6522,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                     await _storage.setBiometricLockEnabled(bioEnabled);
                     if (!dlgCtx.mounted) return;
                     Navigator.of(dlgCtx).pop();
-                    ScaffoldMessenger.of(sheetCtx).showSnackBar(
+                    TopIslandToast.showSnack(sheetCtx, 
                       const SnackBar(content: Text('App Lock updated!')),
                     );
                   },

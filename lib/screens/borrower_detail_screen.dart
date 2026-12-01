@@ -208,7 +208,7 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
     }
     Clipboard.setData(ClipboardData(text: buf.toString().trim()));
     HapticFeedback.lightImpact();
-    ScaffoldMessenger.of(context).showSnackBar(
+    TopIslandToast.showSnack(context, 
       const SnackBar(
         content: Text('Borrower summary copied to clipboard!'),
         duration: Duration(seconds: 2),
@@ -233,7 +233,7 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
         builder: (_) => TransactionDetailsDialog(tx: match.first),
       );
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         const SnackBar(
           content: Text('Full transaction details unavailable for this entry.'),
           duration: Duration(seconds: 2),

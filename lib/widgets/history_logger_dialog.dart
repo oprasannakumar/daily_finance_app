@@ -6,6 +6,7 @@ import '../services/storage_service.dart';
 import '../utils/currency_formatter.dart';
 import 'swipeable_date_picker.dart';
 import 'transaction_details_dialog.dart';
+import 'top_island_toast.dart';
 
 /// Modal dialog for History Logger matching video recording (media_1794923870034_1cf03a4d.mp4)
 class HistoryLoggerDialog extends StatefulWidget {
@@ -232,7 +233,7 @@ class _HistoryLoggerDialogState extends State<HistoryLoggerDialog> {
     _notifyStats();
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         SnackBar(
           content: Text(
             'Deleted "${tx.narration.isNotEmpty ? tx.narration : tx.purpose}" (₹${IndianCurrency.format(tx.totalAmount)})',

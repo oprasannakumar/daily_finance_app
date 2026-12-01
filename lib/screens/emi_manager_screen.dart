@@ -12,6 +12,7 @@ import '../widgets/app_top_bar_controls.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/swipe_to_delete_wrapper.dart';
 import 'transaction_history_screen.dart';
+import '../widgets/top_island_toast.dart';
 
 class EmiManagerScreen extends StatefulWidget {
   final String? initialPlanId;
@@ -218,7 +219,7 @@ class _EmiManagerScreenState extends State<EmiManagerScreen> with SingleTickerPr
         .toList();
 
     if (candidates.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         const SnackBar(content: Text('No matching transactions found to tag', textAlign: TextAlign.center)),
       );
       return;
@@ -459,7 +460,7 @@ class _EmiManagerScreenState extends State<EmiManagerScreen> with SingleTickerPr
       // 2. Delete EMI plan from local storage & Google Sheets
       await _sheets.deleteEmiPlan(plan.id);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(content: Text('EMI Plan "${plan.title}" deleted (Ledger reversal removed)', textAlign: TextAlign.center)),
         );
       }

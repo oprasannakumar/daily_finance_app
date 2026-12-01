@@ -15,6 +15,7 @@ import '../widgets/statement_export_dialog.dart';
 import '../widgets/emi_conversion_sheet.dart';
 import 'borrowers_ledger_screen.dart';
 import 'emi_manager_screen.dart';
+import '../widgets/top_island_toast.dart';
 
 class TransactionHistoryScreen extends StatefulWidget {
   final Listenable? refreshListenable;
@@ -179,7 +180,7 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
       if (!online) {
         effectiveForceRefresh = false;
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          TopIslandToast.showSnack(context, 
             const SnackBar(
               content: Text('Offline — showing saved local history. Server refresh paused.'),
               duration: Duration(seconds: 2),
@@ -376,7 +377,7 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
       });
       _loadTransactions();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             content: Text('Deleted $count transaction(s)', textAlign: TextAlign.center),
             backgroundColor: const Color(0xFFEF4444),
@@ -766,7 +767,7 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
                         if (!mounted) return;
                         _loadTransactions();
                         if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
+                          TopIslandToast.showSnack(context, 
                             SnackBar(
                               content: Text('Deleted ${tx.referenceId}', textAlign: TextAlign.center),
                               backgroundColor: const Color(0xFFEF4444),

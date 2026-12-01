@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../services/quick_nav_controller.dart';
 import '../widgets/ai_settings_dialog.dart';
 import '../widgets/app_top_bar_controls.dart';
@@ -12,6 +13,7 @@ import 'transaction_form_screen.dart';
 import 'transaction_history_screen.dart';
 import 'vault_screen.dart';
 import 'workspace_hub_screen.dart';
+import '../widgets/top_island_toast.dart';
 
 /// Root application shell hosting [FinancialHealthDashboardScreen] as the main
 /// landing screen (Items #20, #22) with centralized [QuickNavController] routing.
@@ -24,6 +26,7 @@ class MainShellScreen extends StatefulWidget {
 
 class _MainShellScreenState extends State<MainShellScreen> {
   final ValueNotifier<int> _historyRefreshNotifier = ValueNotifier<int>(0);
+  DateTime? _lastBackPressAt;
 
   @override
   void initState() {
@@ -176,7 +179,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
         showProfileAccountSheet(context);
         break;
       default:
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             content: Text('$label: Coming soon!', textAlign: TextAlign.center),
             behavior: SnackBarBehavior.floating,
@@ -190,6 +193,25 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return const FinancialHealthDashboardScreen();
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        final now = DateTime.now();
+        if (_lastBackPressAt == null ||
+            now.difference(_lastBackPressAt!) > const Duration(seconds: 2)) {
+          _lastBackPressAt = now;
+          TopIslandToast.show(
+            context,
+            message: 'Swipe or press back again to close the app',
+            icon: Icons.exit_to_app_rounded,
+            duration: const Duration(seconds: 2),
+          );
+        } else {
+          SystemNavigator.pop();
+        }
+      },
+      child: const FinancialHealthDashboardScreen(),
+    );
   }
 }

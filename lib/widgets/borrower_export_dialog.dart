@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../models/transaction_model.dart';
 import '../services/statement_export_service.dart';
 import '../utils/currency_formatter.dart';
+import 'top_island_toast.dart';
 
 class BorrowerExportDialog extends StatefulWidget {
   final List<LoanEntry> allEntries;
@@ -475,7 +476,7 @@ class _BorrowerExportDialogState extends State<BorrowerExportDialog> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             content: Text('Failed to generate PDF: $e', textAlign: TextAlign.center),
             backgroundColor: Colors.red,

@@ -6,6 +6,7 @@ import '../services/google_sheets_service.dart';
 import '../services/storage_service.dart';
 import '../utils/currency_formatter.dart';
 import 'calculator_keyboard_sheet.dart';
+import 'top_island_toast.dart';
 
 class EmiConversionSheet extends StatefulWidget {
   final FinanceTransaction? transaction;
@@ -602,7 +603,7 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
     if (!_formKey.currentState!.validate()) return;
 
     if (_installments.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         const SnackBar(content: Text('Please generate or provide an EMI schedule before saving.', textAlign: TextAlign.center)),
       );
       return;
@@ -685,7 +686,7 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
       await StorageService.instance.processDueEmiInstallments();
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             backgroundColor: const Color(0xFF00B074),
             content: Text(
@@ -700,7 +701,7 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(content: Text('Error saving EMI plan: $e', textAlign: TextAlign.center)),
         );
       }

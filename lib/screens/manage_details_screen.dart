@@ -7,6 +7,7 @@ import '../utils/currency_formatter.dart';
 import '../widgets/app_top_bar_controls.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/swipe_to_delete_wrapper.dart';
+import '../widgets/top_island_toast.dart';
 
 class ManageDetailsScreen extends StatefulWidget {
   final String? initialCategory;
@@ -233,7 +234,7 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
 
       await _loadData();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopIslandToast.showSnack(context, 
           SnackBar(
             content: Text(
               itemsToAdd.length == 1
@@ -414,11 +415,23 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
     }
     await _loadData();
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Removed "$item"', textAlign: TextAlign.center),
-          behavior: SnackBarBehavior.floating,
-        ),
+      TopIslandToast.show(
+        context,
+        message: 'Removed "$item"',
+        backgroundColor: const Color(0xFFEF4444),
+        icon: Icons.delete_outline_rounded,
+        duration: const Duration(seconds: 10),
+        actionLabel: 'Undo',
+        onAction: () async {
+          if (category == 'Purpose') {
+            await _storage.addPurpose(item);
+          } else if (category == 'Spent For') {
+            await _storage.addSpentFor(item);
+          } else {
+            await _storage.addAccountToCategory(category, item);
+          }
+          await _loadData();
+        },
       );
     }
   }
@@ -427,11 +440,17 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
     await _storage.deleteTemplate(template.id);
     await _loadData();
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Removed template "${template.name}"', textAlign: TextAlign.center),
-          behavior: SnackBarBehavior.floating,
-        ),
+      TopIslandToast.show(
+        context,
+        message: 'Removed template "${template.name}"',
+        backgroundColor: const Color(0xFFEF4444),
+        icon: Icons.delete_outline_rounded,
+        duration: const Duration(seconds: 10),
+        actionLabel: 'Undo',
+        onAction: () async {
+          await _storage.saveTemplate(template);
+          await _loadData();
+        },
       );
     }
   }
@@ -486,7 +505,7 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
 
     await _loadData();
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopIslandToast.showSnack(context, 
         SnackBar(
           content: Text('Sorted $currentCat ${direction == "asc" ? "A to Z" : "Z to A"}', textAlign: TextAlign.center),
           backgroundColor: const Color(0xFF0F766E),
@@ -557,7 +576,7 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
           key: ValueKey('template_box_${t.id}'),
           borderRadius: BorderRadius.circular(16),
           margin: const EdgeInsets.symmetric(vertical: 4),
-          rightLabel: 'LOAD',
+          rightLabel: 'EDIT',
           onSwipeRight: () {
             if (widget.onEditTemplate != null) {
               widget.onEditTemplate!(t);
