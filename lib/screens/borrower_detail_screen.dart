@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/transaction_model.dart';
 import '../services/quick_nav_controller.dart';
 import '../services/storage_service.dart';
@@ -26,14 +28,46 @@ class BorrowerDetailScreen extends StatefulWidget {
 }
 
 class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
+  static const String _linksKey = 'borrower_settlement_links_v1';
   late List<LoanEntry> _entries;
+  Map<String, String> _settlementLinks = {};
 
   @override
   void initState() {
     super.initState();
     _entries = _filterForBorrower(widget.initialEntries);
+    _loadSettlementLinks();
     StorageService.instance.loansNotifier.addListener(_reload);
     StorageService.instance.transactionsNotifier.addListener(_reload);
+  }
+
+  Future<void> _loadSettlementLinks() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_linksKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = Map<String, String>.from(jsonDecode(raw) as Map);
+        if (mounted) setState(() => _settlementLinks = decoded);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveSettlementLink(String refA, String refB) async {
+    if (refA.isEmpty || refB.isEmpty) return;
+    _settlementLinks[refA] = refB;
+    _settlementLinks[refB] = refA;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_linksKey, jsonEncode(_settlementLinks));
+    } catch (_) {}
+  }
+
+  String? _getLinkedRef(LoanEntry entry) {
+    final fromMap = _settlementLinks[entry.referenceId];
+    if (fromMap != null && fromMap.isNotEmpty) return fromMap;
+    final m = RegExp(r'\[(?:SettledBy|Settles):\s*([^\]]+)\]', caseSensitive: false)
+        .firstMatch(entry.narration);
+    return m?.group(1)?.trim();
   }
 
   @override
@@ -58,11 +92,16 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
     });
   }
 
-  Future<void> _openSettleOptionsSheet(double net) async {
+  Future<void> _openSettleOptionsSheet(double net, {LoanEntry? sourceEntry}) async {
     final isReceivable = net > 0;
     final settleAmt = net.abs();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final colors = AppThemeColors.of(context);
+    final sourceLabel = sourceEntry != null
+        ? (sourceEntry.narration.trim().isNotEmpty
+            ? '${sourceEntry.narration.trim()} (${sourceEntry.referenceId})'
+            : sourceEntry.referenceId)
+        : widget.borrowerName;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -94,7 +133,9 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Choose how you want to settle this balance with ${widget.borrowerName}:',
+                sourceEntry != null
+                    ? 'Settle entry: $sourceLabel'
+                    : 'Choose how you want to settle this balance with ${widget.borrowerName}:',
                 style: TextStyle(fontSize: 12.5, color: colors.textSecondary),
               ),
               const SizedBox(height: 14),
@@ -122,9 +163,11 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
                       purpose: isReceivable ? 'Loan Repayment Received' : 'Loan Settlement',
                       spentFor: 'Split',
                       amount: settleAmt,
-                      narration: isReceivable
-                          ? 'Settlement from ${widget.borrowerName}'
-                          : 'Settlement to ${widget.borrowerName}',
+                      narration: sourceEntry != null
+                          ? 'Settlement for ${sourceEntry.referenceId}${sourceEntry.narration.trim().isNotEmpty ? ' (${sourceEntry.narration.trim()})' : ''}'
+                          : (isReceivable
+                              ? 'Settlement from ${widget.borrowerName}'
+                              : 'Settlement to ${widget.borrowerName}'),
                       splitBorrower: widget.borrowerName,
                     ),
                   );
@@ -149,12 +192,16 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
                 onTap: () async {
                   Navigator.of(sheetCtx).pop();
                   final now = DateTime.now();
+                  final newRef = FinanceTransaction.generateReferenceId(now);
+                  final baseNarration = sourceEntry != null
+                      ? 'Settled ${sourceEntry.narration.trim().isNotEmpty ? sourceEntry.narration.trim() : sourceEntry.referenceId} [Settles: ${sourceEntry.referenceId}]'
+                      : 'Self-settled without payment (${widget.borrowerName})';
                   final tx = FinanceTransaction(
                     date: now,
-                    referenceId: FinanceTransaction.generateReferenceId(now),
-                    narration: 'Self-settled without payment (${widget.borrowerName})',
+                    referenceId: newRef,
+                    narration: baseNarration,
                     flow: isReceivable ? 'Deposit' : 'Withdraw',
-                    invoice: '',
+                    invoice: sourceEntry?.referenceId ?? '',
                     purpose: 'Self-Settled',
                     spentFor: 'Split',
                     breakdowns: const [],
@@ -170,11 +217,43 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
                     ],
                   );
                   await StorageService.instance.saveTransaction(tx);
-                  _reload();
+                  if (sourceEntry != null) {
+                    await _saveSettlementLink(sourceEntry.referenceId, newRef);
+                    final allTxs = await StorageService.instance.getTransactions();
+                    final origIdx = allTxs.indexWhere((t) => t.referenceId == sourceEntry.referenceId);
+                    if (origIdx != -1) {
+                      final orig = allTxs[origIdx];
+                      final tag = '[SettledBy: $newRef]';
+                      final updatedNarration = orig.narration.contains(tag)
+                          ? orig.narration
+                          : '${orig.narration.trim()} $tag'.trim();
+                      await StorageService.instance.saveTransaction(
+                        FinanceTransaction(
+                          id: orig.id,
+                          date: orig.date,
+                          referenceId: orig.referenceId,
+                          narration: updatedNarration,
+                          flow: orig.flow,
+                          invoice: orig.invoice.isEmpty ? newRef : orig.invoice,
+                          purpose: orig.purpose,
+                          spentFor: orig.spentFor,
+                          breakdowns: orig.breakdowns,
+                          totalAmount: orig.totalAmount,
+                          splitRecipients: orig.splitRecipients,
+                          isSplitMode: orig.isSplitMode,
+                          isSelfTransfer: orig.isSelfTransfer,
+                          toBreakdowns: orig.toBreakdowns,
+                        ),
+                      );
+                    }
+                  }
+                  await _reload();
                   if (!mounted) return;
                   TopIslandToast.show(
                     context,
-                    message: 'Settled ₹${IndianCurrency.formatSmart(settleAmt)} without payment',
+                    message: sourceEntry != null
+                        ? 'Settled & tagged ${sourceEntry.referenceId} ↔ $newRef'
+                        : 'Settled ₹${IndianCurrency.formatSmart(settleAmt)} without payment',
                     backgroundColor: const Color(0xFF8B5CF6),
                     icon: Icons.done_all_rounded,
                   );
@@ -583,6 +662,10 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
           ..._entries.map((entry) {
             final isGiven = entry.isGiven;
             final badgeColor = isGiven ? const Color(0xFFEF4444) : const Color(0xFF10B981);
+            final linkedRef = _getLinkedRef(entry);
+            final isAlreadySettled = linkedRef != null ||
+                entry.narration.toLowerCase().contains('self-settled') ||
+                entry.narration.toLowerCase().contains('settlement');
             return InkWell(
               borderRadius: BorderRadius.circular(12),
               onTap: () => _openEntryDetails(entry),
@@ -592,59 +675,133 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
                 decoration: glassTileDecoration(
                   context,
                   borderRadius: BorderRadius.circular(14),
-                  borderColor: borderColor,
+                  borderColor: linkedRef != null
+                      ? const Color(0xFF8B5CF6).withValues(alpha: 0.4)
+                      : borderColor,
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: badgeColor.withValues(alpha: 0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        isGiven ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
-                        size: 16,
-                        color: badgeColor,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            entry.narration.trim().isNotEmpty
-                                ? entry.narration.trim()
-                                : (entry.transactionType.isNotEmpty ? entry.transactionType : 'Entry'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: textPrimary),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${DateFormat('dd MMM yyyy').format(entry.date)}${entry.account.isNotEmpty ? ' · ${entry.account}' : ''}',
-                            style: TextStyle(fontSize: 11, color: textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
+                    Row(
                       children: [
-                        Text(
-                          '${isGiven ? '-' : '+'}₹${IndianCurrency.format(entry.amount)}',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.bold,
-                            color: isGiven ? const Color(0xFFEF4444) : const Color(0xFF10B981),
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: badgeColor.withValues(alpha: 0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            isGiven ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
+                            size: 16,
+                            color: badgeColor,
                           ),
                         ),
-                        Text(
-                          isGiven ? 'Given' : 'Received',
-                          style: TextStyle(fontSize: 10, color: textSecondary),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                entry.narration.trim().isNotEmpty
+                                    ? entry.narration.trim()
+                                    : (entry.transactionType.isNotEmpty ? entry.transactionType : 'Entry'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: textPrimary),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${DateFormat('dd MMM yyyy').format(entry.date)}${entry.account.isNotEmpty ? ' · ${entry.account}' : ''}',
+                                style: TextStyle(fontSize: 11, color: textSecondary),
+                              ),
+                            ],
+                          ),
                         ),
+                        const SizedBox(width: 8),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              '${isGiven ? '-' : '+'}₹${IndianCurrency.format(entry.amount)}',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.bold,
+                                color: isGiven ? const Color(0xFFEF4444) : const Color(0xFF10B981),
+                              ),
+                            ),
+                            Text(
+                              isGiven ? 'Given' : 'Received',
+                              style: TextStyle(fontSize: 10, color: textSecondary),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        if (entry.referenceId.isNotEmpty)
+                          Text(
+                            entry.referenceId,
+                            style: TextStyle(fontSize: 10, color: textSecondary, fontFamily: 'monospace'),
+                          ),
+                        const Spacer(),
+                        if (linkedRef != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF8B5CF6).withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.link_rounded, size: 12, color: Color(0xFF8B5CF6)),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Settled · $linkedRef',
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF8B5CF6),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        else if (!isAlreadySettled)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => _openSettleOptionsSheet(
+                              isGiven ? entry.amount : -entry.amount,
+                              sourceEntry: entry,
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: const Color(0xFF10B981).withValues(alpha: 0.4),
+                                ),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.check_circle_outline_rounded, size: 12, color: Color(0xFF10B981)),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'Settle',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF10B981),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ],
