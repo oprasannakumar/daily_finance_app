@@ -45,10 +45,22 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_linksKey);
+      final Map<String, String> merged = {};
       if (raw != null && raw.isNotEmpty) {
-        final decoded = Map<String, String>.from(jsonDecode(raw) as Map);
-        if (mounted) setState(() => _settlementLinks = decoded);
+        merged.addAll(Map<String, String>.from(jsonDecode(raw) as Map));
       }
+      final txs = await StorageService.instance.getTransactions();
+      for (final tx in txs) {
+        if (tx.settledReferenceId != null && tx.settledReferenceId!.isNotEmpty) {
+          merged[tx.referenceId] = tx.settledReferenceId!;
+          merged[tx.settledReferenceId!] = tx.referenceId;
+        }
+        if (tx.settledByReferenceId != null && tx.settledByReferenceId!.isNotEmpty) {
+          merged[tx.referenceId] = tx.settledByReferenceId!;
+          merged[tx.settledByReferenceId!] = tx.referenceId;
+        }
+      }
+      if (mounted) setState(() => _settlementLinks = merged);
     } catch (_) {}
   }
 
@@ -194,19 +206,20 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
                   final now = DateTime.now();
                   final newRef = FinanceTransaction.generateReferenceId(now);
                   final baseNarration = sourceEntry != null
-                      ? 'Settled ${sourceEntry.narration.trim().isNotEmpty ? sourceEntry.narration.trim() : sourceEntry.referenceId} [Settles: ${sourceEntry.referenceId}]'
+                      ? 'Settled ${sourceEntry.narration.trim().isNotEmpty ? sourceEntry.narration.trim() : sourceEntry.referenceId}'
                       : 'Self-settled without payment (${widget.borrowerName})';
                   final tx = FinanceTransaction(
                     date: now,
                     referenceId: newRef,
                     narration: baseNarration,
                     flow: isReceivable ? 'Deposit' : 'Withdraw',
-                    invoice: sourceEntry?.referenceId ?? '',
+                    invoice: '',
                     purpose: 'Self-Settled',
                     spentFor: 'Split',
                     breakdowns: const [],
                     totalAmount: 0.0,
                     isSplitMode: true,
+                    settledReferenceId: sourceEntry?.referenceId,
                     splitRecipients: [
                       SplitRecipient(
                         name: widget.borrowerName,
@@ -223,18 +236,14 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
                     final origIdx = allTxs.indexWhere((t) => t.referenceId == sourceEntry.referenceId);
                     if (origIdx != -1) {
                       final orig = allTxs[origIdx];
-                      final tag = '[SettledBy: $newRef]';
-                      final updatedNarration = orig.narration.contains(tag)
-                          ? orig.narration
-                          : '${orig.narration.trim()} $tag'.trim();
                       await StorageService.instance.saveTransaction(
                         FinanceTransaction(
                           id: orig.id,
                           date: orig.date,
                           referenceId: orig.referenceId,
-                          narration: updatedNarration,
+                          narration: orig.narration,
                           flow: orig.flow,
-                          invoice: orig.invoice.isEmpty ? newRef : orig.invoice,
+                          invoice: orig.invoice,
                           purpose: orig.purpose,
                           spentFor: orig.spentFor,
                           breakdowns: orig.breakdowns,
@@ -243,6 +252,9 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
                           isSplitMode: orig.isSplitMode,
                           isSelfTransfer: orig.isSelfTransfer,
                           toBreakdowns: orig.toBreakdowns,
+                          jarAllocations: orig.jarAllocations,
+                          settledReferenceId: orig.settledReferenceId,
+                          settledByReferenceId: newRef,
                         ),
                       );
                     }

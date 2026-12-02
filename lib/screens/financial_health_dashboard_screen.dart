@@ -36,6 +36,8 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
   DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
   bool _isYearlyTrend = false;
   int _trendPageOffset = 0;
+  double _trendDragAccumulator = 0.0;
+  bool _trendDraggedStep = false;
   int? _selectedTrendIndex;
 
   @override
@@ -947,7 +949,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
               ))
           .toList();
     } else {
-      final endMonth = DateTime(now.year, now.month - (_trendPageOffset * 6), 1);
+      final endMonth = DateTime(now.year, now.month - _trendPageOffset, 1);
       final months = List.generate(6, (i) {
         final d = DateTime(endMonth.year, endMonth.month - (5 - i), 1);
         return DateTime(d.year, d.month, 1);
@@ -989,7 +991,33 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
     }
 
     return GestureDetector(
+      onHorizontalDragStart: (_) {
+        _trendDragAccumulator = 0.0;
+        _trendDraggedStep = false;
+      },
+      onHorizontalDragUpdate: (details) {
+        _trendDragAccumulator += details.delta.dx;
+        const stepPx = 44.0;
+        if (_trendDragAccumulator >= stepPx) {
+          final steps = (_trendDragAccumulator / stepPx).floor();
+          _trendDragAccumulator -= steps * stepPx;
+          _trendDraggedStep = true;
+          setState(() {
+            _trendPageOffset += steps;
+            _selectedTrendIndex = null;
+          });
+        } else if (_trendDragAccumulator <= -stepPx && _trendPageOffset > 0) {
+          final steps = (-_trendDragAccumulator / stepPx).floor();
+          _trendDragAccumulator += steps * stepPx;
+          _trendDraggedStep = true;
+          setState(() {
+            _trendPageOffset = (_trendPageOffset - steps).clamp(0, 9999);
+            _selectedTrendIndex = null;
+          });
+        }
+      },
       onHorizontalDragEnd: (details) {
+        if (_trendDraggedStep) return;
         final v = details.primaryVelocity ?? 0;
         if (v > 200) {
           setState(() {

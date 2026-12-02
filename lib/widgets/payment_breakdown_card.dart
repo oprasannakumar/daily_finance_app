@@ -14,6 +14,7 @@ class PaymentBreakdownCard extends StatefulWidget {
   final VoidCallback onChanged;
   final VoidCallback onDelete;
   final bool isOnlyMode;
+  final List<String> customAccountSuggestions;
 
   const PaymentBreakdownCard({
     super.key,
@@ -23,6 +24,7 @@ class PaymentBreakdownCard extends StatefulWidget {
     required this.onChanged,
     required this.onDelete,
     this.isOnlyMode = false,
+    this.customAccountSuggestions = const [],
   });
 
   @override
@@ -240,6 +242,7 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
                               title: 'Custom Account',
                               initialValue: widget.breakdown.otherAccountText,
                               hint: 'Enter account name',
+                              suggestions: widget.customAccountSuggestions,
                             );
                             if (!mounted) return;
                             setState(() {

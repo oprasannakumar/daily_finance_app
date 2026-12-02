@@ -305,6 +305,30 @@ class TransactionTemplate {
   }
 }
 
+class JarAllocation {
+  final String jarId;
+  final String jarName;
+  final double amount;
+
+  const JarAllocation({
+    required this.jarId,
+    required this.jarName,
+    required this.amount,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'jarId': jarId,
+        'jarName': jarName,
+        'amount': amount,
+      };
+
+  factory JarAllocation.fromJson(Map<String, dynamic> json) => JarAllocation(
+        jarId: json['jarId'] as String? ?? '',
+        jarName: json['jarName'] as String? ?? '',
+        amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
+      );
+}
+
 class FinanceTransaction {
   final String id;
   final DateTime date;
@@ -320,6 +344,9 @@ class FinanceTransaction {
   final bool isSplitMode;
   final bool isSelfTransfer;
   final List<PaymentBreakdown>? toBreakdowns; // In Self Transfer, represents "To"
+  final List<JarAllocation> jarAllocations;
+  final String? settledReferenceId; // Points to original entry settled by this log
+  final String? settledByReferenceId; // Points to settlement log that settled this entry
 
   FinanceTransaction({
     String? id,
@@ -336,6 +363,9 @@ class FinanceTransaction {
     this.isSplitMode = false,
     this.isSelfTransfer = false,
     this.toBreakdowns,
+    this.jarAllocations = const [],
+    this.settledReferenceId,
+    this.settledByReferenceId,
   })  : id = id ?? DateTime.now().microsecondsSinceEpoch.toString(),
         date = sanitizeDateYear(date);
 
@@ -379,6 +409,9 @@ class FinanceTransaction {
       'isSplitMode': isSplitMode,
       'isSelfTransfer': isSelfTransfer,
       'toBreakdowns': toBreakdowns?.map((b) => b.toJson()).toList(),
+      if (jarAllocations.isNotEmpty) 'jarAllocations': jarAllocations.map((j) => j.toJson()).toList(),
+      if (settledReferenceId != null && settledReferenceId!.isNotEmpty) 'settledReferenceId': settledReferenceId,
+      if (settledByReferenceId != null && settledByReferenceId!.isNotEmpty) 'settledByReferenceId': settledByReferenceId,
     };
   }
 
@@ -386,6 +419,7 @@ class FinanceTransaction {
     final rawBreakdowns = (json['breakdowns'] as List<dynamic>?) ?? [];
     final rawSplits = (json['splitRecipients'] as List<dynamic>?) ?? [];
     final rawToBreakdowns = (json['toBreakdowns'] as List<dynamic>?) ?? [];
+    final rawJars = (json['jarAllocations'] as List<dynamic>?) ?? [];
     return FinanceTransaction(
       id: json['id'] as String?,
       date: sanitizeDateYear(DateTime.parse(json['date'] as String)),
@@ -407,6 +441,11 @@ class FinanceTransaction {
       toBreakdowns: rawToBreakdowns
           .map((b) => PaymentBreakdown.fromJson(b as Map<String, dynamic>))
           .toList(),
+      jarAllocations: rawJars
+          .map((j) => JarAllocation.fromJson(j as Map<String, dynamic>))
+          .toList(),
+      settledReferenceId: json['settledReferenceId'] as String?,
+      settledByReferenceId: json['settledByReferenceId'] as String?,
     );
   }
 

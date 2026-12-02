@@ -8,6 +8,7 @@ import 'borrowers_ledger_screen.dart';
 import 'emi_manager_screen.dart';
 import 'financial_health_dashboard_screen.dart';
 import 'invoice_manager_screen.dart';
+import 'jars_screen.dart';
 import 'manage_details_screen.dart';
 import 'transaction_form_screen.dart';
 import 'transaction_history_screen.dart';
@@ -118,6 +119,14 @@ class _MainShellScreenState extends State<MainShellScreen> {
           MaterialPageRoute(
             settings: const RouteSettings(name: 'Borrowers'),
             builder: (_) => const BorrowersLedgerScreen(),
+          ),
+        );
+        break;
+      case 'Jars':
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            settings: const RouteSettings(name: 'Jars'),
+            builder: (_) => const JarsScreen(),
           ),
         );
         break;

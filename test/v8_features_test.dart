@@ -1,0 +1,153 @@
+import 'package:daily_finance_app/models/jar_model.dart';
+import 'package:daily_finance_app/models/transaction_model.dart';
+import 'package:daily_finance_app/screens/jars_screen.dart';
+import 'package:daily_finance_app/services/storage_service.dart';
+import 'package:daily_finance_app/widgets/other_input_dialog.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  test('LiveJarSummary calculates deposits, withdrawals, and multi-jar splits accurately', () {
+    final jarA = JarDefinition(
+      id: 'jar-maint',
+      name: 'Apartment Maintenance',
+      openingBalance: 1000,
+      targetAmount: 10000,
+    );
+    final jarB = JarDefinition(
+      id: 'jar-water',
+      name: 'Water Tank Fund',
+      openingBalance: 0,
+    );
+
+    final txs = [
+      FinanceTransaction(
+        date: DateTime(2026, 12, 1),
+        referenceId: 'TX-1',
+        narration: 'Flat 101 & 102 Maintenance',
+        flow: 'Deposit',
+        invoice: '',
+        purpose: 'Maintenance',
+        spentFor: 'Self',
+        breakdowns: [PaymentBreakdown(paymentType: 'UPI', account: 'HDFC Bank', amount: 5000)],
+        totalAmount: 5000,
+        jarAllocations: [
+          JarAllocation(jarId: 'jar-maint', jarName: 'Apartment Maintenance', amount: 3500),
+          JarAllocation(jarId: 'jar-water', jarName: 'Water Tank Fund', amount: 1500),
+        ],
+      ),
+      FinanceTransaction(
+        date: DateTime(2026, 12, 2),
+        referenceId: 'TX-2',
+        narration: 'Lift servicing',
+        flow: 'Withdraw',
+        invoice: '',
+        purpose: 'Maintenance',
+        spentFor: 'Self',
+        breakdowns: [PaymentBreakdown(paymentType: 'UPI', account: 'HDFC Bank', amount: 1200)],
+        totalAmount: 1200,
+        jarAllocations: [
+          JarAllocation(jarId: 'jar-maint', jarName: 'Apartment Maintenance', amount: 1200),
+        ],
+      ),
+    ];
+
+    final summaries = LiveJarSummary.calculateAll(jars: [jarA, jarB], transactions: txs);
+    expect(summaries.length, 2);
+
+    final maint = summaries[0];
+    expect(maint.totalIn, 3500);
+    expect(maint.totalOut, 1200);
+    expect(maint.currentBalance, 3300); // 1000 + 3500 - 1200
+    expect(maint.entries.length, 2);
+
+    final water = summaries[1];
+    expect(water.totalIn, 1500);
+    expect(water.totalOut, 0);
+    expect(water.currentBalance, 1500);
+  });
+
+  test('FinanceTransaction serializes settledReferenceId and settledByReferenceId without polluting invoice', () {
+    final tx = FinanceTransaction(
+      date: DateTime(2026, 12, 2),
+      referenceId: 'REF-NEW',
+      narration: 'Settled Dinner',
+      flow: 'Deposit',
+      invoice: 'INV-999',
+      purpose: 'Self-Settled',
+      spentFor: 'Split',
+      breakdowns: const [],
+      totalAmount: 0,
+      settledReferenceId: 'REF-ORIG',
+      settledByReferenceId: null,
+    );
+
+    final roundTrip = FinanceTransaction.fromJson(tx.toJson());
+    expect(roundTrip.invoice, 'INV-999');
+    expect(roundTrip.settledReferenceId, 'REF-ORIG');
+    expect(roundTrip.settledByReferenceId, isNull);
+  });
+
+  testWidgets('showOtherInputDialog filters historical suggestions and shows contact picker when enabled',
+      (WidgetTester tester) async {
+    String? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () async {
+                  result = await showOtherInputDialog(
+                    ctx,
+                    title: 'Custom Spent For',
+                    suggestions: const ['Alice', 'Bob', 'Apartment Guard'],
+                    showContactPicker: true,
+                  );
+                },
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Pick from Contacts'), findsOneWidget);
+    expect(find.text('Alice'), findsOneWidget);
+    expect(find.text('Bob'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'guard');
+    await tester.pump();
+    expect(find.text('Apartment Guard'), findsOneWidget);
+    expect(find.text('Alice'), findsNothing);
+
+    await tester.tap(find.text('Apartment Guard'));
+    await tester.pumpAndSettle();
+    expect(result, 'Apartment Guard');
+  });
+
+  testWidgets('JarsScreen renders jars and opens detail screen', (WidgetTester tester) async {
+    await StorageService.instance.saveJar(
+      JarDefinition(id: 'j1', name: 'Apartment Maintenance', openingBalance: 2500),
+    );
+
+    await tester.pumpWidget(const MaterialApp(home: JarsScreen()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Apartment Maintenance'), findsOneWidget);
+    expect(find.text('₹2,500'), findsWidgets);
+
+    await tester.tap(find.text('Apartment Maintenance'));
+    await tester.pumpAndSettle();
+    expect(find.text('Current Jar Balance'), findsOneWidget);
+  });
+}

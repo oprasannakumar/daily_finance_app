@@ -225,6 +225,13 @@ class _WorkspaceHubScreenState extends State<WorkspaceHubScreen> {
                     onTap: () => _open('EMIs'),
                   ),
                   _BentoToolCard(
+                    title: 'Jars & Funds',
+                    subtitle: 'Earmarked & pooled funds',
+                    icon: Icons.savings_rounded,
+                    gradientColors: const [Color(0xFF10B981), Color(0xFF06B6D4)],
+                    onTap: () => _open('Jars'),
+                  ),
+                  _BentoToolCard(
                     title: 'Parameters',
                     subtitle: 'Categories, banks & cards',
                     icon: Icons.tune_rounded,

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/account_balance_model.dart';
 import '../models/emi_plan_model.dart';
 import '../models/invoice_model.dart';
+import '../models/jar_model.dart';
 import '../models/transaction_model.dart';
 import '../utils/currency_formatter.dart';
 import 'google_auth_service.dart';
@@ -44,6 +45,7 @@ class StorageService {
   final ValueNotifier<int> transactionsNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> loansNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> emiPlansNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> jarsNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> pendingSyncNotifier = ValueNotifier<int>(0);
   final ValueNotifier<Set<String>> pendingSyncSetNotifier = ValueNotifier<Set<String>>({});
   final ValueNotifier<AccountBalanceConfig?> balanceConfigNotifier = ValueNotifier<AccountBalanceConfig?>(null);
@@ -1810,6 +1812,52 @@ class StorageService {
     list.removeWhere((r) => r.id == id);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('cash_audit_logs_v1', jsonEncode(list.map((r) => r.toJson()).toList()));
+  }
+
+  // Jars Management
+  static const String _keyJars = 'regular_jars_v1';
+
+  Future<List<JarDefinition>> getJars({bool includeArchived = false}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyJars);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      final list = decoded
+          .map((e) => JarDefinition.fromJson(e as Map<String, dynamic>))
+          .toList();
+      if (includeArchived) return list;
+      return list.where((j) => !j.isArchived).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveJar(JarDefinition jar) async {
+    final list = await getJars(includeArchived: true);
+    final idx = list.indexWhere((j) => j.id == jar.id);
+    if (idx >= 0) {
+      list[idx] = jar;
+    } else {
+      list.insert(0, jar);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyJars, jsonEncode(list.map((j) => j.toJson()).toList()));
+    jarsNotifier.value++;
+  }
+
+  Future<void> deleteJar(String id) async {
+    final list = await getJars(includeArchived: true);
+    list.removeWhere((j) => j.id == id);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyJars, jsonEncode(list.map((j) => j.toJson()).toList()));
+    jarsNotifier.value++;
+  }
+
+  Future<List<LiveJarSummary>> getLiveJarSummaries({bool includeArchived = false}) async {
+    final jars = await getJars(includeArchived: includeArchived);
+    final txs = await getTransactions();
+    return LiveJarSummary.calculateAll(jars: jars, transactions: txs);
   }
 }
 

@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import '../models/transaction_model.dart';
 import '../models/account_balance_model.dart';
+import '../models/jar_model.dart';
 import '../utils/currency_formatter.dart';
 import '../services/storage_service.dart';
 import '../services/ai_transaction_service.dart';
@@ -116,6 +117,15 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
   String? _editingTemplateId;
   String? _editingTemplateName;
   List<RecurringTransaction> _recurringTransactions = [];
+  List<RecurringTransaction> _matchingRecurrings = [];
+  List<JarDefinition> _availableJars = [];
+  List<JarAllocation> _jarAllocations = [];
+  bool _isJarSectionEnabled = false;
+  List<String> _historicalPurposes = [];
+  List<String> _historicalSpentFors = [];
+  List<String> _historicalAccounts = [];
+  String? _editingSettledReferenceId;
+  String? _editingSettledByReferenceId;
   LiveAccountBalanceSummary? _liveBalancesSummary;
   bool _suppressTemplateSuggestions = false;
 
@@ -1131,6 +1141,9 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     final categoryAccounts = await _storage.getCategoryAccounts();
     final templates = await _storage.getTemplates();
     final loans = await _storage.getLoanEntries();
+    final jars = await _storage.getJars();
+    final txs = await _storage.getTransactions();
+
     final eventRegex = RegExp(r'\[Event:\s*([^\]]+)\]', caseSensitive: false);
     final tags = <String>{};
     for (final l in loans) {
@@ -1141,6 +1154,33 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       }
     }
 
+    final purposeSet = <String>{};
+    final spentForSet = <String>{};
+    final accountSet = <String>{};
+    void addUnique(Set<String> set, String? val) {
+      final v = (val ?? '').trim();
+      if (v.isEmpty) return;
+      final lower = v.toLowerCase();
+      if (lower == 'other' || lower == 'others' || lower == 'split' || lower == 'select') return;
+      if (!set.any((e) => e.toLowerCase() == lower)) {
+        set.add(v);
+      }
+    }
+
+    for (final tx in txs) {
+      addUnique(purposeSet, tx.purpose);
+      addUnique(spentForSet, tx.spentFor);
+      for (final r in (tx.splitRecipients ?? const <SplitRecipient>[])) {
+        if (!r.isPersonal) addUnique(spentForSet, r.name);
+      }
+      for (final b in tx.breakdowns) {
+        addUnique(accountSet, b.effectiveAccount);
+      }
+      for (final b in (tx.toBreakdowns ?? const <PaymentBreakdown>[])) {
+        addUnique(accountSet, b.effectiveAccount);
+      }
+    }
+
     if (mounted) {
       setState(() {
         _purposes = purposes;
@@ -1148,6 +1188,10 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         _categoryAccounts = categoryAccounts;
         _allTemplates = templates;
         _availableEventTags = tags.toList();
+        _availableJars = jars;
+        _historicalPurposes = purposeSet.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+        _historicalSpentFors = spentForSet.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+        _historicalAccounts = accountSet.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
         _isLoading = false;
       });
     }
@@ -1295,10 +1339,22 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       setState(() {
         if (query.isEmpty) {
           _matchingTemplates = [];
+      _matchingRecurrings = [];
+      _jarAllocations = [];
+      _isJarSectionEnabled = false;
+      _editingSettledReferenceId = null;
+      _editingSettledByReferenceId = null;
+          _matchingRecurrings = [];
         } else {
           _matchingTemplates = _allTemplates.where((t) {
             return t.name.toLowerCase().contains(query) ||
                 t.narration.toLowerCase().contains(query);
+          }).toList();
+          _matchingRecurrings = _recurringTransactions.where((r) {
+            return !r.isPaused &&
+                (r.narration.toLowerCase().contains(query) ||
+                    r.purpose.toLowerCase().contains(query) ||
+                    r.spentFor.toLowerCase().contains(query));
           }).toList();
         }
       });
@@ -1542,6 +1598,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         title: 'Custom Spent For',
         initialValue: _customSpentForController.text,
         hint: 'Enter person / name',
+        suggestions: _historicalSpentFors,
+        showContactPicker: true,
       );
       if (!mounted) return;
       setState(() {
@@ -1778,6 +1836,10 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
   void _loadTransactionForEditing(FinanceTransaction tx, {bool showSnackbar = true}) {
     setState(() {
       _editingTransactionId = tx.id;
+      _editingSettledReferenceId = tx.settledReferenceId;
+      _editingSettledByReferenceId = tx.settledByReferenceId;
+      _jarAllocations = List<JarAllocation>.from(tx.jarAllocations);
+      _isJarSectionEnabled = tx.jarAllocations.isNotEmpty;
       _selectedDate = tx.date;
       _referenceId = tx.referenceId;
       _referenceIdController.text = tx.referenceId;
@@ -1853,6 +1915,11 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       }
 
       _matchingTemplates = [];
+      _matchingRecurrings = [];
+      _jarAllocations = [];
+      _isJarSectionEnabled = false;
+      _editingSettledReferenceId = null;
+      _editingSettledByReferenceId = null;
     });
 
     if (showSnackbar) {
@@ -1925,6 +1992,11 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       }
 
       _matchingTemplates = [];
+      _matchingRecurrings = [];
+      _jarAllocations = [];
+      _isJarSectionEnabled = false;
+      _editingSettledReferenceId = null;
+      _editingSettledByReferenceId = null;
     });
 
     QuickNavController.instance.switchShellTab('Entry');
@@ -1949,6 +2021,11 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       _editingTemplateName = null;
       _suppressTemplateSuggestions = true;
       _matchingTemplates = [];
+      _matchingRecurrings = [];
+      _jarAllocations = [];
+      _isJarSectionEnabled = false;
+      _editingSettledReferenceId = null;
+      _editingSettledByReferenceId = null;
       if (isEdit) {
         _isRecurrenceMode = true;
         _editingRecurringId = r.id;
@@ -2323,6 +2400,11 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       _splitType = 'Value';
       _isSplitModeEnabled = false;
       _matchingTemplates = [];
+      _matchingRecurrings = [];
+      _jarAllocations = [];
+      _isJarSectionEnabled = false;
+      _editingSettledReferenceId = null;
+      _editingSettledByReferenceId = null;
       _multiEditTransactions.clear();
       _currentMultiEditIndex = 0;
     });
@@ -3109,6 +3191,24 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         ? '$baseNarration [Event: $eventTag]'
         : baseNarration;
 
+    final List<JarAllocation> validJarAllocations =
+        (!_isSelfTransferMode && !isSplitActive && _isJarSectionEnabled)
+            ? _jarAllocations.where((j) => j.amount > 0).toList()
+            : const [];
+    final double totalJarAllocated =
+        validJarAllocations.fold(0.0, (sum, j) => sum + j.amount);
+    if (validJarAllocations.isNotEmpty && _totalAmount > 0 && totalJarAllocated > _totalAmount + 0.01) {
+      TopIslandToast.showSnack(
+        context,
+        const SnackBar(
+          content: Text('Jar allocations cannot exceed transaction total', textAlign: TextAlign.center),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     final transaction = FinanceTransaction(
       id: _editingTransactionId,
       date: _selectedDate,
@@ -3122,6 +3222,9 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       totalAmount: _totalAmount,
       splitRecipients: recipientsToSave,
       isSplitMode: isSplitActive,
+      jarAllocations: validJarAllocations,
+      settledReferenceId: _editingSettledReferenceId,
+      settledByReferenceId: _editingSettledByReferenceId,
     );
 
     await _storage.saveTransaction(transaction);
@@ -5148,33 +5251,163 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                               ],
                             ),
 
-                            // Live Template Suggestions while typing narration
-                            if (_matchingTemplates.isNotEmpty) ...[
-                              const SizedBox(height: 6),
-                              SizedBox(
-                                height: 34,
-                                child: ListView.builder(
-                                  scrollDirection: Axis.horizontal,
-                                  itemCount: _matchingTemplates.length,
-                                  itemBuilder: (ctx, idx) {
-                                    final t = _matchingTemplates[idx];
-                                    return Padding(
-                                      padding: const EdgeInsets.only(right: 6),
-                                      child: ActionChip(
-                                        avatar: const Icon(Icons.auto_awesome, size: 14, color: cyanAccent),
-                                        label: Text(
-                                          t.name,
-                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: cyanAccent),
-                                        ),
-                                        backgroundColor: isDark ? const Color(0xFF142C35) : const Color(0xFFF0FDFA),
-                                        side: const BorderSide(color: cyanAccent, width: 1.0),
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                                        visualDensity: VisualDensity.compact,
-                                        onPressed: () => _applyTemplate(t),
+                            // Live Template & Recurring Suggestions List while typing narration
+                            if (_matchingTemplates.isNotEmpty || _matchingRecurrings.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: isDark ? const Color(0xFF142030) : const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(color: cyanAccent.withValues(alpha: 0.4)),
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(12, 6, 6, 4),
+                                      child: Row(
+                                        children: [
+                                          const Icon(Icons.auto_awesome_rounded, size: 14, color: cyanAccent),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            'Suggestions (${_matchingTemplates.length + _matchingRecurrings.length})',
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w800,
+                                              color: cyanAccent,
+                                            ),
+                                          ),
+                                          const Spacer(),
+                                          InkWell(
+                                            borderRadius: BorderRadius.circular(12),
+                                            onTap: () => setState(() {
+                                              _matchingTemplates = [];
+                                              _matchingRecurrings = [];
+                                            }),
+                                            child: const Padding(
+                                              padding: EdgeInsets.all(4),
+                                              child: Icon(Icons.close_rounded, size: 15, color: Colors.grey),
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    );
-                                  },
+                                    ),
+                                    const Divider(height: 1),
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(maxHeight: 176),
+                                      child: ListView(
+                                        shrinkWrap: true,
+                                        padding: EdgeInsets.zero,
+                                        children: [
+                                          ..._matchingTemplates.map((t) {
+                                            return InkWell(
+                                              onTap: () => _applyTemplate(t),
+                                              child: Padding(
+                                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                                child: Row(
+                                                  children: [
+                                                    Container(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                      decoration: BoxDecoration(
+                                                        color: cyanAccent.withValues(alpha: 0.14),
+                                                        borderRadius: BorderRadius.circular(6),
+                                                      ),
+                                                      child: const Text(
+                                                        'TEMPLATE',
+                                                        style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: cyanAccent),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 8),
+                                                    Expanded(
+                                                      child: Column(
+                                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                                        children: [
+                                                          Text(
+                                                            t.name,
+                                                            style: TextStyle(
+                                                              fontSize: 12.5,
+                                                              fontWeight: FontWeight.w700,
+                                                              color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                                            ),
+                                                            maxLines: 1,
+                                                            overflow: TextOverflow.ellipsis,
+                                                          ),
+                                                          if (t.narration.isNotEmpty || t.purpose.isNotEmpty)
+                                                            Text(
+                                                              '${t.narration.isNotEmpty ? t.narration : t.purpose} • ${t.flow}',
+                                                              style: TextStyle(fontSize: 10.5, color: textSecondary),
+                                                              maxLines: 1,
+                                                              overflow: TextOverflow.ellipsis,
+                                                            ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    if (t.totalAmount > 0)
+                                                      Text(
+                                                        '₹${IndianCurrency.formatSmart(t.totalAmount)}',
+                                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: cyanAccent),
+                                                      ),
+                                                  ],
+                                                ),
+                                              ),
+                                            );
+                                          }),
+                                          ..._matchingRecurrings.map((r) {
+                                            return InkWell(
+                                              onTap: () => _loadRecurringIntoForm(r, isEdit: false),
+                                              child: Padding(
+                                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                                child: Row(
+                                                  children: [
+                                                    Container(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(0xFF6366F1).withValues(alpha: 0.14),
+                                                        borderRadius: BorderRadius.circular(6),
+                                                      ),
+                                                      child: const Text(
+                                                        'RECURRING',
+                                                        style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Color(0xFF6366F1)),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 8),
+                                                    Expanded(
+                                                      child: Column(
+                                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                                        children: [
+                                                          Text(
+                                                            r.narration.isNotEmpty ? r.narration : r.purpose,
+                                                            style: TextStyle(
+                                                              fontSize: 12.5,
+                                                              fontWeight: FontWeight.w700,
+                                                              color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                                            ),
+                                                            maxLines: 1,
+                                                            overflow: TextOverflow.ellipsis,
+                                                          ),
+                                                          Text(
+                                                            '${r.frequency} • ${r.flow}${r.purpose.isNotEmpty ? ' • ${r.purpose}' : ''}',
+                                                            style: TextStyle(fontSize: 10.5, color: textSecondary),
+                                                            maxLines: 1,
+                                                            overflow: TextOverflow.ellipsis,
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    if (r.totalAmount > 0)
+                                                      Text(
+                                                        '₹${IndianCurrency.formatSmart(r.totalAmount)}',
+                                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF6366F1)),
+                                                      ),
+                                                  ],
+                                                ),
+                                              ),
+                                            );
+                                          }),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
@@ -5508,6 +5741,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                                   title: 'Custom Purpose',
                                                   initialValue: _customPurposeController.text,
                                                   hint: 'Enter purpose',
+                                                  suggestions: _historicalPurposes,
                                                 );
                                                 if (!mounted) return;
                                                 setState(() {
@@ -5636,6 +5870,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                   breakdown: breakdown,
                                   availableAccounts: accountsForThisType,
                                   isOnlyMode: _breakdowns.length <= 1,
+                                  customAccountSuggestions: _historicalAccounts,
                                   onChanged: () {
                                     setState(() {});
                                     if (_isSplitMode) {
@@ -5648,6 +5883,12 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                 ],
                               ),
                             ),
+
+                            // 🏺 JARS Studio (Regular non-split mode)
+                            if (!_isSplitModeEnabled && _selectedSpentFor != 'Split') ...[
+                              const SizedBox(height: 12),
+                              _buildJarAllocationCard(isDark, textPrimary, textSecondary),
+                            ],
 
                               // 💸 SPLIT / LOAN Studio (Only visible when Split mode is enabled at top AND selected in Spent For)
                               if (_isSplitModeEnabled && _selectedSpentFor == 'Split') ...[
@@ -5818,6 +6059,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                                         title: 'Custom Borrower / Person',
                                                         initialValue: recipient.name == 'Other' ? '' : recipient.name,
                                                         hint: 'Enter person name',
+                                                        suggestions: _historicalSpentFors,
+                                                        showContactPicker: true,
                                                       );
                                                       if (!mounted) return;
                                                       if (custom != null) {
@@ -6535,5 +6778,246 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       },
     );
     ctrl.dispose();
+  }
+
+  Future<void> _openQuickCreateJarDialog() async {
+    final created = await showOtherInputDialog(
+      context,
+      title: 'New Jar Name',
+      hint: 'e.g. Apartment Maintenance',
+    );
+    if (created == null || created.trim().isEmpty) return;
+    final jar = JarDefinition(name: created.trim());
+    await _storage.saveJar(jar);
+    final updated = await _storage.getJars();
+    if (!mounted) return;
+    setState(() {
+      _availableJars = updated;
+      _isJarSectionEnabled = true;
+      final remaining = (_totalAmount - _jarAllocations.fold(0.0, (s, j) => s + j.amount))
+          .clamp(0.0, double.infinity);
+      _jarAllocations.add(
+        JarAllocation(
+          jarId: jar.id,
+          jarName: jar.name,
+          amount: _jarAllocations.isEmpty && _totalAmount > 0 ? _totalAmount : remaining,
+        ),
+      );
+    });
+  }
+
+  Widget _buildJarAllocationCard(bool isDark, Color textPrimary, Color textSecondary) {
+    final allocatedSum = _jarAllocations.fold(0.0, (sum, j) => sum + j.amount);
+    final remaining = (_totalAmount - allocatedSum).clamp(0.0, double.infinity);
+
+    return GlassContainer(
+      padding: const EdgeInsets.all(14),
+      borderRadius: BorderRadius.circular(22),
+      blurSigma: 18,
+      borderColor: _isJarSectionEnabled ? const Color(0xFF10B981).withValues(alpha: 0.35) : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.savings_rounded, size: 17, color: Color(0xFF10B981)),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildFieldLabel('🏺 JAR ALLOCATION (OPTIONAL)', color: textSecondary),
+                    Text(
+                      _isJarSectionEnabled
+                          ? 'Allocated: ₹${IndianCurrency.formatSmart(allocatedSum)}${_totalAmount > 0 ? ' / ₹${IndianCurrency.formatSmart(_totalAmount)}' : ''}'
+                          : 'Hold or spend from earmarked jars',
+                      style: TextStyle(fontSize: 10.5, color: textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              Switch.adaptive(
+                value: _isJarSectionEnabled,
+                activeTrackColor: const Color(0xFF10B981),
+                onChanged: (val) {
+                  setState(() {
+                    _isJarSectionEnabled = val;
+                    if (val && _jarAllocations.isEmpty && _availableJars.isNotEmpty) {
+                      final first = _availableJars.first;
+                      _jarAllocations.add(
+                        JarAllocation(
+                          jarId: first.id,
+                          jarName: first.name,
+                          amount: _totalAmount > 0 ? _totalAmount : 0.0,
+                        ),
+                      );
+                    }
+                  });
+                },
+              ),
+            ],
+          ),
+          if (_isJarSectionEnabled) ...[
+            const SizedBox(height: 8),
+            if (_availableJars.isEmpty)
+              OutlinedButton.icon(
+                onPressed: _openQuickCreateJarDialog,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Create Your First Jar'),
+              )
+            else ...[
+              ..._jarAllocations.asMap().entries.map((entry) {
+                final idx = entry.key;
+                final alloc = entry.value;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        flex: 6,
+                        child: SizedBox(
+                          height: 44,
+                          child: PopupSelectField(
+                            key: ValueKey('jar_pick_${idx}_${alloc.jarId}'),
+                            label: 'Jar',
+                            placeholder: 'Select Jar',
+                            items: _availableJars.map((j) => j.name).toList(),
+                            selectedValue: alloc.jarName.isNotEmpty ? alloc.jarName : null,
+                            onSelected: (name) {
+                              final match = _availableJars.firstWhere(
+                                (j) => j.name == name,
+                                orElse: () => _availableJars.first,
+                              );
+                              setState(() {
+                                _jarAllocations[idx] = JarAllocation(
+                                  jarId: match.id,
+                                  jarName: match.name,
+                                  amount: alloc.amount,
+                                );
+                              });
+                            },
+                            onCleared: () {
+                              setState(() {
+                                _jarAllocations[idx] = JarAllocation(
+                                  jarId: '',
+                                  jarName: '',
+                                  amount: alloc.amount,
+                                );
+                              });
+                            },
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 4,
+                        child: SizedBox(
+                          height: 44,
+                          child: InkWell(
+                            onTap: () {
+                              final ctrl = TextEditingController(
+                                text: alloc.amount > 0 ? alloc.amount.toStringAsFixed(2) : '',
+                              );
+                              CalculatorKeyboardSheet.openForController(
+                                context,
+                                ctrl,
+                                onApplied: () {
+                                  final parsed = double.tryParse(ctrl.text.trim()) ?? 0.0;
+                                  setState(() {
+                                    _jarAllocations[idx] = JarAllocation(
+                                      jarId: alloc.jarId,
+                                      jarName: alloc.jarName,
+                                      amount: parsed,
+                                    );
+                                  });
+                                },
+                              );
+                            },
+                            child: InputDecorator(
+                              decoration: InputDecoration(
+                                labelText: 'Amount (₹)',
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                isDense: true,
+                              ),
+                              child: Text(
+                                alloc.amount > 0 ? IndianCurrency.formatSmart(alloc.amount) : '0',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: textPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFFEF4444)),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () {
+                          setState(() {
+                            _jarAllocations.removeAt(idx);
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                );
+              }),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      final usedIds = _jarAllocations.map((e) => e.jarId).toSet();
+                      final candidate = _availableJars.firstWhere(
+                        (j) => !usedIds.contains(j.id),
+                        orElse: () => _availableJars.first,
+                      );
+                      setState(() {
+                        _jarAllocations.add(
+                          JarAllocation(
+                            jarId: candidate.id,
+                            jarName: candidate.name,
+                            amount: remaining,
+                          ),
+                        );
+                      });
+                    },
+                    icon: const Icon(Icons.add_rounded, size: 16),
+                    label: const Text('Split to Jar', style: TextStyle(fontSize: 12)),
+                  ),
+                  if (remaining > 0.01 && _jarAllocations.isNotEmpty)
+                    TextButton.icon(
+                      onPressed: () {
+                        setState(() {
+                          final last = _jarAllocations.last;
+                          _jarAllocations[_jarAllocations.length - 1] = JarAllocation(
+                            jarId: last.jarId,
+                            jarName: last.jarName,
+                            amount: last.amount + remaining,
+                          );
+                        });
+                      },
+                      icon: const Icon(Icons.auto_fix_high_rounded, size: 15),
+                      label: Text(
+                        'Fill ₹${IndianCurrency.formatSmart(remaining)}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  TextButton.icon(
+                    onPressed: _openQuickCreateJarDialog,
+                    icon: const Icon(Icons.create_new_folder_outlined, size: 15),
+                    label: const Text('New Jar', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
   }
 }

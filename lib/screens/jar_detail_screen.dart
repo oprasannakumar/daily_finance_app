@@ -1,0 +1,436 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../models/jar_model.dart';
+import '../services/storage_service.dart';
+import '../theme/app_theme_colors.dart';
+import '../utils/currency_formatter.dart';
+import '../widgets/glass_surface.dart';
+import '../widgets/top_island_toast.dart';
+
+class JarDetailScreen extends StatefulWidget {
+  final LiveJarSummary initialSummary;
+
+  const JarDetailScreen({super.key, required this.initialSummary});
+
+  @override
+  State<JarDetailScreen> createState() => _JarDetailScreenState();
+}
+
+class _JarDetailScreenState extends State<JarDetailScreen> {
+  final StorageService _storage = StorageService.instance;
+  late LiveJarSummary _summary;
+  String _flowFilter = 'All'; // All, In, Out
+  String _searchQuery = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _summary = widget.initialSummary;
+    _storage.transactionsNotifier.addListener(_reload);
+    _storage.jarsNotifier.addListener(_reload);
+  }
+
+  @override
+  void dispose() {
+    _storage.transactionsNotifier.removeListener(_reload);
+    _storage.jarsNotifier.removeListener(_reload);
+    super.dispose();
+  }
+
+  Future<void> _reload() async {
+    final all = await _storage.getLiveJarSummaries(includeArchived: true);
+    final match = all.where((s) => s.jar.id == _summary.jar.id).toList();
+    if (!mounted) return;
+    if (match.isNotEmpty) {
+      setState(() => _summary = match.first);
+    }
+  }
+
+  Future<void> _editJar() async {
+    final nameCtrl = TextEditingController(text: _summary.jar.name);
+    final openingCtrl = TextEditingController(
+      text: _summary.jar.openingBalance > 0 ? _summary.jar.openingBalance.toStringAsFixed(0) : '',
+    );
+    final targetCtrl = TextEditingController(
+      text: _summary.jar.targetAmount != null && _summary.jar.targetAmount! > 0
+          ? _summary.jar.targetAmount!.toStringAsFixed(0)
+          : '',
+    );
+    final noteCtrl = TextEditingController(text: _summary.jar.note);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return Container(
+          padding: EdgeInsets.fromLTRB(18, 14, 18, MediaQuery.of(ctx).viewInsets.bottom + 20),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF151932) : const Color(0xFFF8FAFC),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Edit Jar', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'Jar Name',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: openingCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: InputDecoration(
+                          labelText: 'Opening Balance (₹)',
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: targetCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: InputDecoration(
+                          labelText: 'Target (Optional ₹)',
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: noteCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'Note (Optional)',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF6366F1),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: () async {
+                      final name = nameCtrl.text.trim();
+                      if (name.isEmpty) return;
+                      final openAmt = double.tryParse(openingCtrl.text.trim()) ?? 0.0;
+                      final targetAmt = double.tryParse(targetCtrl.text.trim());
+                      await _storage.saveJar(
+                        _summary.jar.copyWith(
+                          name: name,
+                          openingBalance: openAmt,
+                          targetAmount: (targetAmt != null && targetAmt > 0) ? targetAmt : null,
+                          clearTarget: targetAmt == null || targetAmt <= 0,
+                          note: noteCtrl.text.trim(),
+                        ),
+                      );
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                      await _reload();
+                    },
+                    child: const Text('Save Changes', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _toggleArchive() async {
+    final next = !_summary.jar.isArchived;
+    await _storage.saveJar(_summary.jar.copyWith(isArchived: next));
+    await _reload();
+    if (!mounted) return;
+    TopIslandToast.showSnack(
+      context,
+      SnackBar(
+        content: Text(next ? 'Jar archived' : 'Jar restored'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _deleteJar() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Jar?'),
+        content: Text(
+          'Delete "${_summary.jar.name}"? Existing transactions will remain in your history.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await _storage.deleteJar(_summary.jar.id);
+      if (mounted) Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = AppThemeColors.of(context);
+    final filtered = _summary.entries.where((e) {
+      if (_flowFilter == 'In' && !e.isDeposit) return false;
+      if (_flowFilter == 'Out' && e.isDeposit) return false;
+      if (_searchQuery.trim().isNotEmpty) {
+        final q = _searchQuery.trim().toLowerCase();
+        final matchNar = e.transaction.narration.toLowerCase().contains(q);
+        final matchRef = e.transaction.referenceId.toLowerCase().contains(q);
+        final matchPur = e.transaction.purpose.toLowerCase().contains(q);
+        if (!matchNar && !matchRef && !matchPur) return false;
+      }
+      return true;
+    }).toList();
+
+    return GlassBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          flexibleSpace: buildGlassAppBarFlexibleSpace(context),
+          title: Text(
+            _summary.jar.name,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          ),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.edit_outlined),
+              tooltip: 'Edit Jar',
+              onPressed: _editJar,
+            ),
+            PopupMenuButton<String>(
+              onSelected: (val) {
+                if (val == 'archive') _toggleArchive();
+                if (val == 'delete') _deleteJar();
+              },
+              itemBuilder: (ctx) => [
+                PopupMenuItem(
+                  value: 'archive',
+                  child: Text(_summary.jar.isArchived ? 'Restore Jar' : 'Archive Jar'),
+                ),
+                const PopupMenuItem(
+                  value: 'delete',
+                  child: Text('Delete Jar', style: TextStyle(color: Color(0xFFEF4444))),
+                ),
+              ],
+            ),
+          ],
+        ),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: colors.inputBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Current Jar Balance',
+                    style: TextStyle(fontSize: 12, color: colors.textSecondary, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '₹${IndianCurrency.formatSmart(_summary.currentBalance)}',
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      color: _summary.currentBalance >= 0 ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+                    ),
+                  ),
+                  if (_summary.jar.note.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(_summary.jar.note, style: TextStyle(fontSize: 12, color: colors.textSecondary)),
+                  ],
+                  if (_summary.progress != null) ...[
+                    const SizedBox(height: 10),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: _summary.progress!,
+                        minHeight: 7,
+                        backgroundColor: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                        valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF6366F1)),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Target: ₹${IndianCurrency.formatSmart(_summary.jar.targetAmount!)} (${(_summary.progress! * 100).toStringAsFixed(0)}%)',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colors.textSecondary),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      _statPill('Opening', _summary.jar.openingBalance, const Color(0xFF64748B)),
+                      const SizedBox(width: 8),
+                      _statPill('Collected (+)', _summary.totalIn, const Color(0xFF10B981)),
+                      const SizedBox(width: 8),
+                      _statPill('Spent (-)', _summary.totalOut, const Color(0xFFEF4444)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              onChanged: (v) => setState(() => _searchQuery = v),
+              decoration: InputDecoration(
+                hintText: 'Search jar transactions...',
+                prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                isDense: true,
+                filled: true,
+                fillColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                for (final f in const ['All', 'In', 'Out']) ...[
+                  ChoiceChip(
+                    label: Text(f == 'All' ? 'All (${_summary.entries.length})' : (f == 'In' ? 'Deposits (+)' : 'Withdraws (-)')),
+                    selected: _flowFilter == f,
+                    onSelected: (_) => setState(() => _flowFilter = f),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (filtered.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 32),
+                child: Center(
+                  child: Text(
+                    'No jar transactions found',
+                    style: TextStyle(color: colors.textSecondary, fontSize: 13),
+                  ),
+                ),
+              )
+            else
+              ...filtered.map((entry) {
+                final tx = entry.transaction;
+                final color = entry.isDeposit ? const Color(0xFF10B981) : const Color(0xFFEF4444);
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: colors.inputBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: color.withValues(alpha: 0.12),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          entry.isDeposit ? Icons.south_west_rounded : Icons.north_east_rounded,
+                          size: 16,
+                          color: color,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              tx.narration.isNotEmpty ? tx.narration : tx.purpose,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13.5,
+                                color: colors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${DateFormat('dd MMM yyyy').format(tx.date)} • ${tx.fromSummary} • ${tx.referenceId}',
+                              style: TextStyle(fontSize: 11, color: colors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        '${entry.isDeposit ? '+' : '-'}₹${IndianCurrency.formatSmart(entry.amount)}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                          color: color,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _statPill(String label, double amount, Color color) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: color)),
+            const SizedBox(height: 2),
+            Text(
+              '₹${IndianCurrency.formatSmart(amount)}',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: color),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
