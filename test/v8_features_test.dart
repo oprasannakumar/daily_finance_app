@@ -1,3 +1,4 @@
+import 'package:daily_finance_app/models/account_balance_model.dart';
 import 'package:daily_finance_app/models/jar_model.dart';
 import 'package:daily_finance_app/models/transaction_model.dart';
 import 'package:daily_finance_app/screens/jars_screen.dart';
@@ -177,5 +178,41 @@ void main() {
     expect(allocs['REF-TEST-1']?.first.amount, 1500);
     expect(vt.first['title'], 'Bank Logins');
     expect(vr.first['templateId'], 'vt1');
+  });
+
+  test('LiveAccountBalanceSummary.totalCreditCardLimit deduplicates shared limit groups', () {
+    final config = AccountBalanceConfig(
+      isConfigured: true,
+      creditCardLimits: {
+        'Axis Flipkart': const CreditCardLimit(
+          totalLimit: 150000,
+          sharedGroupName: 'Axis Cards',
+          groupTotalLimit: 150000,
+        ),
+        'Axis Ace': const CreditCardLimit(
+          totalLimit: 150000,
+          sharedGroupName: 'axis cards ',
+          groupTotalLimit: 150000,
+        ),
+        'Axis MyZone': const CreditCardLimit(
+          totalLimit: 150000,
+          sharedGroupName: 'Axis Cards',
+          groupTotalLimit: 150000,
+        ),
+      },
+    );
+
+    final summary = LiveAccountBalanceSummary.calculate(
+      config: config,
+      transactions: const [],
+      categories: const {
+        'Bank Accounts': [],
+        'Credit Cards': ['Axis Flipkart', 'Axis Ace', 'Axis MyZone'],
+        'Wallets': [],
+        'Rewards': [],
+      },
+    );
+
+    expect(summary.totalCreditCardLimit, 150000);
   });
 }

@@ -1188,9 +1188,10 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
       final limitConfig = _config.creditCardLimits[card];
 
       if (summary != null) {
-        if (summary.isShared && summary.sharedGroupName != null) {
-          if (!countedGroups.contains(summary.sharedGroupName)) {
-            countedGroups.add(summary.sharedGroupName!);
+        if (summary.isShared && summary.sharedGroupName != null && summary.sharedGroupName!.trim().isNotEmpty) {
+          final groupKey = summary.sharedGroupName!.trim().toLowerCase();
+          if (!countedGroups.contains(groupKey)) {
+            countedGroups.add(groupKey);
             totalCreditLimit += summary.groupTotalLimit ?? summary.totalLimit;
             totalUsedLimit += summary.groupTotalUsed ?? summary.usedLimit;
             totalAvailableLimit += summary.availableLimit;
@@ -1201,9 +1202,20 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
           totalAvailableLimit += summary.availableLimit;
         }
       } else if (limitConfig != null) {
-        totalCreditLimit += limitConfig.totalLimit;
-        totalUsedLimit += limitConfig.initialUsedAmount;
-        totalAvailableLimit += (limitConfig.totalLimit - limitConfig.initialUsedAmount).clamp(0.0, double.infinity);
+        if (limitConfig.isShared && limitConfig.sharedGroupName != null && limitConfig.sharedGroupName!.trim().isNotEmpty) {
+          final groupKey = limitConfig.sharedGroupName!.trim().toLowerCase();
+          if (!countedGroups.contains(groupKey)) {
+            countedGroups.add(groupKey);
+            final gLimit = limitConfig.groupTotalLimit ?? limitConfig.totalLimit;
+            totalCreditLimit += gLimit;
+            totalUsedLimit += limitConfig.initialUsedAmount;
+            totalAvailableLimit += (gLimit - limitConfig.initialUsedAmount).clamp(0.0, double.infinity);
+          }
+        } else {
+          totalCreditLimit += limitConfig.totalLimit;
+          totalUsedLimit += limitConfig.initialUsedAmount;
+          totalAvailableLimit += (limitConfig.totalLimit - limitConfig.initialUsedAmount).clamp(0.0, double.infinity);
+        }
       }
     }
 

@@ -393,7 +393,21 @@ class LiveAccountBalanceSummary {
   double get totalWalletBalance => walletBalances.values.fold(0.0, (sum, b) => sum + b);
   double get totalRewardBalance => rewardBalances.values.fold(0.0, (sum, b) => sum + b);
   double get totalCreditCardUsed => creditCardSummaries.values.fold(0.0, (sum, c) => sum + c.usedLimit);
-  double get totalCreditCardLimit => creditCardSummaries.values.fold(0.0, (sum, c) => sum + c.totalLimit);
+  double get totalCreditCardLimit {
+    final Set<String> countedGroups = {};
+    double total = 0.0;
+    for (final c in creditCardSummaries.values) {
+      if (c.isShared && c.sharedGroupName != null && c.sharedGroupName!.trim().isNotEmpty) {
+        final key = c.sharedGroupName!.trim().toLowerCase();
+        if (countedGroups.add(key)) {
+          total += c.groupTotalLimit ?? c.totalLimit;
+        }
+      } else {
+        total += c.totalLimit;
+      }
+    }
+    return total;
+  }
   double get totalDueBills => dueBills.fold(0.0, (sum, b) => sum + b.remainingDue);
   double get totalUnbilledEmiPrincipal =>
       creditCardSummaries.values.fold(0.0, (sum, c) => sum + c.unbilledEmiPrincipal);
