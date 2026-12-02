@@ -6809,24 +6809,26 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
   Widget _buildJarAllocationCard(bool isDark, Color textPrimary, Color textSecondary) {
     final allocatedSum = _jarAllocations.fold(0.0, (sum, j) => sum + j.amount);
     final remaining = (_totalAmount - allocatedSum).clamp(0.0, double.infinity);
+    const emerald = Color(0xFF10B981);
+    final colors = AppThemeColors.of(context);
 
     return GlassContainer(
       padding: const EdgeInsets.all(14),
       borderRadius: BorderRadius.circular(22),
       blurSigma: 18,
-      borderColor: _isJarSectionEnabled ? const Color(0xFF10B981).withValues(alpha: 0.35) : null,
+      borderColor: _isJarSectionEnabled ? emerald.withValues(alpha: 0.35) : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              const Icon(Icons.savings_rounded, size: 17, color: Color(0xFF10B981)),
+              const Icon(Icons.savings_rounded, size: 17, color: emerald),
               const SizedBox(width: 6),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildFieldLabel('🏺 JAR ALLOCATION (OPTIONAL)', color: textSecondary),
+                    _buildFieldLabel('🏺 JAR ALLOCATION', color: textSecondary),
                     Text(
                       _isJarSectionEnabled
                           ? 'Allocated: ₹${IndianCurrency.formatSmart(allocatedSum)}${_totalAmount > 0 ? ' / ₹${IndianCurrency.formatSmart(_totalAmount)}' : ''}'
@@ -6836,9 +6838,39 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                   ],
                 ),
               ),
+              if (_isJarSectionEnabled) ...[
+                InkWell(
+                  onTap: _openQuickCreateJarDialog,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: emerald.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: emerald.withValues(alpha: 0.35)),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.create_new_folder_outlined, size: 13, color: emerald),
+                        SizedBox(width: 4),
+                        Text(
+                          'New Jar',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: emerald,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
               Switch.adaptive(
                 value: _isJarSectionEnabled,
-                activeTrackColor: const Color(0xFF10B981),
+                activeTrackColor: emerald,
                 onChanged: (val) {
                   setState(() {
                     _isJarSectionEnabled = val;
@@ -6858,25 +6890,51 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
             ],
           ),
           if (_isJarSectionEnabled) ...[
-            const SizedBox(height: 8),
-            if (_availableJars.isEmpty)
+            if (_availableJars.isEmpty) ...[
+              const SizedBox(height: 10),
               OutlinedButton.icon(
                 onPressed: _openQuickCreateJarDialog,
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('Create Your First Jar'),
-              )
-            else ...[
+                icon: const Icon(Icons.add_rounded, size: 18, color: emerald),
+                label: const Text('Create Your First Jar', style: TextStyle(color: emerald, fontWeight: FontWeight.w700)),
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide(color: emerald.withValues(alpha: 0.45)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ] else ...[
+              if (_jarAllocations.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 2, bottom: 6, right: 2),
+                    child: Text(
+                      '← Swipe to delete',
+                      style: TextStyle(fontSize: 10, color: Colors.grey.shade500),
+                    ),
+                  ),
+                )
+              else
+                const SizedBox(height: 8),
               ..._jarAllocations.asMap().entries.map((entry) {
                 final idx = entry.key;
                 final alloc = entry.value;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
+                return SwipeToDeleteWrapper(
+                  key: ValueKey('jar_row_${idx}_${alloc.jarId}'),
+                  borderRadius: BorderRadius.circular(14),
+                  margin: const EdgeInsets.only(bottom: 8),
+                  deleteToastMessage: 'Jar allocation removed',
+                  onDelete: () {
+                    setState(() {
+                      _jarAllocations.removeAt(idx);
+                    });
+                  },
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Expanded(
                         flex: 6,
                         child: SizedBox(
-                          height: 44,
+                          height: 46,
                           child: PopupSelectField(
                             key: ValueKey('jar_pick_${idx}_${alloc.jarId}'),
                             label: 'Jar',
@@ -6911,107 +6969,161 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                       const SizedBox(width: 8),
                       Expanded(
                         flex: 4,
-                        child: SizedBox(
-                          height: 44,
-                          child: InkWell(
-                            onTap: () {
-                              final ctrl = TextEditingController(
-                                text: alloc.amount > 0 ? alloc.amount.toStringAsFixed(2) : '',
-                              );
-                              CalculatorKeyboardSheet.openForController(
-                                context,
-                                ctrl,
-                                onApplied: () {
-                                  final parsed = double.tryParse(ctrl.text.trim()) ?? 0.0;
-                                  setState(() {
-                                    _jarAllocations[idx] = JarAllocation(
-                                      jarId: alloc.jarId,
-                                      jarName: alloc.jarName,
-                                      amount: parsed,
-                                    );
-                                  });
-                                },
-                              );
-                            },
-                            child: InputDecorator(
-                              decoration: InputDecoration(
-                                labelText: 'Amount (₹)',
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                isDense: true,
-                              ),
-                              child: Text(
-                                alloc.amount > 0 ? IndianCurrency.formatSmart(alloc.amount) : '0',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: textPrimary,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () {
+                            final ctrl = TextEditingController(
+                              text: alloc.amount > 0 ? alloc.amount.toStringAsFixed(2) : '',
+                            );
+                            CalculatorKeyboardSheet.openForController(
+                              context,
+                              ctrl,
+                              onApplied: () {
+                                final parsed = double.tryParse(ctrl.text.trim()) ?? 0.0;
+                                setState(() {
+                                  _jarAllocations[idx] = JarAllocation(
+                                    jarId: alloc.jarId,
+                                    jarName: alloc.jarName,
+                                    amount: parsed,
+                                  );
+                                });
+                              },
+                            );
+                          },
+                          child: Container(
+                            height: 46,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            decoration: BoxDecoration(
+                              color: colors.cardBg,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: colors.inputBorder, width: 1.0),
+                            ),
+                            child: Row(
+                              children: [
+                                Text(
+                                  '₹',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: textSecondary,
+                                  ),
                                 ),
-                              ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    alloc.amount > 0 ? IndianCurrency.formatSmart(alloc.amount) : '0',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: textPrimary,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                Icon(Icons.calculate_outlined, size: 15, color: textSecondary),
+                              ],
                             ),
                           ),
                         ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFFEF4444)),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () {
-                          setState(() {
-                            _jarAllocations.removeAt(idx);
-                          });
-                        },
                       ),
                     ],
                   ),
                 );
               }),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
+              const SizedBox(height: 2),
+              Row(
                 children: [
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      final usedIds = _jarAllocations.map((e) => e.jarId).toSet();
-                      final candidate = _availableJars.firstWhere(
-                        (j) => !usedIds.contains(j.id),
-                        orElse: () => _availableJars.first,
-                      );
-                      setState(() {
-                        _jarAllocations.add(
-                          JarAllocation(
-                            jarId: candidate.id,
-                            jarName: candidate.name,
-                            amount: remaining,
-                          ),
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () {
+                        final usedIds = _jarAllocations.map((e) => e.jarId).toSet();
+                        final candidate = _availableJars.firstWhere(
+                          (j) => !usedIds.contains(j.id),
+                          orElse: () => _availableJars.first,
                         );
-                      });
-                    },
-                    icon: const Icon(Icons.add_rounded, size: 16),
-                    label: const Text('Split to Jar', style: TextStyle(fontSize: 12)),
-                  ),
-                  if (remaining > 0.01 && _jarAllocations.isNotEmpty)
-                    TextButton.icon(
-                      onPressed: () {
                         setState(() {
-                          final last = _jarAllocations.last;
-                          _jarAllocations[_jarAllocations.length - 1] = JarAllocation(
-                            jarId: last.jarId,
-                            jarName: last.jarName,
-                            amount: last.amount + remaining,
+                          _jarAllocations.add(
+                            JarAllocation(
+                              jarId: candidate.id,
+                              jarName: candidate.name,
+                              amount: remaining,
+                            ),
                           );
                         });
                       },
-                      icon: const Icon(Icons.auto_fix_high_rounded, size: 15),
-                      label: Text(
-                        'Fill ₹${IndianCurrency.formatSmart(remaining)}',
-                        style: const TextStyle(fontSize: 12),
+                      child: Container(
+                        height: 38,
+                        decoration: BoxDecoration(
+                          gradient: colors.secondaryGradient,
+                          borderRadius: BorderRadius.circular(12),
+                          boxShadow: [
+                            BoxShadow(
+                              color: colors.secondaryGradStart.withValues(alpha: 0.22),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.call_split_rounded, size: 15, color: Colors.white),
+                            SizedBox(width: 6),
+                            Text(
+                              'Split to Jar',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  TextButton.icon(
-                    onPressed: _openQuickCreateJarDialog,
-                    icon: const Icon(Icons.create_new_folder_outlined, size: 15),
-                    label: const Text('New Jar', style: TextStyle(fontSize: 12)),
                   ),
+                  if (remaining > 0.01 && _jarAllocations.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () {
+                          setState(() {
+                            final last = _jarAllocations.last;
+                            _jarAllocations[_jarAllocations.length - 1] = JarAllocation(
+                              jarId: last.jarId,
+                              jarName: last.jarName,
+                              amount: last.amount + remaining,
+                            );
+                          });
+                        },
+                        child: Container(
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: emerald.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: emerald.withValues(alpha: 0.4)),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.auto_fix_high_rounded, size: 15, color: emerald),
+                              const SizedBox(width: 5),
+                              Text(
+                                'Fill ₹${IndianCurrency.formatSmart(remaining)}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: emerald,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ],
