@@ -41,7 +41,8 @@ void main() {
     await tester.tap(find.byTooltip('Command Hub'));
     await tester.pumpAndSettle();
     expect(find.text('Command Hub'), findsOneWidget);
-    expect(find.text('QUICK ACCESS'), findsOneWidget);
+    expect(find.text('QUICK ACCESS'), findsNothing);
+    expect(find.text('WORKSPACES'), findsOneWidget);
     expect(find.text('LIQUID WEALTH SNAPSHOT'), findsNothing);
     expect(find.text('Borrowers History'), findsOneWidget);
     expect(find.text('Balances & Limits'), findsOneWidget);

@@ -86,10 +86,17 @@ class _OtherInputDialogState extends State<_OtherInputDialog> {
                 hintText: widget.hint,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 isDense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                suffixIconConstraints: const BoxConstraints(minWidth: 42, minHeight: 38),
                 suffixIcon: widget.showContactPicker
-                    ? IconButton(
-                        icon: const Icon(Icons.contacts_rounded, size: 20, color: Color(0xFF6366F1)),
-                        tooltip: 'Pick from Contacts',
+                    ? Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.contacts_rounded, size: 18, color: Color(0xFF6366F1)),
+                          tooltip: 'Pick from Contacts',
                         onPressed: () async {
                           try {
                             final contact = await FlutterContacts.native.showPicker();
@@ -103,6 +110,7 @@ class _OtherInputDialogState extends State<_OtherInputDialog> {
                             }
                           } catch (_) {}
                         },
+                        ),
                       )
                     : null,
               ),

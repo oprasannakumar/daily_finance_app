@@ -98,17 +98,19 @@ class _WorkspaceHubScreenState extends State<WorkspaceHubScreen> {
           ),
           title: Row(
             children: [
-              GradientText(
-                'Command Hub',
-                gradient: LinearGradient(
-                  colors: isDark
-                      ? [colors.purpleAccent, colors.secondaryGradStart]
-                      : [colors.heroGradStart, colors.primaryGradEnd],
-                ),
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
+              Flexible(
+                child: GradientText(
+                  'Command Hub',
+                  gradient: LinearGradient(
+                    colors: isDark
+                        ? [colors.purpleAccent, colors.secondaryGradStart]
+                        : [colors.heroGradStart, colors.primaryGradEnd],
+                  ),
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -138,53 +140,7 @@ class _WorkspaceHubScreenState extends State<WorkspaceHubScreen> {
           child: ListView(
             padding: EdgeInsets.fromLTRB(16, 14, 16, 24 + widget.bottomContentPadding),
             children: [
-              // 1. Primary Quick Access Cards (replacing Liquid Wealth Snapshot - Item #26)
-              Text(
-                'QUICK ACCESS',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.9,
-                  color: colors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _BentoToolCard(
-                      title: 'Borrowers History',
-                      subtitle: 'Loans & splits',
-                      icon: Icons.people_alt_rounded,
-                      gradientColors: const [Color(0xFF0F766E), Color(0xFF14B8A6)],
-                      onTap: () => _open('Borrowers'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _BentoToolCard(
-                      title: 'Balances & Limits',
-                      subtitle: 'Banks, cards, cash',
-                      icon: Icons.account_balance_wallet_rounded,
-                      gradientColors: const [Color(0xFF2563EB), Color(0xFF06B6D4)],
-                      onTap: () => _open('Balances'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _BentoToolCard(
-                      title: 'History',
-                      subtitle: 'All transactions',
-                      icon: Icons.receipt_long_rounded,
-                      gradientColors: const [Color(0xFFEC4899), Color(0xFFF43F5E)],
-                      onTap: () => _open('History'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-
-              // 2. Bento Workspace Grid
+              // 1. Bento Workspace Grid (2 blocks per row)
               Text(
                 'WORKSPACES',
                 style: TextStyle(
@@ -211,6 +167,27 @@ class _WorkspaceHubScreenState extends State<WorkspaceHubScreen> {
                     onTap: () => _open('Dashboard'),
                   ),
                   _BentoToolCard(
+                    title: 'Balances & Limits',
+                    subtitle: 'Banks, cards, cash',
+                    icon: Icons.account_balance_wallet_rounded,
+                    gradientColors: const [Color(0xFF2563EB), Color(0xFF06B6D4)],
+                    onTap: () => _open('Balances'),
+                  ),
+                  _BentoToolCard(
+                    title: 'History',
+                    subtitle: 'All transactions',
+                    icon: Icons.receipt_long_rounded,
+                    gradientColors: const [Color(0xFFEC4899), Color(0xFFF43F5E)],
+                    onTap: () => _open('History'),
+                  ),
+                  _BentoToolCard(
+                    title: 'Borrowers History',
+                    subtitle: 'Loans & splits',
+                    icon: Icons.people_alt_rounded,
+                    gradientColors: const [Color(0xFF0F766E), Color(0xFF14B8A6)],
+                    onTap: () => _open('Borrowers'),
+                  ),
+                  _BentoToolCard(
                     title: 'Invoice Studio',
                     subtitle: '$_invoiceCount saved · OCR + AI',
                     icon: Icons.document_scanner_rounded,
@@ -225,13 +202,6 @@ class _WorkspaceHubScreenState extends State<WorkspaceHubScreen> {
                     onTap: () => _open('EMIs'),
                   ),
                   _BentoToolCard(
-                    title: 'Jars & Funds',
-                    subtitle: 'Earmarked & pooled funds',
-                    icon: Icons.savings_rounded,
-                    gradientColors: const [Color(0xFF10B981), Color(0xFF06B6D4)],
-                    onTap: () => _open('Jars'),
-                  ),
-                  _BentoToolCard(
                     title: 'Parameters',
                     subtitle: 'Categories, banks & cards',
                     icon: Icons.tune_rounded,
@@ -244,6 +214,13 @@ class _WorkspaceHubScreenState extends State<WorkspaceHubScreen> {
                     icon: Icons.bookmarks_rounded,
                     gradientColors: const [Color(0xFFF59E0B), Color(0xFFFF5C38)],
                     onTap: () => _open('Templates'),
+                  ),
+                  _BentoToolCard(
+                    title: 'Jars & Funds',
+                    subtitle: 'Earmarked & pooled funds',
+                    icon: Icons.savings_rounded,
+                    gradientColors: const [Color(0xFF10B981), Color(0xFF06B6D4)],
+                    onTap: () => _open('Jars'),
                   ),
                   _BentoToolCard(
                     title: 'Vault',

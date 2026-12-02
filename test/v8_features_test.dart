@@ -3,6 +3,7 @@ import 'package:daily_finance_app/models/jar_model.dart';
 import 'package:daily_finance_app/models/transaction_model.dart';
 import 'package:daily_finance_app/screens/jars_screen.dart';
 import 'package:daily_finance_app/screens/transaction_form_screen.dart';
+import 'package:daily_finance_app/screens/workspace_hub_screen.dart';
 import 'package:daily_finance_app/services/google_sheets_service.dart';
 import 'package:daily_finance_app/services/quick_nav_controller.dart';
 import 'package:daily_finance_app/services/storage_service.dart';
@@ -282,5 +283,43 @@ void main() {
     expect(find.text('Flight booking'), findsOneWidget);
     expect(find.textContaining('Allocated: ₹500'), findsOneWidget);
     expect(find.text('Vacation Jar'), findsOneWidget);
+  });
+
+  testWidgets('WorkspaceHubScreen hides QUICK ACCESS and orders all 10 workspaces in 2-column grid', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: WorkspaceHubScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('QUICK ACCESS'), findsNothing);
+    expect(find.text('WORKSPACES'), findsOneWidget);
+
+    final expectedOrder = [
+      'Financial Health',
+      'Balances & Limits',
+      'History',
+      'Borrowers History',
+      'Invoice Studio',
+      'EMIs & Recurring',
+      'Parameters',
+      'Saved Templates',
+      'Jars & Funds',
+      'Vault',
+    ];
+    for (final title in expectedOrder) {
+      expect(find.text(title), findsOneWidget);
+    }
+    for (int i = 0; i < expectedOrder.length - 1; i++) {
+      final a = tester.getTopLeft(find.text(expectedOrder[i]));
+      final b = tester.getTopLeft(find.text(expectedOrder[i + 1]));
+      expect(a.dy < b.dy || (a.dy == b.dy && a.dx < b.dx), isTrue,
+          reason: '${expectedOrder[i]} should appear before ${expectedOrder[i + 1]}');
+    }
   });
 }
