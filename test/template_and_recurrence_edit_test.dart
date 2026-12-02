@@ -242,10 +242,8 @@ void main() {
     expect(find.text('Paused Gym Fee'), findsOneWidget);
     expect(find.textContaining('· Paused'), findsOneWidget);
 
-    // Toggle pause on Gym fee via its popup menu ('Resume Rule')
-    await tester.tap(find.byType(PopupMenuButton<String>).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Resume Rule'));
+    // Toggle pause on Gym fee via its direct Resume button
+    await tester.tap(find.byIcon(Icons.play_circle_fill_rounded).first);
     await tester.pumpAndSettle();
 
     // Now Gym fee is ACTIVE and past date, so it should be due!

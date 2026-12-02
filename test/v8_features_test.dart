@@ -1,6 +1,7 @@
 import 'package:daily_finance_app/models/account_balance_model.dart';
 import 'package:daily_finance_app/models/jar_model.dart';
 import 'package:daily_finance_app/models/transaction_model.dart';
+import 'package:daily_finance_app/screens/emi_manager_screen.dart';
 import 'package:daily_finance_app/screens/jars_screen.dart';
 import 'package:daily_finance_app/screens/transaction_form_screen.dart';
 import 'package:daily_finance_app/screens/workspace_hub_screen.dart';
@@ -321,5 +322,42 @@ void main() {
       expect(a.dy < b.dy || (a.dy == b.dy && a.dx < b.dx), isTrue,
           reason: '${expectedOrder[i]} should appear before ${expectedOrder[i + 1]}');
     }
+  });
+
+  testWidgets('EmiManagerScreen recurring tab shows top hints and pause/resume button instead of 3-dots', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await StorageService.instance.saveAllRecurringTransactions([
+      RecurringTransaction(
+        id: 'rec-ui-1',
+        narration: 'Netflix Plan',
+        purpose: 'Entertainment',
+        spentFor: 'Self',
+        flow: 'Withdraw',
+        totalAmount: 649,
+        frequency: 'Monthly',
+        nextDueDate: DateTime(2026, 12, 10),
+        breakdowns: [PaymentBreakdown(paymentType: 'Card', account: 'HDFC', amount: 649)],
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: EmiManagerScreen(initialTabIndex: 1),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Netflix Plan'), findsOneWidget);
+    expect(find.textContaining('Swipe left to delete'), findsOneWidget);
+    expect(find.byIcon(Icons.more_vert_rounded), findsNothing);
+    expect(find.byIcon(Icons.pause_circle_filled_rounded), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.pause_circle_filled_rounded));
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.play_circle_fill_rounded), findsOneWidget);
   });
 }

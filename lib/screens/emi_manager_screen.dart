@@ -734,13 +734,28 @@ class _EmiManagerScreenState extends State<EmiManagerScreen> with SingleTickerPr
       );
     }
 
-    return RefreshIndicator(
-      color: coral,
-      onRefresh: _loadRecurrings,
-      child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-        itemCount: _recurrings.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 10),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+          child: Text(
+            'Swipe left to delete • Swipe right to edit • Tap to load • ⏸/▶ Pause/Resume',
+            style: TextStyle(
+              fontSize: 11,
+              color: textSecondary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            color: coral,
+            onRefresh: _loadRecurrings,
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
+              itemCount: _recurrings.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 10),
         itemBuilder: (_, idx) {
           final r = _recurrings[idx];
           return SwipeToDeleteWrapper(
@@ -806,29 +821,18 @@ class _EmiManagerScreenState extends State<EmiManagerScreen> with SingleTickerPr
                       '₹${IndianCurrency.formatSmart(r.totalAmount)}',
                       style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: coral),
                     ),
-                    PopupMenuButton<String>(
-                      icon: Icon(Icons.more_vert_rounded, size: 19, color: textSecondary),
-                      onSelected: (action) async {
-                        if (action == 'load') {
-                          QuickNavController.instance.pendingRecurring.value = (recurring: r, isForEdit: false);
-                          QuickNavController.instance.navigateTo('Entry');
-                        } else if (action == 'edit') {
-                          QuickNavController.instance.pendingRecurring.value = (recurring: r, isForEdit: true);
-                          QuickNavController.instance.navigateTo('Entry');
-                        } else if (action == 'pause') {
-                          await _storage.saveRecurringTransaction(r.copyWith(isPaused: !r.isPaused));
-                          await _loadRecurrings();
-                        } else if (action == 'delete') {
-                          await _storage.deleteRecurringTransaction(r.id);
-                          await _loadRecurrings();
-                        }
+                    const SizedBox(width: 4),
+                    IconButton(
+                      icon: Icon(
+                        r.isPaused ? Icons.play_circle_fill_rounded : Icons.pause_circle_filled_rounded,
+                        size: 24,
+                        color: r.isPaused ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
+                      ),
+                      tooltip: r.isPaused ? 'Resume Rule' : 'Pause Rule',
+                      onPressed: () async {
+                        await _storage.saveRecurringTransaction(r.copyWith(isPaused: !r.isPaused));
+                        await _loadRecurrings();
                       },
-                      itemBuilder: (_) => [
-                        const PopupMenuItem(value: 'load', child: Text('Load into Form')),
-                        const PopupMenuItem(value: 'edit', child: Text('Edit Rule')),
-                        PopupMenuItem(value: 'pause', child: Text(r.isPaused ? 'Resume Rule' : 'Pause Rule')),
-                        const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
-                      ],
                     ),
                   ],
                 ),
@@ -836,7 +840,10 @@ class _EmiManagerScreenState extends State<EmiManagerScreen> with SingleTickerPr
             ),
           );
         },
-      ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
