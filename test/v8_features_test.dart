@@ -1,9 +1,11 @@
 import 'package:daily_finance_app/models/account_balance_model.dart';
 import 'package:daily_finance_app/models/jar_model.dart';
 import 'package:daily_finance_app/models/transaction_model.dart';
+import 'package:daily_finance_app/screens/account_balances_screen.dart';
 import 'package:daily_finance_app/screens/emi_manager_screen.dart';
 import 'package:daily_finance_app/screens/jars_screen.dart';
 import 'package:daily_finance_app/screens/transaction_form_screen.dart';
+import 'package:daily_finance_app/screens/vault_screen.dart';
 import 'package:daily_finance_app/screens/workspace_hub_screen.dart';
 import 'package:daily_finance_app/services/google_sheets_service.dart';
 import 'package:daily_finance_app/services/quick_nav_controller.dart';
@@ -359,5 +361,60 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byIcon(Icons.play_circle_fill_rounded), findsOneWidget);
+  });
+
+  testWidgets('AccountBalancesScreen shows search bar except on Cash In Hand and filters accounts', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await StorageService.instance.saveCategoryAccounts({
+      'Bank Accounts': ['HDFC Bank', 'SBI Savings'],
+      'Credit Cards': ['Axis Ace'],
+      'Wallets': ['Paytm'],
+      'Rewards': ['Amazon Pay'],
+    });
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: AccountBalancesScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Search accounts...'), findsOneWidget);
+    expect(find.text('HDFC Bank'), findsOneWidget);
+    expect(find.text('SBI Savings'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, 'HDFC');
+    await tester.pumpAndSettle();
+    expect(find.text('HDFC Bank'), findsOneWidget);
+    expect(find.text('SBI Savings'), findsNothing);
+
+    await tester.tap(find.text('Cash In Hand'));
+    await tester.pumpAndSettle();
+    expect(find.text('Search accounts...'), findsNothing);
+  });
+
+  testWidgets('VaultScreen new form uses Title / Label as placeholder instead of pre-filled text', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: VaultScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.add_rounded).first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Design Vault Form'), findsOneWidget);
+    final fields = tester.widgetList<TextField>(find.byType(TextField)).toList();
+    final firstFieldCtrl = fields[1].controller!;
+    expect(firstFieldCtrl.text, isEmpty);
+    expect(fields[1].decoration?.hintText, 'Title / Label');
   });
 }

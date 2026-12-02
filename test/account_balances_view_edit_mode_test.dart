@@ -62,8 +62,9 @@ void main() {
     expect(find.text('Edit'), findsOneWidget);
     expect(find.text('Edit Balances & Limits'), findsOneWidget);
 
-    // Opening Balance TextFields should NOT be visible in View Mode
-    expect(find.byType(TextField), findsNothing);
+    // Only the search TextField should be visible in View Mode (no opening balance TextFields)
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('Search accounts...'), findsOneWidget);
 
     // 2. Tap 'Edit' to enter EDIT MODE
     await tester.tap(find.text('Edit'));
@@ -76,8 +77,8 @@ void main() {
     expect(find.text('Save'), findsOneWidget);
     expect(find.text('Save Balances & Limits'), findsOneWidget);
 
-    // TextFields are now visible for editing
-    expect(find.byType(TextField), findsWidgets);
+    // Opening balance TextFields are now visible for editing
+    expect(find.byType(TextField).evaluate().length, greaterThan(1));
 
     // 3. Tap 'Cancel' to return to VIEW MODE
     await tester.tap(find.text('Cancel'));
@@ -87,7 +88,7 @@ void main() {
     expect(find.text('Balances & Limits'), findsOneWidget);
     expect(find.text('Available balances & limits overview'), findsOneWidget);
     expect(find.text('Edit'), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
 
     // 4. Test Tab Switching in View Mode
     // Switch to Credit Cards Tab

@@ -833,7 +833,7 @@ class _VaultFormBuilderPageState extends State<_VaultFormBuilderPage> {
         : <VaultFieldDef>[
             VaultFieldDef(
               id: 'f_${DateTime.now().millisecondsSinceEpoch}',
-              label: 'Title / Label',
+              label: '',
               type: 'Text',
             ),
           ];
@@ -966,7 +966,7 @@ class _VaultFormBuilderPageState extends State<_VaultFormBuilderPage> {
                           child: TextField(
                             controller: _labelCtrls[f.id],
                             decoration: InputDecoration(
-                              hintText: 'Field label',
+                              hintText: idx == 0 ? 'Title / Label' : 'Field label',
                               border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                               isDense: true,
                               contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),

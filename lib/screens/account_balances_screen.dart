@@ -59,13 +59,23 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
   final Map<String, TextEditingController> _walletControllers = {};
   final Map<String, TextEditingController> _rewardControllers = {};
   List<CashAuditRecord> _cashAudits = [];
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+  int _activeTabIndex = 0;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 5, vsync: this);
+    _tabController.addListener(_onTabChanged);
     _storage.emiPlansNotifier.addListener(_onEmiPlansChanged);
     _loadInitialData();
+  }
+
+  void _onTabChanged() {
+    if (_tabController.index != _activeTabIndex && mounted) {
+      setState(() => _activeTabIndex = _tabController.index);
+    }
   }
 
   void _onEmiPlansChanged() {
@@ -76,6 +86,8 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
 
   @override
   void dispose() {
+    _tabController.removeListener(_onTabChanged);
+    _searchController.dispose();
     _storage.emiPlansNotifier.removeListener(_onEmiPlansChanged);
     _tabController.dispose();
     for (final c in _bankControllers.values) {
@@ -746,6 +758,45 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                       ],
                     ),
                   ),
+                if (_activeTabIndex != 2)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 2),
+                    child: TextField(
+                      controller: _searchController,
+                      onChanged: (val) => setState(() => _searchQuery = val),
+                      decoration: InputDecoration(
+                        hintText: 'Search accounts...',
+                        prefixIcon: Icon(Icons.search_rounded, size: 20, color: textSecondary),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: Icon(Icons.close_rounded, size: 18, color: textSecondary),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        filled: true,
+                        fillColor: isDark
+                            ? Colors.white.withValues(alpha: 0.06)
+                            : Colors.white.withValues(alpha: 0.78),
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(color: borderColor),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(color: borderColor),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(color: primaryColor, width: 1.4),
+                        ),
+                      ),
+                    ),
+                  ),
                 Expanded(
                   child: TabBarView(
                     controller: _tabController,
@@ -772,6 +823,29 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                   _buildBottomBar(primaryColor, isDark),
               ],
             ),
+      ),
+    );
+  }
+
+  List<String> _filterAccounts(List<String> items) {
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return items;
+    return items.where((name) => name.toLowerCase().contains(q)).toList();
+  }
+
+  Widget _buildNoSearchResultsCard(Color cardBg, Color borderColor, Color textSecondary) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor),
+      ),
+      child: Center(
+        child: Text(
+          'No accounts matching "$_searchQuery"',
+          style: TextStyle(color: textSecondary, fontSize: 13),
+        ),
       ),
     );
   }
@@ -933,8 +1007,10 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                 ),
               ),
             )
+          else if (_filterAccounts(bankList).isEmpty)
+            _buildNoSearchResultsCard(cardBg, borderColor, textSecondary)
           else
-            ...bankList.map((acc) {
+            ..._filterAccounts(bankList).map((acc) {
               final liveBal = _liveSummary?.bankBalances[acc] ?? (_config.bankOpeningBalances[acc] ?? 0.0);
               final openingBal = _config.bankOpeningBalances[acc] ?? 0.0;
               final diff = liveBal - openingBal;
@@ -1071,8 +1147,11 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
           ],
         ),
         const SizedBox(height: 6),
-        ...bankList.map((acc) {
-          final liveBal = _liveSummary?.bankBalances[acc];
+        if (bankList.isNotEmpty && _filterAccounts(bankList).isEmpty)
+          _buildNoSearchResultsCard(cardBg, borderColor, textSecondary)
+        else
+          ..._filterAccounts(bankList).map((acc) {
+            final liveBal = _liveSummary?.bankBalances[acc];
           return Container(
             margin: const EdgeInsets.only(bottom: 10),
             padding: const EdgeInsets.all(12),
@@ -1527,8 +1606,10 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                 ),
               ),
             )
+          else if (_filterAccounts(ccList).isEmpty)
+            _buildNoSearchResultsCard(cardBg, borderColor, textSecondary)
           else
-            ...ccList.map((card) {
+            ..._filterAccounts(ccList).map((card) {
               final liveSummary = _liveSummary?.creditCardSummaries[card];
               final configLimit = _config.creditCardLimits[card];
 
@@ -2064,8 +2145,11 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
           ],
         ),
         const SizedBox(height: 6),
-        ...ccList.map((card) {
-          final liveSummary = _liveSummary?.creditCardSummaries[card];
+        if (ccList.isNotEmpty && _filterAccounts(ccList).isEmpty)
+          _buildNoSearchResultsCard(cardBg, borderColor, textSecondary)
+        else
+          ..._filterAccounts(ccList).map((card) {
+            final liveSummary = _liveSummary?.creditCardSummaries[card];
           final isShared = _ccIsShared[card] ?? false;
           final currentTotal = double.tryParse(_ccTotalControllers[card]?.text.trim() ?? '') ?? 0.0;
           final currentUsed = double.tryParse(_ccUsedControllers[card]?.text.trim() ?? '') ?? 0.0;
@@ -2748,10 +2832,14 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Cash Denominations (3 × 3 Grid)',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: textSecondary),
+              Expanded(
+                child: Text(
+                  'Cash Denominations (3 × 3 Grid)',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: textSecondary),
+                ),
               ),
+              const SizedBox(width: 8),
               Text(
                 'Pull to refresh ⟳',
                 style: TextStyle(fontSize: 11.5, color: textSecondary),
@@ -3267,8 +3355,10 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                 ),
               ),
             )
+          else if (_filterAccounts(walletList).isEmpty)
+            _buildNoSearchResultsCard(cardBg, borderColor, textSecondary)
           else
-            ...walletList.map((acc) {
+            ..._filterAccounts(walletList).map((acc) {
               final liveBal = _liveSummary?.walletBalances[acc] ?? (_config.walletOpeningBalances[acc] ?? 0.0);
               final openingBal = _config.walletOpeningBalances[acc] ?? 0.0;
               final diff = liveBal - openingBal;
@@ -3405,8 +3495,11 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
           ],
         ),
         const SizedBox(height: 6),
-        ...walletList.map((acc) {
-          final liveBal = _liveSummary?.walletBalances[acc];
+        if (walletList.isNotEmpty && _filterAccounts(walletList).isEmpty)
+          _buildNoSearchResultsCard(cardBg, borderColor, textSecondary)
+        else
+          ..._filterAccounts(walletList).map((acc) {
+            final liveBal = _liveSummary?.walletBalances[acc];
           return Container(
             margin: const EdgeInsets.only(bottom: 10),
             padding: const EdgeInsets.all(12),
@@ -3655,8 +3748,10 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                 ),
               ),
             )
+          else if (_filterAccounts(rewardList).isEmpty)
+            _buildNoSearchResultsCard(cardBg, borderColor, textSecondary)
           else
-            ...rewardList.map((acc) {
+            ..._filterAccounts(rewardList).map((acc) {
               final liveBal = _liveSummary?.rewardBalances[acc] ?? (_config.rewardOpeningBalances[acc] ?? 0.0);
               final openingBal = _config.rewardOpeningBalances[acc] ?? 0.0;
               final diff = liveBal - openingBal;
@@ -3793,8 +3888,11 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
           ],
         ),
         const SizedBox(height: 6),
-        ...rewardList.map((acc) {
-          final liveBal = _liveSummary?.rewardBalances[acc];
+        if (rewardList.isNotEmpty && _filterAccounts(rewardList).isEmpty)
+          _buildNoSearchResultsCard(cardBg, borderColor, textSecondary)
+        else
+          ..._filterAccounts(rewardList).map((acc) {
+            final liveBal = _liveSummary?.rewardBalances[acc];
           return Container(
             margin: const EdgeInsets.only(bottom: 10),
             padding: const EdgeInsets.all(12),
