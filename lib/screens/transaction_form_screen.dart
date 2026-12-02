@@ -1349,8 +1349,6 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         if (query.isEmpty) {
           _matchingTemplates = [];
       _matchingRecurrings = [];
-      _jarAllocations = [];
-      _isJarSectionEnabled = false;
       _editingSettledReferenceId = null;
       _editingSettledByReferenceId = null;
           _matchingRecurrings = [];
@@ -1937,8 +1935,6 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
 
       _matchingTemplates = [];
       _matchingRecurrings = [];
-      _jarAllocations = [];
-      _isJarSectionEnabled = false;
       _editingSettledReferenceId = null;
       _editingSettledByReferenceId = null;
     });

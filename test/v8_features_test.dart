@@ -2,7 +2,9 @@ import 'package:daily_finance_app/models/account_balance_model.dart';
 import 'package:daily_finance_app/models/jar_model.dart';
 import 'package:daily_finance_app/models/transaction_model.dart';
 import 'package:daily_finance_app/screens/jars_screen.dart';
+import 'package:daily_finance_app/screens/transaction_form_screen.dart';
 import 'package:daily_finance_app/services/google_sheets_service.dart';
+import 'package:daily_finance_app/services/quick_nav_controller.dart';
 import 'package:daily_finance_app/services/storage_service.dart';
 import 'package:daily_finance_app/widgets/other_input_dialog.dart';
 import 'package:flutter/material.dart';
@@ -239,5 +241,46 @@ void main() {
     );
 
     expect(summary.totalCreditCardLimit, 150000);
+  });
+
+  testWidgets('Editing a jar-tagged transaction loads its jar allocation into TransactionFormScreen', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await StorageService.instance.saveAllJars([
+      JarDefinition(id: 'jar-1', name: 'Vacation Jar', openingBalance: 0, targetAmount: 5000),
+    ], triggerBackup: false);
+
+    final tx = FinanceTransaction(
+      date: DateTime(2026, 12, 2),
+      narration: 'Flight booking',
+      invoice: '',
+      purpose: 'Travel',
+      spentFor: 'Self',
+      flow: 'Withdraw',
+      totalAmount: 500,
+      breakdowns: [
+        PaymentBreakdown(paymentType: 'UPI', account: 'HDFC', amount: 500),
+      ],
+      referenceId: 'REF-JAR-EDIT-1',
+      jarAllocations: [
+        const JarAllocation(jarId: 'jar-1', jarName: 'Vacation Jar', amount: 500),
+      ],
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: TransactionFormScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    QuickNavController.instance.requestEditTransactions([tx]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Flight booking'), findsOneWidget);
+    expect(find.textContaining('Allocated: ₹500'), findsOneWidget);
+    expect(find.text('Vacation Jar'), findsOneWidget);
   });
 }
