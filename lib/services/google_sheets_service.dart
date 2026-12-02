@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../models/account_balance_model.dart';
 import '../models/emi_plan_model.dart';
 import '../models/invoice_model.dart';
+import '../models/jar_model.dart';
 import '../models/transaction_model.dart';
 import 'google_auth_service.dart';
 import 'storage_service.dart';
@@ -3069,6 +3070,10 @@ class GoogleSheetsService {
       final templates = await storage.getTemplates();
       final recurring = await storage.getRecurringTransactions();
       final balanceConfig = await storage.getAccountBalanceConfig();
+      final jars = await storage.getJars(includeArchived: true);
+      final jarAllocationsByRef = await storage.getJarAllocationsByRef();
+      final vaultTemplates = await storage.getVaultTemplatesJson();
+      final vaultRecords = await storage.getVaultRecordsJson();
 
       final nowStr = DateFormat('dd/MMM/yyyy HH:mm:ss').format(DateTime.now());
       final List<List<dynamic>> rows = [];
@@ -3124,6 +3129,51 @@ class GoogleSheetsService {
         jsonEncode(balanceConfig.toJson()),
         nowStr,
       ]);
+
+      // 7. Jars
+      for (final j in jars) {
+        rows.add([
+          'Jar',
+          j.name,
+          'Opening: ₹${j.openingBalance}${j.isArchived ? ' (Archived)' : ''}',
+          jsonEncode(j.toJson()),
+          nowStr,
+        ]);
+      }
+
+      // 8. Jar Allocations (by Transaction Reference ID)
+      for (final entry in jarAllocationsByRef.entries) {
+        if (entry.value.isEmpty) continue;
+        rows.add([
+          'Jar Allocation',
+          entry.key,
+          entry.value.map((a) => '${a.jarName}: ₹${a.amount}').join(', '),
+          jsonEncode(entry.value.map((a) => a.toJson()).toList()),
+          nowStr,
+        ]);
+      }
+
+      // 9. Vault Templates
+      for (final vt in vaultTemplates) {
+        rows.add([
+          'Vault Template',
+          vt['id']?.toString() ?? '',
+          vt['title']?.toString() ?? 'Vault Form',
+          jsonEncode(vt),
+          nowStr,
+        ]);
+      }
+
+      // 10. Vault Records
+      for (final vr in vaultRecords) {
+        rows.add([
+          'Vault Record',
+          vr['id']?.toString() ?? '',
+          vr['templateId']?.toString() ?? '',
+          jsonEncode(vr),
+          nowStr,
+        ]);
+      }
 
       // Clear previous rows starting from row 2
       final clearUrl = Uri.parse(
@@ -3363,6 +3413,10 @@ class GoogleSheetsService {
           final List<TransactionTemplate> templates = [];
           final List<RecurringTransaction> recurring = [];
           AccountBalanceConfig? balanceConfig;
+          final List<JarDefinition> jars = [];
+          final Map<String, List<JarAllocation>> jarAllocationsByRef = {};
+          final List<Map<String, dynamic>> vaultTemplates = [];
+          final List<Map<String, dynamic>> vaultRecords = [];
 
           for (final r in rows) {
             if (r is! List || r.isEmpty) continue;
@@ -3418,6 +3472,47 @@ class GoogleSheetsService {
                   }
                 } catch (_) {}
               }
+            } else if (type == 'Jar') {
+              if (jsonPayload.isNotEmpty) {
+                try {
+                  final decoded = jsonDecode(jsonPayload);
+                  if (decoded is Map<String, dynamic>) {
+                    jars.add(JarDefinition.fromJson(decoded));
+                  }
+                } catch (_) {}
+              }
+            } else if (type == 'Jar Allocation') {
+              if (key.isNotEmpty && jsonPayload.isNotEmpty) {
+                try {
+                  final decoded = jsonDecode(jsonPayload);
+                  if (decoded is List) {
+                    final allocs = decoded
+                        .map((e) => JarAllocation.fromJson(Map<String, dynamic>.from(e as Map)))
+                        .toList();
+                    if (allocs.isNotEmpty) {
+                      jarAllocationsByRef[key] = allocs;
+                    }
+                  }
+                } catch (_) {}
+              }
+            } else if (type == 'Vault Template') {
+              if (jsonPayload.isNotEmpty) {
+                try {
+                  final decoded = jsonDecode(jsonPayload);
+                  if (decoded is Map) {
+                    vaultTemplates.add(Map<String, dynamic>.from(decoded));
+                  }
+                } catch (_) {}
+              }
+            } else if (type == 'Vault Record') {
+              if (jsonPayload.isNotEmpty) {
+                try {
+                  final decoded = jsonDecode(jsonPayload);
+                  if (decoded is Map) {
+                    vaultRecords.add(Map<String, dynamic>.from(decoded));
+                  }
+                } catch (_) {}
+              }
             }
           }
 
@@ -3429,6 +3524,18 @@ class GoogleSheetsService {
           if (recurring.isNotEmpty) await storage.saveAllRecurringTransactions(recurring);
           if (balanceConfig != null && balanceConfig.isConfigured) {
             await storage.saveAccountBalanceConfig(balanceConfig);
+          }
+          if (jars.isNotEmpty) {
+            await storage.saveAllJars(jars, triggerBackup: false);
+          }
+          if (jarAllocationsByRef.isNotEmpty) {
+            await storage.applyRestoredJarAllocations(jarAllocationsByRef);
+          }
+          if (vaultTemplates.isNotEmpty) {
+            await storage.saveVaultTemplatesJson(vaultTemplates, triggerBackup: false);
+          }
+          if (vaultRecords.isNotEmpty) {
+            await storage.saveVaultRecordsJson(vaultRecords, triggerBackup: false);
           }
           restoredConfigSheet = true;
         }

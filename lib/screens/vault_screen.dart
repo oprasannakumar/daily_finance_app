@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../widgets/app_top_bar_controls.dart';
 import '../widgets/glass_surface.dart';
@@ -109,6 +110,13 @@ class _VaultScreenState extends State<VaultScreen> {
   void initState() {
     super.initState();
     _loadVault();
+    StorageService.instance.vaultNotifier.addListener(_loadVault);
+  }
+
+  @override
+  void dispose() {
+    StorageService.instance.vaultNotifier.removeListener(_loadVault);
+    super.dispose();
   }
 
   Future<void> _loadVault() async {
@@ -143,6 +151,7 @@ class _VaultScreenState extends State<VaultScreen> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_templatesKey, jsonEncode(_templates.map((t) => t.toJson()).toList()));
     await prefs.setString(_recordsKey, jsonEncode(_records.map((r) => r.toJson()).toList()));
+    StorageService.instance.triggerConfigBackup();
   }
 
   IconData _iconForType(String type) {

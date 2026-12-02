@@ -150,4 +150,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Current Jar Balance'), findsOneWidget);
   });
+
+  test('StorageService persists and restores Jar allocations and Vault JSON payloads', () async {
+    await StorageService.instance.saveAllJars([
+      JarDefinition(id: 'j-sync', name: 'Corpus Fund', openingBalance: 5000),
+    ], triggerBackup: false);
+    await StorageService.instance.saveVaultTemplatesJson([
+      {'id': 'vt1', 'title': 'Bank Logins', 'fields': []},
+    ], triggerBackup: false);
+    await StorageService.instance.saveVaultRecordsJson([
+      {'id': 'vr1', 'templateId': 'vt1', 'values': {'f1': 'HDFC'}, 'createdAt': '2026-12-02T15:00:00.000'},
+    ], triggerBackup: false);
+    await StorageService.instance.applyRestoredJarAllocations({
+      'REF-TEST-1': [
+        const JarAllocation(jarId: 'j-sync', jarName: 'Corpus Fund', amount: 1500),
+      ],
+    });
+
+    final jars = await StorageService.instance.getJars();
+    final allocs = await StorageService.instance.getJarAllocationsByRef();
+    final vt = await StorageService.instance.getVaultTemplatesJson();
+    final vr = await StorageService.instance.getVaultRecordsJson();
+
+    expect(jars.length, 1);
+    expect(jars.first.name, 'Corpus Fund');
+    expect(allocs['REF-TEST-1']?.first.amount, 1500);
+    expect(vt.first['title'], 'Bank Logins');
+    expect(vr.first['templateId'], 'vt1');
+  });
 }
