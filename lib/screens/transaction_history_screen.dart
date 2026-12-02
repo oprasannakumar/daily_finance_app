@@ -1221,36 +1221,16 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
             child: Center(child: ProfileAvatarButton()),
           ),
           title: _isSelectionActive
-              ? Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            colors.heroGradStart.withValues(alpha: 0.22),
-                            colors.heroGradEnd.withValues(alpha: 0.16),
-                          ],
-                        ),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        '${_selectedIds.length} Selected',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: colors.purpleAccent,
-                        ),
-                      ),
-                    ),
-                  ],
-                )
+              ? const SizedBox.shrink()
               : const Text('History'),
         actions: [
           if (_isSelectionActive) ...[
             IconButton(
-              icon: const Icon(Icons.picture_as_pdf_outlined, color: Color(0xFF4F46E5), size: 22),
+              icon: const Icon(Icons.picture_as_pdf_outlined, color: Color(0xFF4F46E5), size: 21),
               tooltip: 'Export Selected',
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
               onPressed: () {
                 final selected = _transactions.where((t) => _selectedIds.contains(t.id)).toList();
                 if (selected.isEmpty) return;
@@ -1261,8 +1241,11 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
               },
             ),
             IconButton(
-              icon: const Icon(Icons.savings_rounded, color: Color(0xFF10B981), size: 22),
+              icon: const Icon(Icons.savings_rounded, color: Color(0xFF10B981), size: 21),
               tooltip: 'Link to Jar',
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
               onPressed: () {
                 final selected = _transactions.where((t) => _selectedIds.contains(t.id)).toList();
                 if (selected.isEmpty) return;
@@ -1270,8 +1253,11 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
               },
             ),
             IconButton(
-              icon: const Icon(Icons.edit_note_rounded, color: Color(0xFF0F766E), size: 24),
+              icon: const Icon(Icons.edit_note_rounded, color: Color(0xFF0F766E), size: 22),
               tooltip: 'Edit Selected',
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
               onPressed: () {
                 final selected = _transactions.where((t) => _selectedIds.contains(t.id)).toList();
                 if (selected.isEmpty) return;
@@ -1280,20 +1266,30 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
               },
             ),
             IconButton(
-              icon: const Icon(Icons.select_all_rounded),
+              icon: const Icon(Icons.select_all_rounded, size: 21),
               tooltip: 'Select All',
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
               onPressed: () => _selectAll(filtered),
             ),
             IconButton(
-              icon: const Icon(Icons.delete_sweep_rounded, color: Color(0xFFEF4444)),
+              icon: const Icon(Icons.delete_sweep_rounded, color: Color(0xFFEF4444), size: 21),
               tooltip: 'Delete Selected',
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
               onPressed: _deleteSelectedTransactions,
             ),
             IconButton(
-              icon: const Icon(Icons.close_rounded),
+              icon: const Icon(Icons.close_rounded, size: 21),
               tooltip: 'Cancel Selection',
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
               onPressed: _clearSelection,
             ),
+            const SizedBox(width: 4),
           ] else ...[
             IconButton(
               icon: const Icon(Icons.picture_as_pdf_outlined),
