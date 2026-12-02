@@ -2607,30 +2607,42 @@ class GoogleSheetsService {
     }
   }
 
-  /// Verifies whether the specified spreadsheet exists, is accessible with the token, and is named "account ledger".
-  Future<bool> _verifySpreadsheetAccess(String token, String sheetId) async {
+  /// Result of verifying a saved spreadsheet ID:
+  /// - `true`: exists, accessible, and named "account ledger"
+  /// - `false`: definitely invalid/renamed/deleted (HTTP 200 wrong name, 403, or 404)
+  /// - `null`: transient network/server error (do NOT clear cache or create a new file)
+  Future<bool?> _verifySpreadsheetAccess(String token, String sheetId) async {
     try {
       final verifyUrl = Uri.parse(
         'https://sheets.googleapis.com/v4/spreadsheets/$sheetId?fields=properties.title',
       );
-      final res = await http.get(verifyUrl, headers: {'Authorization': 'Bearer $token'});
+      final res = await http
+          .get(verifyUrl, headers: {'Authorization': 'Bearer $token'})
+          .timeout(const Duration(seconds: 8));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         final title = data['properties']?['title']?.toString() ?? '';
         return title.trim().toLowerCase() == 'account ledger';
       }
+      if (res.statusCode == 403 || res.statusCode == 404) {
+        return false;
+      }
     } catch (_) {}
-    return false;
+    return null;
   }
 
   /// Searches the user's Google Drive for an existing spreadsheet named "account ledger".
-  Future<String?> findExistingLedger(String token) async {
+  /// Sets [outSearchSucceeded] to `true` ONLY when Drive API returned HTTP 200.
+  Future<String?> _searchExistingLedger(
+    String token, {
+    void Function(bool succeeded)? onSearchStatus,
+  }) async {
     try {
       final query = Uri.encodeComponent(
-        "(name = 'account ledger' or name = 'Account Ledger') and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false",
+        "name contains 'account ledger' and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false",
       );
       final url = Uri.parse(
-        'https://www.googleapis.com/drive/v3/files?q=$query&spaces=drive&fields=files(id,name,webViewLink,modifiedTime)&orderBy=modifiedTime desc&pageSize=10',
+        'https://www.googleapis.com/drive/v3/files?q=$query&spaces=drive&fields=files(id,name,webViewLink,modifiedTime,createdTime)&orderBy=modifiedTime desc&pageSize=50',
       );
       final res = await http.get(
         url,
@@ -2638,16 +2650,22 @@ class GoogleSheetsService {
           'Authorization': 'Bearer $token',
           'Accept': 'application/json',
         },
-      );
+      ).timeout(const Duration(seconds: 10));
 
       if (res.statusCode == 200) {
+        onSearchStatus?.call(true);
         final data = jsonDecode(res.body);
-        final files = data['files'] as List<dynamic>?;
-        if (files != null && files.isNotEmpty) {
-          // Prefer exact 'account ledger' / 'Account Ledger'
-          final match = files.firstWhere(
-            (f) => (f['name']?.toString().toLowerCase() == 'account ledger'),
-            orElse: () => files.first,
+        final files = (data['files'] as List<dynamic>?) ?? [];
+        final exactMatches = files.where((f) {
+          final n = f['name']?.toString().trim().toLowerCase() ?? '';
+          return n == 'account ledger';
+        }).toList();
+
+        if (exactMatches.isNotEmpty) {
+          final savedForEmail = await getSpreadsheetId();
+          final match = exactMatches.firstWhere(
+            (f) => savedForEmail != null && f['id']?.toString() == savedForEmail,
+            orElse: () => exactMatches.first,
           );
           final id = match['id']?.toString();
           final webUrl = match['webViewLink']?.toString();
@@ -2659,24 +2677,52 @@ class GoogleSheetsService {
             return id;
           }
         }
+        return null;
       } else {
         debugPrint('Drive API search returned ${res.statusCode}: ${res.body}');
+        onSearchStatus?.call(false);
       }
     } catch (e) {
       debugPrint('Error searching Google Drive for existing ledger: $e');
+      onSearchStatus?.call(false);
     }
     return null;
   }
 
+  /// Searches the user's Google Drive for an existing spreadsheet named "account ledger".
+  Future<String?> findExistingLedger(String token) {
+    return _searchExistingLedger(token);
+  }
+
+  Future<String?>? _inFlightLedgerFuture;
+
   /// Discovers an existing "account ledger" in the user's Google account or creates one if not found.
+  /// Serializes concurrent calls and NEVER creates a new file if Drive search failed.
   Future<String?> findOrCreateLedger(String token) async {
+    if (_inFlightLedgerFuture != null) {
+      return _inFlightLedgerFuture;
+    }
+    final future = _findOrCreateLedgerImpl(token);
+    _inFlightLedgerFuture = future;
+    try {
+      return await future;
+    } finally {
+      _inFlightLedgerFuture = null;
+    }
+  }
+
+  Future<String?> _findOrCreateLedgerImpl(String token) async {
     // 1. Check if the locally saved spreadsheet ID for this account is still accessible and is named "account ledger"
     var sheetId = await getSpreadsheetId();
     if (sheetId != null && sheetId.isNotEmpty) {
       final isValid = await _verifySpreadsheetAccess(token, sheetId);
-      if (isValid) {
+      if (isValid == true) {
         debugPrint('Using verified locally saved spreadsheet ID for account ledger: $sheetId');
         await _ensureAllSheetsAndHeaders(token, sheetId);
+        return sheetId;
+      } else if (isValid == null) {
+        // Network/transient error: keep using the saved sheetId without creating a duplicate
+        debugPrint('Transient error verifying saved sheetId $sheetId; keeping it.');
         return sheetId;
       } else {
         debugPrint('Locally saved sheetId $sheetId is not "account ledger" or inaccessible. Clearing cache and switching...');
@@ -2687,7 +2733,11 @@ class GoogleSheetsService {
 
     // 2. Search Google Drive for any spreadsheet named "account ledger"
     syncStatusNotifier.value = 'Searching for existing "account ledger"...';
-    sheetId = await findExistingLedger(token);
+    bool searchSucceeded = false;
+    sheetId = await _searchExistingLedger(
+      token,
+      onSearchStatus: (ok) => searchSucceeded = ok,
+    );
     if (sheetId != null && sheetId.isNotEmpty) {
       debugPrint('Connected to existing account ledger on Google Drive: $sheetId');
       cachedTransactions = null;
@@ -2697,9 +2747,16 @@ class GoogleSheetsService {
       return sheetId;
     }
 
-    // 3. If none exists, create a new one
+    // Never create a new spreadsheet if Drive search itself failed (e.g. offline / 403)
+    if (!searchSucceeded) {
+      debugPrint('Aborting spreadsheet creation because Drive search did not succeed.');
+      syncStatusNotifier.value = 'Drive unreachable — will retry finding "account ledger"';
+      return null;
+    }
+
+    // 3. Only when Drive confirmed HTTP 200 with 0 matching files, create a new one
     syncStatusNotifier.value = 'Creating account ledger...';
-    debugPrint('No existing account ledger found; creating new one');
+    debugPrint('No existing account ledger found (confirmed 200 OK); creating new one');
     sheetId = await _createSpreadsheet(token);
     cachedTransactions = null;
     await StorageService.instance.clearCachedTransactions();
