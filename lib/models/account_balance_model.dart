@@ -613,9 +613,11 @@ class LiveAccountBalanceSummary {
     for (final entry in config.creditCardLimits.entries) {
       final card = entry.value;
       if (card.isShared) {
-        final gName = card.sharedGroupName!.trim();
+        final gName = card.sharedGroupName!.trim().toLowerCase();
         final gLimit = card.groupTotalLimit ?? card.totalLimit;
-        groupTotalLimits[gName] = gLimit;
+        if (!groupTotalLimits.containsKey(gName) || gLimit > (groupTotalLimits[gName] ?? 0.0)) {
+          groupTotalLimits[gName] = gLimit;
+        }
         final used = currentCCUsed[entry.key] ?? card.initialUsedAmount;
         groupTotalUsed[gName] = (groupTotalUsed[gName] ?? 0.0) + used;
       }
@@ -636,7 +638,7 @@ class LiveAccountBalanceSummary {
       double cardAvailable;
 
       if (card.isShared) {
-        final gName = card.sharedGroupName!.trim();
+        final gName = card.sharedGroupName!.trim().toLowerCase();
         cardTotal = groupTotalLimits[gName] ?? card.totalLimit;
         final totalUsedInGroup = groupTotalUsed[gName] ?? cardUsed;
         cardAvailable = (cardTotal - totalUsedInGroup).clamp(0.0, double.infinity);
@@ -848,8 +850,8 @@ class LiveAccountBalanceSummary {
         availableLimit: cardAvailable,
         isShared: card.isShared,
         sharedGroupName: card.sharedGroupName,
-        groupTotalLimit: card.isShared ? (groupTotalLimits[card.sharedGroupName!.trim()]) : null,
-        groupTotalUsed: card.isShared ? (groupTotalUsed[card.sharedGroupName!.trim()]) : null,
+        groupTotalLimit: card.isShared ? (groupTotalLimits[card.sharedGroupName!.trim().toLowerCase()]) : null,
+        groupTotalUsed: card.isShared ? (groupTotalUsed[card.sharedGroupName!.trim().toLowerCase()]) : null,
         billDay: card.billDay,
         dueDay: card.dueDay,
         nextBillDate: nextBillDate,

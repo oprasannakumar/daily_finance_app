@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../models/transaction_model.dart';
 import '../utils/currency_formatter.dart';
 import 'emi_conversion_sheet.dart';
+import 'jar_link_section.dart';
 
 /// Modal dialog displaying full Transaction Details matching media_1794925377895_6e40cb46.png
 class TransactionDetailsDialog extends StatelessWidget {
@@ -308,6 +309,7 @@ class TransactionDetailsDialog extends StatelessWidget {
                       );
                     }),
                   ],
+                  JarLinkSection(transaction: tx),
                 ],
               ),
             ),

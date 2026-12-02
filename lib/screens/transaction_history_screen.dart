@@ -13,6 +13,7 @@ import '../widgets/app_top_bar_controls.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/statement_export_dialog.dart';
 import '../widgets/emi_conversion_sheet.dart';
+import '../widgets/jar_link_section.dart';
 import 'borrowers_ledger_screen.dart';
 import 'emi_manager_screen.dart';
 import '../widgets/top_island_toast.dart';
@@ -623,7 +624,12 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
               ...tx.breakdowns.map((b) => _buildBreakdownRow(b)),
             ],
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 10),
+            JarLinkSection(
+              transaction: tx,
+              onUpdated: (_) => _loadTransactions(),
+            ),
+            const SizedBox(height: 8),
             // Convert to Credit Card EMI / EMI Details
             () {
               final linkedPlan = _emiPlanById[tx.id] ?? _emiPlanByRef[tx.referenceId];

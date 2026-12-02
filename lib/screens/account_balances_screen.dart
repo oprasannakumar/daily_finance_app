@@ -353,18 +353,22 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
     final Map<String, double> groupLimits = {};
     for (final card in ccLimits.values) {
       if (card.isShared && card.sharedGroupName != null) {
+        final gKey = card.sharedGroupName!.trim().toLowerCase();
         if (card.totalLimit > 0) {
-          groupLimits[card.sharedGroupName!] = card.totalLimit;
+          groupLimits[gKey] = card.totalLimit;
         }
       }
     }
     for (final key in ccLimits.keys.toList()) {
       final c = ccLimits[key]!;
-      if (c.isShared && c.sharedGroupName != null && groupLimits.containsKey(c.sharedGroupName)) {
-        ccLimits[key] = c.copyWith(
-          totalLimit: groupLimits[c.sharedGroupName!]!,
-          groupTotalLimit: groupLimits[c.sharedGroupName!]!,
-        );
+      if (c.isShared && c.sharedGroupName != null) {
+        final gKey = c.sharedGroupName!.trim().toLowerCase();
+        if (groupLimits.containsKey(gKey)) {
+          ccLimits[key] = c.copyWith(
+            totalLimit: groupLimits[gKey]!,
+            groupTotalLimit: groupLimits[gKey]!,
+          );
+        }
       }
     }
 

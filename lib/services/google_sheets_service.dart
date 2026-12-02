@@ -98,6 +98,7 @@ class GoogleSheetsService {
     'Withdrawn Amount',
     'Deposit Amount',
     'Reference',
+    'Jars JSON',
   ];
 
   /// 2. Monthly Transaction (Personal P&L, strictly excludes self-transfers)
@@ -289,6 +290,9 @@ class GoogleSheetsService {
       withdrawnAmount,
       depositAmount,
       tx.referenceId,
+      tx.jarAllocations.isNotEmpty
+          ? jsonEncode(tx.jarAllocations.map((j) => j.toJson()).toList())
+          : '',
     ];
   }
 
@@ -315,6 +319,7 @@ class GoogleSheetsService {
       isWithdrawal ? tx.totalAmount : '',
       !isWithdrawal ? tx.totalAmount : '',
       tx.referenceId,
+      '',
     ];
   }
 
@@ -378,6 +383,9 @@ class GoogleSheetsService {
       withdrawnAmount,
       depositAmount,
       tx.referenceId,
+      tx.jarAllocations.isNotEmpty
+          ? jsonEncode(tx.jarAllocations.map((j) => j.toJson()).toList())
+          : '',
     ];
   }
 
@@ -408,6 +416,9 @@ class GoogleSheetsService {
       withdrawnAmount,
       depositAmount,
       tx.referenceId,
+      tx.jarAllocations.isNotEmpty
+          ? jsonEncode(tx.jarAllocations.map((j) => j.toJson()).toList())
+          : '',
     ];
   }
 
@@ -516,7 +527,23 @@ class GoogleSheetsService {
     ];
   }
 
-  /// Parses a 10-column row from Google Sheets into a FinanceTransaction.
+  List<JarAllocation> _parseJarAllocationsCell(List<dynamic> row) {
+    if (row.length <= 10) return const [];
+    final raw = row[10]?.toString().trim() ?? '';
+    if (raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .map((e) => JarAllocation.fromJson(Map<String, dynamic>.from(e as Map)))
+            .where((j) => j.amount > 0)
+            .toList();
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  /// Parses a 10/11-column row from Google Sheets into a FinanceTransaction.
   FinanceTransaction? parseRowToTransaction(List<dynamic> row) {
     if (row.isEmpty) return null;
     final dateStr = row.isNotEmpty ? row[0]?.toString() ?? '' : '';
@@ -587,6 +614,7 @@ class GoogleSheetsService {
       totalAmount: totalAmount,
       isSelfTransfer: isTransfer,
       toBreakdowns: toBreakdowns,
+      jarAllocations: _parseJarAllocationsCell(row),
     );
   }
 
@@ -788,7 +816,7 @@ class GoogleSheetsService {
       List<List<dynamic>> selfTransferRows = [];
 
       final ranges = [
-        "'$_txTitle'!A2:J",
+        "'$_txTitle'!A2:K",
         "'$_cashTitle'!A2:K",
         "'$_loanTitle'!A2:I",
         "'$_monthlyTitle'!A2:J",
@@ -842,7 +870,7 @@ class GoogleSheetsService {
       if (!batchSuccess) {
         // Fallback to parallel individual GET requests
         final fetched = await Future.wait([
-          _fetchSheetValues(token, sheetId, "'$_txTitle'!A2:J"),
+          _fetchSheetValues(token, sheetId, "'$_txTitle'!A2:K"),
           _fetchSheetValues(token, sheetId, "'$_cashTitle'!A2:K"),
           _fetchSheetValues(token, sheetId, "'$_loanTitle'!A2:I"),
           _fetchSheetValues(token, sheetId, "'$_monthlyTitle'!A2:J"),
@@ -1540,6 +1568,15 @@ class GoogleSheetsService {
             totalAmount = breakdowns.fold<double>(0.0, (sum, b) => sum + b.amount);
           }
 
+          List<JarAllocation> jarAllocations = const [];
+          for (final r in txRowsForRef) {
+            final parsedJars = _parseJarAllocationsCell(r);
+            if (parsedJars.isNotEmpty) {
+              jarAllocations = parsedJars;
+              break;
+            }
+          }
+
           parsedList.add(FinanceTransaction(
             id: ref,
             date: date,
@@ -1554,6 +1591,7 @@ class GoogleSheetsService {
             isSplitMode: isSplitMode,
             splitRecipients: splitRecipients,
             isSelfTransfer: false,
+            jarAllocations: jarAllocations,
           ));
         }
       }
@@ -2550,7 +2588,7 @@ class GoogleSheetsService {
       }
 
       // Update headers for all sheets
-      await _writeHeaderIfEmpty(token, sheetId, _txTitle, 'A1:J1', requiredHeaders);
+      await _writeHeaderIfEmpty(token, sheetId, _txTitle, 'A1:K1', requiredHeaders);
       await _writeHeaderIfEmpty(token, sheetId, _monthlyTitle, 'A1:J1', requiredMonthlyHeaders);
       await _writeHeaderIfEmpty(token, sheetId, _selfTransferTitle, 'A1:H1', requiredSelfTransferHeaders);
       await _writeHeaderIfEmpty(token, sheetId, _loanTitle, 'A1:I1', requiredLoanHeaders);
@@ -2895,7 +2933,7 @@ class GoogleSheetsService {
           _emiGid = 9;
 
           // Write exact headers for each sheet
-          await _writeHeaderIfEmpty(token, id, _txTitle, 'A1:J1', requiredHeaders);
+          await _writeHeaderIfEmpty(token, id, _txTitle, 'A1:K1', requiredHeaders);
           await _writeHeaderIfEmpty(token, id, _monthlyTitle, 'A1:J1', requiredMonthlyHeaders);
           await _writeHeaderIfEmpty(token, id, _selfTransferTitle, 'A1:H1', requiredSelfTransferHeaders);
           await _writeHeaderIfEmpty(token, id, _loanTitle, 'A1:I1', requiredLoanHeaders);
@@ -3128,7 +3166,6 @@ class GoogleSheetsService {
       final recurring = await storage.getRecurringTransactions();
       final balanceConfig = await storage.getAccountBalanceConfig();
       final jars = await storage.getJars(includeArchived: true);
-      final jarAllocationsByRef = await storage.getJarAllocationsByRef();
       final vaultTemplates = await storage.getVaultTemplatesJson();
       final vaultRecords = await storage.getVaultRecordsJson();
 
@@ -3198,19 +3235,7 @@ class GoogleSheetsService {
         ]);
       }
 
-      // 8. Jar Allocations (by Transaction Reference ID)
-      for (final entry in jarAllocationsByRef.entries) {
-        if (entry.value.isEmpty) continue;
-        rows.add([
-          'Jar Allocation',
-          entry.key,
-          entry.value.map((a) => '${a.jarName}: ₹${a.amount}').join(', '),
-          jsonEncode(entry.value.map((a) => a.toJson()).toList()),
-          nowStr,
-        ]);
-      }
-
-      // 9. Vault Templates
+      // 8. Vault Templates
       for (final vt in vaultTemplates) {
         rows.add([
           'Vault Template',
@@ -3471,7 +3496,6 @@ class GoogleSheetsService {
           final List<RecurringTransaction> recurring = [];
           AccountBalanceConfig? balanceConfig;
           final List<JarDefinition> jars = [];
-          final Map<String, List<JarAllocation>> jarAllocationsByRef = {};
           final List<Map<String, dynamic>> vaultTemplates = [];
           final List<Map<String, dynamic>> vaultRecords = [];
 
@@ -3538,20 +3562,6 @@ class GoogleSheetsService {
                   }
                 } catch (_) {}
               }
-            } else if (type == 'Jar Allocation') {
-              if (key.isNotEmpty && jsonPayload.isNotEmpty) {
-                try {
-                  final decoded = jsonDecode(jsonPayload);
-                  if (decoded is List) {
-                    final allocs = decoded
-                        .map((e) => JarAllocation.fromJson(Map<String, dynamic>.from(e as Map)))
-                        .toList();
-                    if (allocs.isNotEmpty) {
-                      jarAllocationsByRef[key] = allocs;
-                    }
-                  }
-                } catch (_) {}
-              }
             } else if (type == 'Vault Template') {
               if (jsonPayload.isNotEmpty) {
                 try {
@@ -3584,9 +3594,6 @@ class GoogleSheetsService {
           }
           if (jars.isNotEmpty) {
             await storage.saveAllJars(jars, triggerBackup: false);
-          }
-          if (jarAllocationsByRef.isNotEmpty) {
-            await storage.applyRestoredJarAllocations(jarAllocationsByRef);
           }
           if (vaultTemplates.isNotEmpty) {
             await storage.saveVaultTemplatesJson(vaultTemplates, triggerBackup: false);

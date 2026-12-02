@@ -1201,24 +1201,7 @@ class StorageService {
 
     // 2. Instant local device storage write (< 5ms)
     await _persistTransactions(prefs, _cachedTransactions!);
-
-    // Sync Jar allocations map if present or cleared
-    if (transaction.referenceId.isNotEmpty) {
-      final byRef = await getJarAllocationsByRef();
-      bool jarMapChanged = false;
-      if (transaction.jarAllocations.isNotEmpty) {
-        byRef[transaction.referenceId] = transaction.jarAllocations;
-        jarMapChanged = true;
-      } else if (byRef.containsKey(transaction.referenceId)) {
-        byRef.remove(transaction.referenceId);
-        jarMapChanged = true;
-      }
-      if (jarMapChanged) {
-        await saveJarAllocationsByRef(byRef);
-        jarsNotifier.value++;
-        triggerConfigBackup();
-      }
-    }
+    jarsNotifier.value++;
 
     // 3. Register in pending sync queue & notify UI
     await _addPendingSave(prefs, transaction);
@@ -1274,16 +1257,7 @@ class StorageService {
 
     // 2. Instant local device storage write (< 5ms)
     await _persistTransactions(prefs, _cachedTransactions!);
-
-    // Remove deleted transaction's Jar allocations if present
-    if (ref.isNotEmpty) {
-      final byRef = await getJarAllocationsByRef();
-      if (byRef.remove(ref) != null) {
-        await saveJarAllocationsByRef(byRef);
-        jarsNotifier.value++;
-        triggerConfigBackup();
-      }
-    }
+    jarsNotifier.value++;
 
     // 3. Register in pending deletes & notify UI
     await _addPendingDelete(prefs, tid);
@@ -1863,7 +1837,6 @@ class StorageService {
 
   // Jars Management
   static const String _keyJars = 'regular_jars_v1';
-  static const String _keyJarAllocationsByRef = 'jar_allocations_by_ref_v1';
   static const String _keyVaultTemplates = 'vault_templates_v1';
   static const String _keyVaultRecords = 'vault_records_v1';
 
@@ -1905,73 +1878,6 @@ class StorageService {
     final list = await getJars(includeArchived: true);
     list.removeWhere((j) => j.id == id);
     await saveAllJars(list);
-  }
-
-  Future<Map<String, List<JarAllocation>>> getJarAllocationsByRef() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_keyJarAllocationsByRef);
-    if (raw == null || raw.isEmpty) return {};
-    try {
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      final Map<String, List<JarAllocation>> result = {};
-      decoded.forEach((ref, list) {
-        if (list is List) {
-          result[ref] = list
-              .map((e) => JarAllocation.fromJson(Map<String, dynamic>.from(e as Map)))
-              .toList();
-        }
-      });
-      return result;
-    } catch (_) {
-      return {};
-    }
-  }
-
-  Future<void> saveJarAllocationsByRef(Map<String, List<JarAllocation>> map) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _keyJarAllocationsByRef,
-      jsonEncode(map.map((k, v) => MapEntry(k, v.map((e) => e.toJson()).toList()))),
-    );
-  }
-
-  Future<void> applyRestoredJarAllocations(Map<String, List<JarAllocation>> restoredMap) async {
-    if (restoredMap.isEmpty) return;
-    await saveJarAllocationsByRef(restoredMap);
-    final txs = await getTransactions();
-    bool changed = false;
-    final updated = txs.map((tx) {
-      final allocs = restoredMap[tx.referenceId];
-      if (allocs != null && allocs.isNotEmpty) {
-        changed = true;
-        return FinanceTransaction(
-          id: tx.id,
-          date: tx.date,
-          referenceId: tx.referenceId,
-          narration: tx.narration,
-          flow: tx.flow,
-          invoice: tx.invoice,
-          purpose: tx.purpose,
-          spentFor: tx.spentFor,
-          breakdowns: tx.breakdowns,
-          totalAmount: tx.totalAmount,
-          splitRecipients: tx.splitRecipients,
-          isSplitMode: tx.isSplitMode,
-          isSelfTransfer: tx.isSelfTransfer,
-          toBreakdowns: tx.toBreakdowns,
-          jarAllocations: allocs,
-          settledReferenceId: tx.settledReferenceId,
-          settledByReferenceId: tx.settledByReferenceId,
-        );
-      }
-      return tx;
-    }).toList();
-    if (changed) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_keyTransactions, jsonEncode(updated.map((t) => t.toJson()).toList()));
-      transactionsNotifier.value++;
-    }
-    jarsNotifier.value++;
   }
 
   Future<List<Map<String, dynamic>>> getVaultTemplatesJson() async {
@@ -2017,32 +1923,7 @@ class StorageService {
   Future<List<LiveJarSummary>> getLiveJarSummaries({bool includeArchived = false}) async {
     final jars = await getJars(includeArchived: includeArchived);
     final txs = await getTransactions();
-    final byRef = await getJarAllocationsByRef();
-    final hydrated = txs.map((tx) {
-      if (tx.jarAllocations.isNotEmpty) return tx;
-      final allocs = byRef[tx.referenceId];
-      if (allocs == null || allocs.isEmpty) return tx;
-      return FinanceTransaction(
-        id: tx.id,
-        date: tx.date,
-        referenceId: tx.referenceId,
-        narration: tx.narration,
-        flow: tx.flow,
-        invoice: tx.invoice,
-        purpose: tx.purpose,
-        spentFor: tx.spentFor,
-        breakdowns: tx.breakdowns,
-        totalAmount: tx.totalAmount,
-        splitRecipients: tx.splitRecipients,
-        isSplitMode: tx.isSplitMode,
-        isSelfTransfer: tx.isSelfTransfer,
-        toBreakdowns: tx.toBreakdowns,
-        jarAllocations: allocs,
-        settledReferenceId: tx.settledReferenceId,
-        settledByReferenceId: tx.settledByReferenceId,
-      );
-    }).toList();
-    return LiveJarSummary.calculateAll(jars: jars, transactions: hydrated);
+    return LiveJarSummary.calculateAll(jars: jars, transactions: txs);
   }
 }
 

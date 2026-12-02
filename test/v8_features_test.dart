@@ -2,6 +2,7 @@ import 'package:daily_finance_app/models/account_balance_model.dart';
 import 'package:daily_finance_app/models/jar_model.dart';
 import 'package:daily_finance_app/models/transaction_model.dart';
 import 'package:daily_finance_app/screens/jars_screen.dart';
+import 'package:daily_finance_app/services/google_sheets_service.dart';
 import 'package:daily_finance_app/services/storage_service.dart';
 import 'package:daily_finance_app/widgets/other_input_dialog.dart';
 import 'package:flutter/material.dart';
@@ -152,7 +153,38 @@ void main() {
     expect(find.text('Current Jar Balance'), findsOneWidget);
   });
 
-  test('StorageService persists and restores Jar allocations and Vault JSON payloads', () async {
+  test('Full Statement row formats and parses Jars JSON in Column K after Reference ID', () {
+    final tx = FinanceTransaction(
+      date: DateTime(2026, 12, 2),
+      referenceId: 'REF-JAR-1',
+      narration: 'Maintenance Fee',
+      flow: 'Deposit',
+      invoice: '',
+      purpose: 'Maintenance',
+      spentFor: 'Self',
+      breakdowns: [PaymentBreakdown(paymentType: 'UPI', account: 'HDFC Bank', amount: 3000)],
+      totalAmount: 3000,
+      jarAllocations: const [
+        JarAllocation(jarId: 'j1', jarName: 'Apartment', amount: 2000),
+        JarAllocation(jarId: 'j2', jarName: 'Water', amount: 1000),
+      ],
+    );
+
+    final row = GoogleSheetsService.instance.formatTransactionRow(tx);
+    expect(row.length, 11);
+    expect(row[9], 'REF-JAR-1'); // Col J: Reference
+    expect(row[10], contains('Apartment')); // Col K: Jars JSON
+
+    final parsed = GoogleSheetsService.instance.parseRowToTransaction(row);
+    expect(parsed, isNotNull);
+    expect(parsed!.jarAllocations.length, 2);
+    expect(parsed.jarAllocations[0].jarName, 'Apartment');
+    expect(parsed.jarAllocations[0].amount, 2000);
+    expect(parsed.jarAllocations[1].jarName, 'Water');
+    expect(parsed.jarAllocations[1].amount, 1000);
+  });
+
+  test('StorageService persists Jar definitions and Vault JSON payloads', () async {
     await StorageService.instance.saveAllJars([
       JarDefinition(id: 'j-sync', name: 'Corpus Fund', openingBalance: 5000),
     ], triggerBackup: false);
@@ -162,20 +194,13 @@ void main() {
     await StorageService.instance.saveVaultRecordsJson([
       {'id': 'vr1', 'templateId': 'vt1', 'values': {'f1': 'HDFC'}, 'createdAt': '2026-12-02T15:00:00.000'},
     ], triggerBackup: false);
-    await StorageService.instance.applyRestoredJarAllocations({
-      'REF-TEST-1': [
-        const JarAllocation(jarId: 'j-sync', jarName: 'Corpus Fund', amount: 1500),
-      ],
-    });
 
     final jars = await StorageService.instance.getJars();
-    final allocs = await StorageService.instance.getJarAllocationsByRef();
     final vt = await StorageService.instance.getVaultTemplatesJson();
     final vr = await StorageService.instance.getVaultRecordsJson();
 
     expect(jars.length, 1);
     expect(jars.first.name, 'Corpus Fund');
-    expect(allocs['REF-TEST-1']?.first.amount, 1500);
     expect(vt.first['title'], 'Bank Logins');
     expect(vr.first['templateId'], 'vt1');
   });

@@ -6,6 +6,7 @@ import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/top_island_toast.dart';
+import '../widgets/transaction_details_dialog.dart';
 
 class JarDetailScreen extends StatefulWidget {
   final LiveJarSummary initialSummary;
@@ -349,7 +350,10 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
               ...filtered.map((entry) {
                 final tx = entry.transaction;
                 final color = entry.isDeposit ? const Color(0xFF10B981) : const Color(0xFFEF4444);
-                return Container(
+                return InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => TransactionDetailsDialog.show(context, tx),
+                  child: Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
@@ -402,6 +406,7 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
                       ),
                     ],
                   ),
+                ),
                 );
               }),
           ],
