@@ -628,10 +628,17 @@ class StorageService {
     final isTesting = WidgetsBinding.instance.runtimeType.toString().contains('Test');
     if (isTesting) return true;
     try {
+      final result = await InternetAddress.lookup('sheets.googleapis.com')
+          .timeout(const Duration(seconds: 3));
+      if (result.isNotEmpty && result.first.rawAddress.isNotEmpty) {
+        return true;
+      }
+    } catch (_) {}
+    try {
       final socket = await Socket.connect(
-        '8.8.8.8',
-        53,
-        timeout: const Duration(seconds: 2),
+        'sheets.googleapis.com',
+        443,
+        timeout: const Duration(seconds: 3),
       );
       socket.destroy();
       return true;
@@ -1474,15 +1481,24 @@ class StorageService {
           _syncQueue.add(_SyncQueueItem.save(tx));
         }
       }
-      _processSyncQueue();
+      await _processSyncQueue();
     } catch (e) {
       debugPrint('Error resuming pending sync queue: $e');
     }
   }
 
+  Future<void>? _activeSyncQueueFuture;
+
   Future<void> _processSyncQueue() async {
+    if (_activeSyncQueueFuture != null) {
+      await _activeSyncQueueFuture;
+      return;
+    }
     if (_isSyncQueueRunning) return;
     _isSyncQueueRunning = true;
+
+    final completer = Completer<void>();
+    _activeSyncQueueFuture = completer.future;
 
     try {
       if (!await hasNetworkConnection()) {
@@ -1535,6 +1551,8 @@ class StorageService {
       }
     } finally {
       _isSyncQueueRunning = false;
+      _activeSyncQueueFuture = null;
+      if (!completer.isCompleted) completer.complete();
     }
   }
 
