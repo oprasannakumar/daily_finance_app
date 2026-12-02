@@ -49,6 +49,12 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
   final Map<String, TextEditingController> _ccBillDayControllers = {};
   final Map<String, TextEditingController> _ccDueDayControllers = {};
   final Map<String, TextEditingController> _ccBilledAmountControllers = {};
+  final Map<String, TextEditingController> _ccMilestoneTargetControllers = {};
+  final Map<String, TextEditingController> _ccMilestoneTitleControllers = {};
+  final Map<String, TextEditingController> _ccMilestoneInitialSpendControllers = {};
+  final Map<String, TextEditingController> _ccMilestoneResetMonthControllers = {};
+  final Map<String, TextEditingController> _ccMilestoneResetDayControllers = {};
+  final Map<String, String> _ccMilestonePeriod = {};
   final Map<int, TextEditingController> _cashControllers = {};
   final Map<String, TextEditingController> _walletControllers = {};
   final Map<String, TextEditingController> _rewardControllers = {};
@@ -64,7 +70,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
 
   void _onEmiPlansChanged() {
     if (mounted) {
-      _loadInitialData();
+      _loadInitialData(preserveEdits: _isEditing);
     }
   }
 
@@ -93,6 +99,21 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
     for (final c in _ccBilledAmountControllers.values) {
       c.dispose();
     }
+    for (final c in _ccMilestoneTargetControllers.values) {
+      c.dispose();
+    }
+    for (final c in _ccMilestoneTitleControllers.values) {
+      c.dispose();
+    }
+    for (final c in _ccMilestoneInitialSpendControllers.values) {
+      c.dispose();
+    }
+    for (final c in _ccMilestoneResetMonthControllers.values) {
+      c.dispose();
+    }
+    for (final c in _ccMilestoneResetDayControllers.values) {
+      c.dispose();
+    }
     for (final c in _cashControllers.values) {
       c.dispose();
     }
@@ -105,8 +126,10 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
     super.dispose();
   }
 
-  Future<void> _loadInitialData() async {
-    setState(() => _isLoading = true);
+  Future<void> _loadInitialData({bool preserveEdits = false}) async {
+    if (!preserveEdits) {
+      setState(() => _isLoading = true);
+    }
 
     final config = await _storage.getAccountBalanceConfig();
     final categories = await _storage.getCategoryAccounts();
@@ -118,13 +141,15 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
     _liveSummary = live;
     _cashAudits = audits;
 
-    _populateControllers();
+    _populateControllers(preserveExisting: preserveEdits);
 
     if (mounted) {
       setState(() {
         _isLoading = false;
-        // Only open directly in edit mode if it's the very first time setup and not configured yet
-        _isEditing = widget.isInitialSetup && !_config.isConfigured;
+        if (!preserveEdits) {
+          // Only open directly in edit mode if it's the very first time setup and not configured yet
+          _isEditing = widget.isInitialSetup && !_config.isConfigured;
+        }
       });
     }
   }
@@ -136,7 +161,22 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
     }
   }
 
-  void _populateControllers() {
+  void _syncController<K>(
+    Map<K, TextEditingController> map,
+    K key,
+    String text,
+    bool preserveExisting,
+  ) {
+    if (map.containsKey(key)) {
+      if (!preserveExisting) {
+        map[key]!.text = text;
+      }
+    } else {
+      map[key] = TextEditingController(text: text);
+    }
+  }
+
+  void _populateControllers({bool preserveExisting = false}) {
     // Clear stale controllers for deleted accounts
     final bankList = List<String>.from(_categories['Bank Accounts'] ?? []);
     for (final k in _config.bankOpeningBalances.keys) {
@@ -146,11 +186,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
     for (final acc in bankList) {
       final val = _config.bankOpeningBalances[acc];
       final text = val != null && val > 0 ? val.toStringAsFixed(2) : '';
-      if (_bankControllers.containsKey(acc)) {
-        _bankControllers[acc]!.text = text;
-      } else {
-        _bankControllers[acc] = TextEditingController(text: text);
-      }
+      _syncController(_bankControllers, acc, text, preserveExisting);
     }
 
     // Initialize Credit Card Controllers
@@ -164,7 +200,13 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
     _pruneControllers(_ccBillDayControllers, ccList);
     _pruneControllers(_ccDueDayControllers, ccList);
     _pruneControllers(_ccBilledAmountControllers, ccList);
+    _pruneControllers(_ccMilestoneTargetControllers, ccList);
+    _pruneControllers(_ccMilestoneTitleControllers, ccList);
+    _pruneControllers(_ccMilestoneInitialSpendControllers, ccList);
+    _pruneControllers(_ccMilestoneResetMonthControllers, ccList);
+    _pruneControllers(_ccMilestoneResetDayControllers, ccList);
     _ccIsShared.removeWhere((k, _) => !ccList.contains(k));
+    _ccMilestonePeriod.removeWhere((k, _) => !ccList.contains(k));
     for (final card in ccList) {
       final ccLimit = _config.creditCardLimits[card];
       final totalText = ccLimit != null && ccLimit.totalLimit > 0 ? ccLimit.totalLimit.toStringAsFixed(2) : '';
@@ -175,55 +217,43 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
       final billedText = ccLimit?.statementBilledAmount != null && ccLimit!.statementBilledAmount! > 0
           ? ccLimit.statementBilledAmount!.toStringAsFixed(2)
           : '';
+      final mTargetText = ccLimit?.milestoneTargetAmount != null && ccLimit!.milestoneTargetAmount! > 0
+          ? ccLimit.milestoneTargetAmount!.toStringAsFixed(0)
+          : '';
+      final mTitleText = ccLimit?.milestoneTitle ?? '';
+      final mInitText = ccLimit?.milestoneInitialSpend != null && ccLimit!.milestoneInitialSpend! > 0
+          ? ccLimit.milestoneInitialSpend!.toStringAsFixed(0)
+          : '';
+      final mMonthText = ccLimit?.milestoneResetMonth != null ? ccLimit!.milestoneResetMonth.toString() : '1';
+      final mDayText = ccLimit?.milestoneResetDay != null ? ccLimit!.milestoneResetDay.toString() : '1';
 
-      _ccIsShared[card] = ccLimit?.isShared ?? false;
-
-      if (_ccTotalControllers.containsKey(card)) {
-        _ccTotalControllers[card]!.text = totalText;
-      } else {
-        _ccTotalControllers[card] = TextEditingController(text: totalText);
+      if (!preserveExisting || !_ccIsShared.containsKey(card)) {
+        _ccIsShared[card] = ccLimit?.isShared ?? false;
+      }
+      if (!preserveExisting || !_ccMilestonePeriod.containsKey(card)) {
+        _ccMilestonePeriod[card] = ccLimit?.hasMilestone == true
+            ? (ccLimit!.milestonePeriod ?? 'annual')
+            : 'none';
       }
 
-      if (_ccUsedControllers.containsKey(card)) {
-        _ccUsedControllers[card]!.text = usedText;
-      } else {
-        _ccUsedControllers[card] = TextEditingController(text: usedText);
-      }
-
-      if (_ccGroupControllers.containsKey(card)) {
-        _ccGroupControllers[card]!.text = groupText;
-      } else {
-        _ccGroupControllers[card] = TextEditingController(text: groupText);
-      }
-
-      if (_ccBillDayControllers.containsKey(card)) {
-        _ccBillDayControllers[card]!.text = billDayText;
-      } else {
-        _ccBillDayControllers[card] = TextEditingController(text: billDayText);
-      }
-
-      if (_ccDueDayControllers.containsKey(card)) {
-        _ccDueDayControllers[card]!.text = dueDayText;
-      } else {
-        _ccDueDayControllers[card] = TextEditingController(text: dueDayText);
-      }
-
-      if (_ccBilledAmountControllers.containsKey(card)) {
-        _ccBilledAmountControllers[card]!.text = billedText;
-      } else {
-        _ccBilledAmountControllers[card] = TextEditingController(text: billedText);
-      }
+      _syncController(_ccTotalControllers, card, totalText, preserveExisting);
+      _syncController(_ccUsedControllers, card, usedText, preserveExisting);
+      _syncController(_ccGroupControllers, card, groupText, preserveExisting);
+      _syncController(_ccBillDayControllers, card, billDayText, preserveExisting);
+      _syncController(_ccDueDayControllers, card, dueDayText, preserveExisting);
+      _syncController(_ccBilledAmountControllers, card, billedText, preserveExisting);
+      _syncController(_ccMilestoneTargetControllers, card, mTargetText, preserveExisting);
+      _syncController(_ccMilestoneTitleControllers, card, mTitleText, preserveExisting);
+      _syncController(_ccMilestoneInitialSpendControllers, card, mInitText, preserveExisting);
+      _syncController(_ccMilestoneResetMonthControllers, card, mMonthText, preserveExisting);
+      _syncController(_ccMilestoneResetDayControllers, card, mDayText, preserveExisting);
     }
 
     // Initialize Cash Controllers (500, 200, 100, 50, 20, 10, 5, 2, 1)
     for (final denom in PaymentBreakdown.supportedDenominations) {
       final count = _config.cashOpeningDenominations[denom] ?? 0;
       final text = count > 0 ? count.toString() : '';
-      if (_cashControllers.containsKey(denom)) {
-        _cashControllers[denom]!.text = text;
-      } else {
-        _cashControllers[denom] = TextEditingController(text: text);
-      }
+      _syncController(_cashControllers, denom, text, preserveExisting);
     }
 
     // Initialize Wallet Controllers
@@ -235,11 +265,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
     for (final w in walletList) {
       final val = _config.walletOpeningBalances[w];
       final text = val != null && val > 0 ? val.toStringAsFixed(2) : '';
-      if (_walletControllers.containsKey(w)) {
-        _walletControllers[w]!.text = text;
-      } else {
-        _walletControllers[w] = TextEditingController(text: text);
-      }
+      _syncController(_walletControllers, w, text, preserveExisting);
     }
 
     // Initialize Reward Controllers
@@ -251,11 +277,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
     for (final r in rewardList) {
       final val = _config.rewardOpeningBalances[r];
       final text = val != null && val > 0 ? val.toStringAsFixed(2) : '';
-      if (_rewardControllers.containsKey(r)) {
-        _rewardControllers[r]!.text = text;
-      } else {
-        _rewardControllers[r] = TextEditingController(text: text);
-      }
+      _syncController(_rewardControllers, r, text, preserveExisting);
     }
   }
 
@@ -295,6 +317,17 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
       final billDay = billDayRaw != null ? billDayRaw.clamp(1, 31) : null;
       final dueDay = dueDayRaw != null ? dueDayRaw.clamp(1, 31) : null;
       final billedAmt = double.tryParse(_ccBilledAmountControllers[card]?.text.trim() ?? '');
+      final mPeriod = _ccMilestonePeriod[card] ?? 'none';
+      final hasMilestone = mPeriod != 'none';
+      final mTarget = hasMilestone
+          ? double.tryParse(_ccMilestoneTargetControllers[card]?.text.trim() ?? '')
+          : null;
+      final mTitle = hasMilestone ? _ccMilestoneTitleControllers[card]?.text.trim() : null;
+      final mInitSpend = hasMilestone
+          ? double.tryParse(_ccMilestoneInitialSpendControllers[card]?.text.trim() ?? '')
+          : null;
+      final mResetMonthRaw = int.tryParse(_ccMilestoneResetMonthControllers[card]?.text.trim() ?? '');
+      final mResetDayRaw = int.tryParse(_ccMilestoneResetDayControllers[card]?.text.trim() ?? '');
 
       final prev = _config.creditCardLimits[card];
 
@@ -307,6 +340,12 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
         dueDay: dueDay,
         statementBilledAmount: billedAmt,
         manualPaidCycle: prev?.manualPaidCycle,
+        milestoneTargetAmount: (mTarget != null && mTarget > 0) ? mTarget : null,
+        milestonePeriod: (mTarget != null && mTarget > 0) ? mPeriod : null,
+        milestoneTitle: (mTitle != null && mTitle.isNotEmpty) ? mTitle : null,
+        milestoneResetMonth: hasMilestone ? (mResetMonthRaw ?? 1).clamp(1, 12) : null,
+        milestoneResetDay: hasMilestone ? (mResetDayRaw ?? 1).clamp(1, 31) : null,
+        milestoneInitialSpend: (mInitSpend != null && mInitSpend > 0) ? mInitSpend : null,
       );
     }
 
@@ -435,7 +474,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
         );
-        await _loadInitialData();
+        await _loadInitialData(preserveEdits: _isEditing);
       }
     }
   }
@@ -480,7 +519,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
               if (name.isNotEmpty) {
                 await _storage.addAccountToCategory(category, name);
                 if (ctx.mounted) Navigator.of(ctx).pop();
-                _loadInitialData();
+                await _loadInitialData(preserveEdits: _isEditing);
               }
             },
             child: const Text('Add'),
@@ -523,7 +562,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                   await _storage.saveCategoryAccounts(accounts);
                 }
                 if (ctx.mounted) Navigator.of(ctx).pop();
-                await _loadInitialData();
+                await _loadInitialData(preserveEdits: _isEditing);
               } else {
                 if (ctx.mounted) Navigator.of(ctx).pop();
               }
@@ -1728,7 +1767,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                                 borderRadius: BorderRadius.circular(8),
                                 onTap: () async {
                                   await _storage.markCreditCardBillPaid(card, dueBill.cycleKey);
-                                  await _loadInitialData();
+                                  await _loadInitialData(preserveEdits: _isEditing);
                                 },
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -1797,7 +1836,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                             borderRadius: BorderRadius.circular(8),
                             onTap: () async {
                               await _storage.markCreditCardBillUnpaid(card);
-                              await _loadInitialData();
+                              await _loadInitialData(preserveEdits: _isEditing);
                             },
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
@@ -1889,6 +1928,12 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                           ],
                         ),
                       ),
+                    ],
+
+                    // Milestone & Fee-Waiver Tracker
+                    if (liveSummary != null && liveSummary.hasMilestone) ...[
+                      const SizedBox(height: 8),
+                      _buildMilestoneTrackerBanner(liveSummary, isDark, textPrimary, textSecondary),
                     ],
 
                     // Active EMIs Info Banner on Individual Card
@@ -2290,11 +2335,298 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                     ],
                   ),
                 ],
+
+                const SizedBox(height: 12),
+                _buildMilestoneEditSection(card, isDark, textPrimary, textSecondary),
               ],
             ),
           );
         }),
       ],
+    );
+  }
+
+  Widget _buildMilestoneTrackerBanner(
+    LiveCreditCardSummary summary,
+    bool isDark,
+    Color textPrimary,
+    Color textSecondary,
+  ) {
+    final achieved = summary.isMilestoneAchieved;
+    final accent = achieved ? const Color(0xFF10B981) : const Color(0xFF6366F1);
+    final title = (summary.milestoneTitle != null && summary.milestoneTitle!.trim().isNotEmpty)
+        ? summary.milestoneTitle!.trim()
+        : (summary.milestonePeriod == 'quarterly' ? 'Quarterly Milestone' : 'Annual Fee Waiver');
+    final daysLeft = summary.milestoneDaysRemaining;
+    final pct = (summary.milestoneProgress * 100).toStringAsFixed(0);
+    final periodLabel = summary.milestonePeriodStart != null && summary.milestonePeriodEnd != null
+        ? '${DateFormat('dd MMM yy').format(summary.milestonePeriodStart!)} – ${DateFormat('dd MMM yy').format(summary.milestonePeriodEnd!)}'
+        : '';
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.14 : 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                achieved ? Icons.verified_rounded : Icons.emoji_events_rounded,
+                size: 16,
+                color: accent,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: textPrimary,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  achieved
+                      ? 'UNLOCKED'
+                      : (daysLeft != null ? '${daysLeft}d left' : '$pct%'),
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: accent,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: summary.milestoneProgress,
+              minHeight: 6,
+              backgroundColor: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+              valueColor: AlwaysStoppedAnimation<Color>(accent),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Spent: ₹${IndianCurrency.formatSmart(summary.milestoneCurrentSpend)} / ₹${IndianCurrency.formatSmart(summary.milestoneTargetAmount ?? 0)} ($pct%)',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: textPrimary),
+              ),
+              Text(
+                achieved
+                    ? 'Target Met!'
+                    : 'Need ₹${IndianCurrency.formatSmart(summary.milestoneRemaining)}',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: accent,
+                ),
+              ),
+            ],
+          ),
+          if (periodLabel.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              'Cycle: $periodLabel',
+              style: TextStyle(fontSize: 10, color: textSecondary),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMilestoneEditSection(
+    String card,
+    bool isDark,
+    Color textPrimary,
+    Color textSecondary,
+  ) {
+    final period = _ccMilestonePeriod[card] ?? 'none';
+    final isEnabled = period != 'none';
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.03),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.08)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.emoji_events_rounded, size: 16, color: Color(0xFF6366F1)),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Milestone & Fee-Waiver Tracker',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: textPrimary),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                for (final opt in const [
+                  ('none', 'Off'),
+                  ('annual', 'Annual'),
+                  ('quarterly', 'Quarterly'),
+                ])
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => setState(() => _ccMilestonePeriod[card] = opt.$1),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: period == opt.$1 ? const Color(0xFF6366F1) : Colors.transparent,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          opt.$2,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: period == opt.$1 ? Colors.white : textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (isEnabled) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 44,
+              child: TextField(
+                controller: _ccMilestoneTitleControllers[card],
+                decoration: InputDecoration(
+                  labelText: 'Milestone Name',
+                  hintText: period == 'quarterly' ? 'e.g. Quarterly Bonus' : 'e.g. Annual Fee Waiver',
+                  prefixIcon: const Icon(Icons.label_outline_rounded, size: 17),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  isDense: true,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: TextField(
+                      controller: _ccMilestoneTargetControllers[card],
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: 'Target Spend (₹)',
+                        hintText: 'e.g. 150000',
+                        prefixIcon: const Icon(Icons.flag_rounded, size: 17),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: TextField(
+                      controller: _ccMilestoneInitialSpendControllers[card],
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: 'Prior Spend (₹)',
+                        hintText: '0',
+                        prefixIcon: const Icon(Icons.history_rounded, size: 17),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: TextField(
+                      controller: _ccMilestoneResetMonthControllers[card],
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: InputDecoration(
+                        labelText: 'Reset Month (1-12)',
+                        hintText: '1',
+                        prefixIcon: const Icon(Icons.date_range_rounded, size: 17),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: TextField(
+                      controller: _ccMilestoneResetDayControllers[card],
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        _DayOfMonthInputFormatter(),
+                      ],
+                      decoration: InputDecoration(
+                        labelText: 'Reset Day (1-31)',
+                        hintText: '1',
+                        prefixIcon: const Icon(Icons.today_rounded, size: 17),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 

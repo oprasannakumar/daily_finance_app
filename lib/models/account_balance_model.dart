@@ -10,6 +10,12 @@ class CreditCardLimit {
   final int? dueDay; // 1 to 31: day of month when bill is due
   final double? statementBilledAmount; // Active statement billed amount
   final String? manualPaidCycle; // e.g. '2026-11' when manually marked as paid
+  final double? milestoneTargetAmount; // e.g. 150000 for annual fee waiver
+  final String? milestonePeriod; // 'annual' or 'quarterly'
+  final String? milestoneTitle; // e.g. 'Annual Fee Waiver'
+  final int? milestoneResetMonth; // 1 to 12
+  final int? milestoneResetDay; // 1 to 31
+  final double? milestoneInitialSpend; // Prior spend already done in active cycle
 
   const CreditCardLimit({
     required this.totalLimit,
@@ -20,9 +26,17 @@ class CreditCardLimit {
     this.dueDay,
     this.statementBilledAmount,
     this.manualPaidCycle,
+    this.milestoneTargetAmount,
+    this.milestonePeriod,
+    this.milestoneTitle,
+    this.milestoneResetMonth,
+    this.milestoneResetDay,
+    this.milestoneInitialSpend,
   });
 
   bool get isShared => sharedGroupName != null && sharedGroupName!.trim().isNotEmpty;
+
+  bool get hasMilestone => milestoneTargetAmount != null && milestoneTargetAmount! > 0;
 
   double get effectiveTotalLimit => isShared ? (groupTotalLimit ?? totalLimit) : totalLimit;
 
@@ -37,6 +51,12 @@ class CreditCardLimit {
         'dueDay': dueDay,
         'statementBilledAmount': statementBilledAmount,
         'manualPaidCycle': manualPaidCycle,
+        'milestoneTargetAmount': milestoneTargetAmount,
+        'milestonePeriod': milestonePeriod,
+        'milestoneTitle': milestoneTitle,
+        'milestoneResetMonth': milestoneResetMonth,
+        'milestoneResetDay': milestoneResetDay,
+        'milestoneInitialSpend': milestoneInitialSpend,
       };
 
   factory CreditCardLimit.fromJson(Map<String, dynamic> json) => CreditCardLimit(
@@ -48,6 +68,12 @@ class CreditCardLimit {
         dueDay: (json['dueDay'] as num?)?.toInt(),
         statementBilledAmount: (json['statementBilledAmount'] as num?)?.toDouble(),
         manualPaidCycle: json['manualPaidCycle'] as String?,
+        milestoneTargetAmount: (json['milestoneTargetAmount'] as num?)?.toDouble(),
+        milestonePeriod: json['milestonePeriod'] as String?,
+        milestoneTitle: json['milestoneTitle'] as String?,
+        milestoneResetMonth: (json['milestoneResetMonth'] as num?)?.toInt(),
+        milestoneResetDay: (json['milestoneResetDay'] as num?)?.toInt(),
+        milestoneInitialSpend: (json['milestoneInitialSpend'] as num?)?.toDouble(),
       );
 
   CreditCardLimit copyWith({
@@ -60,6 +86,12 @@ class CreditCardLimit {
     double? statementBilledAmount,
     String? manualPaidCycle,
     bool clearManualPaidCycle = false,
+    double? milestoneTargetAmount,
+    String? milestonePeriod,
+    String? milestoneTitle,
+    int? milestoneResetMonth,
+    int? milestoneResetDay,
+    double? milestoneInitialSpend,
   }) {
     return CreditCardLimit(
       totalLimit: totalLimit ?? this.totalLimit,
@@ -70,6 +102,12 @@ class CreditCardLimit {
       dueDay: dueDay ?? this.dueDay,
       statementBilledAmount: statementBilledAmount ?? this.statementBilledAmount,
       manualPaidCycle: clearManualPaidCycle ? null : (manualPaidCycle ?? this.manualPaidCycle),
+      milestoneTargetAmount: milestoneTargetAmount ?? this.milestoneTargetAmount,
+      milestonePeriod: milestonePeriod ?? this.milestonePeriod,
+      milestoneTitle: milestoneTitle ?? this.milestoneTitle,
+      milestoneResetMonth: milestoneResetMonth ?? this.milestoneResetMonth,
+      milestoneResetDay: milestoneResetDay ?? this.milestoneResetDay,
+      milestoneInitialSpend: milestoneInitialSpend ?? this.milestoneInitialSpend,
     );
   }
 }
@@ -255,6 +293,12 @@ class LiveCreditCardSummary {
   final DateTime? nextEmiDueDate;
   final double? nextEmiAmount;
   final bool isManuallyPaid;
+  final double? milestoneTargetAmount;
+  final String? milestonePeriod;
+  final String? milestoneTitle;
+  final DateTime? milestonePeriodStart;
+  final DateTime? milestonePeriodEnd;
+  final double milestoneCurrentSpend;
 
   LiveCreditCardSummary({
     this.cardName = '',
@@ -275,7 +319,26 @@ class LiveCreditCardSummary {
     this.nextEmiDueDate,
     this.nextEmiAmount,
     this.isManuallyPaid = false,
+    this.milestoneTargetAmount,
+    this.milestonePeriod,
+    this.milestoneTitle,
+    this.milestonePeriodStart,
+    this.milestonePeriodEnd,
+    this.milestoneCurrentSpend = 0.0,
   });
+
+  bool get hasMilestone => milestoneTargetAmount != null && milestoneTargetAmount! > 0;
+  double get milestoneRemaining =>
+      hasMilestone ? (milestoneTargetAmount! - milestoneCurrentSpend).clamp(0.0, double.infinity) : 0.0;
+  double get milestoneProgress =>
+      hasMilestone ? (milestoneCurrentSpend / milestoneTargetAmount!).clamp(0.0, 1.0) : 0.0;
+  bool get isMilestoneAchieved => hasMilestone && milestoneCurrentSpend >= milestoneTargetAmount!;
+  int? get milestoneDaysRemaining {
+    if (milestonePeriodEnd == null) return null;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    return milestonePeriodEnd!.difference(today).inDays.clamp(0, 366);
+  }
 
   double get billedDueAmount => dueBill?.remainingDue ?? 0.0;
   double get blockedEmiPrincipal => unbilledEmiPrincipal;
@@ -401,8 +464,19 @@ class LiveAccountBalanceSummary {
 
     final setupStartOfDay = DateTime(config.setupDate.year, config.setupDate.month, config.setupDate.day);
 
+    final Map<String, List<MapEntry<DateTime, double>>> ccSpendEntries = {};
+
     for (final tx in chronologicalTx) {
       final txDay = DateTime(tx.date.year, tx.date.month, tx.date.day);
+      if (tx.flow == 'Withdraw') {
+        for (final b in tx.breakdowns) {
+          final acc = b.effectiveAccount;
+          final pt = b.paymentType ?? '';
+          if (isCreditCard(acc, pt)) {
+            ccSpendEntries.putIfAbsent(acc, () => []).add(MapEntry(txDay, b.amount));
+          }
+        }
+      }
       if (txDay.isBefore(setupStartOfDay)) continue;
 
       final Map<String, double> accountsTouched = {};
@@ -708,6 +782,51 @@ class LiveAccountBalanceSummary {
         }
       }
 
+      // Milestone & Fee-Waiver calculation
+      DateTime? milestoneStart;
+      DateTime? milestoneEnd;
+      double milestoneSpend = 0.0;
+      if (card.hasMilestone) {
+        final period = (card.milestonePeriod ?? 'annual').toLowerCase();
+        final rMonth = (card.milestoneResetMonth ?? 1).clamp(1, 12);
+        final rDay = (card.milestoneResetDay ?? 1).clamp(1, 31);
+
+        DateTime clampDate(int y, int m, int d) {
+          final maxDay = DateTime(y, m + 1, 0).day;
+          return DateTime(y, m, d.clamp(1, maxDay));
+        }
+
+        if (period == 'quarterly') {
+          DateTime cursor = clampDate(today.year - 1, rMonth, rDay);
+          while (true) {
+            final nextMonthTotal = cursor.month + 3;
+            final nextYear = cursor.year + ((nextMonthTotal - 1) ~/ 12);
+            final nextMonth = ((nextMonthTotal - 1) % 12) + 1;
+            final nextStart = clampDate(nextYear, nextMonth, rDay);
+            if (nextStart.isAfter(today)) {
+              milestoneStart = cursor;
+              milestoneEnd = nextStart.subtract(const Duration(days: 1));
+              break;
+            }
+            cursor = nextStart;
+          }
+        } else {
+          final candidate = clampDate(today.year, rMonth, rDay);
+          milestoneStart = candidate.isAfter(today)
+              ? clampDate(today.year - 1, rMonth, rDay)
+              : candidate;
+          milestoneEnd = clampDate(milestoneStart.year + 1, milestoneStart.month, rDay)
+              .subtract(const Duration(days: 1));
+        }
+
+        milestoneSpend = card.milestoneInitialSpend ?? 0.0;
+        for (final spend in (ccSpendEntries[cardName] ?? const [])) {
+          if (!spend.key.isBefore(milestoneStart) && !spend.key.isAfter(milestoneEnd)) {
+            milestoneSpend += spend.value;
+          }
+        }
+      }
+
       ccSummaries[cardName] = LiveCreditCardSummary(
         cardName: cardName,
         totalLimit: cardTotal,
@@ -727,6 +846,12 @@ class LiveAccountBalanceSummary {
         nextEmiDueDate: nextEmiDueDate,
         nextEmiAmount: nextEmiAmount,
         isManuallyPaid: cardIsManuallyPaid,
+        milestoneTargetAmount: card.milestoneTargetAmount,
+        milestonePeriod: card.milestonePeriod,
+        milestoneTitle: card.milestoneTitle,
+        milestonePeriodStart: milestoneStart,
+        milestonePeriodEnd: milestoneEnd,
+        milestoneCurrentSpend: milestoneSpend,
       );
     }
 
