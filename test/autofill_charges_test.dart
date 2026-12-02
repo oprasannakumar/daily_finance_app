@@ -56,8 +56,8 @@ void main() {
       );
 
       final b2 = PaymentBreakdown(
-        paymentType: 'Rewards',
-        account: draft.account,
+        paymentType: 'Charges',
+        account: 'Charges',
         amount: rewardAmt,
       );
 
@@ -78,8 +78,8 @@ void main() {
       expect(tx.breakdowns[0].account, 'HDFC PhonePe');
       expect(tx.breakdowns[0].amount, 2603.06);
 
-      expect(tx.breakdowns[1].paymentType, 'Rewards');
-      expect(tx.breakdowns[1].account, 'HDFC PhonePe');
+      expect(tx.breakdowns[1].paymentType, 'Charges');
+      expect(tx.breakdowns[1].account, 'Charges');
       expect(tx.breakdowns[1].amount, -28.06);
 
       // Verify net final amount

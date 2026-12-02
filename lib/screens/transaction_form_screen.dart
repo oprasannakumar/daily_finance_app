@@ -153,6 +153,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     widget.templateToLoadNotifier?.addListener(_onTemplateToLoadChanged);
     widget.mastersRefreshListenable?.addListener(_loadMasters);
     StorageService.instance.mastersNotifier.addListener(_loadMasters);
+    StorageService.instance.jarsNotifier.addListener(_reloadAvailableJars);
     StorageService.instance.recurringNotifier.addListener(_loadRecurringTransactions);
     StorageService.instance.balanceConfigNotifier.addListener(_loadBalancesSummary);
     StorageService.instance.transactionsNotifier.addListener(_refreshFloatingStats);
@@ -707,6 +708,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     widget.templateToLoadNotifier?.removeListener(_onTemplateToLoadChanged);
     widget.mastersRefreshListenable?.removeListener(_loadMasters);
     StorageService.instance.mastersNotifier.removeListener(_loadMasters);
+    StorageService.instance.jarsNotifier.removeListener(_reloadAvailableJars);
     StorageService.instance.recurringNotifier.removeListener(_loadRecurringTransactions);
     StorageService.instance.balanceConfigNotifier.removeListener(_loadBalancesSummary);
     StorageService.instance.transactionsNotifier.removeListener(_refreshFloatingStats);
@@ -1194,6 +1196,13 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         _historicalAccounts = accountSet.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
         _isLoading = false;
       });
+    }
+  }
+
+  Future<void> _reloadAvailableJars() async {
+    final jars = await _storage.getJars();
+    if (mounted) {
+      setState(() => _availableJars = jars);
     }
   }
 
@@ -1840,6 +1849,18 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       _editingSettledByReferenceId = tx.settledByReferenceId;
       _jarAllocations = List<JarAllocation>.from(tx.jarAllocations);
       _isJarSectionEnabled = tx.jarAllocations.isNotEmpty;
+      if (_jarAllocations.isEmpty && tx.referenceId.isNotEmpty) {
+        Future.microtask(() async {
+          final fullList = await _storage.getTransactions();
+          final match = fullList.where((t) => t.referenceId == tx.referenceId).toList();
+          if (match.isNotEmpty && match.first.jarAllocations.isNotEmpty && mounted) {
+            setState(() {
+              _jarAllocations = List<JarAllocation>.from(match.first.jarAllocations);
+              _isJarSectionEnabled = true;
+            });
+          }
+        });
+      }
       _selectedDate = tx.date;
       _referenceId = tx.referenceId;
       _referenceIdController.text = tx.referenceId;
@@ -2274,12 +2295,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         _breakdowns.add(b1);
 
         final b2 = PaymentBreakdown();
-        b2.paymentType = 'Rewards';
-        _applyAccountToBreakdown(b2, draft.account, 'Rewards');
-        if (draft.account.isNotEmpty) {
-          b2.account = b1.account ?? draft.account;
-          b2.otherAccountText = b1.otherAccountText;
-        }
+        b2.paymentType = 'Charges';
+        b2.account = 'Charges';
         b2.amount = rewardAmt;
         _breakdowns.add(b2);
       } else {
@@ -4663,10 +4680,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: SafeArea(
-          child: GestureDetector(
-            onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-            behavior: HitTestBehavior.translucent,
-            child: Center(
+          child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 480),
                 child: Column(
@@ -5217,6 +5231,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                         child: TextFormField(
                                           controller: _narrationController,
                                           maxLines: 1,
+                                          enableInteractiveSelection: true,
+                                          onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
                                           onChanged: (val) {
                                             _suppressTemplateSuggestions = false;
                                             _onNarrationChanged();
@@ -6594,7 +6610,6 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
             ),
           ),
         ),
-      ),
     );
   }
 
@@ -6890,7 +6905,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
             ],
           ),
           if (_isJarSectionEnabled) ...[
-            if (_availableJars.isEmpty) ...[
+            if (_availableJars.isEmpty && _jarAllocations.isEmpty) ...[
               const SizedBox(height: 10),
               OutlinedButton.icon(
                 onPressed: _openQuickCreateJarDialog,
@@ -6936,10 +6951,13 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                         child: SizedBox(
                           height: 46,
                           child: PopupSelectField(
-                            key: ValueKey('jar_pick_${idx}_${alloc.jarId}'),
+                            key: ValueKey('jar_pick_${idx}_${alloc.jarId}_${alloc.jarName}'),
                             label: 'Jar',
                             placeholder: 'Select Jar',
-                            items: _availableJars.map((j) => j.name).toList(),
+                            items: {
+                              ..._availableJars.map((j) => j.name),
+                              if (alloc.jarName.isNotEmpty) alloc.jarName,
+                            }.toList(),
                             selectedValue: alloc.jarName.isNotEmpty ? alloc.jarName : null,
                             onSelected: (name) {
                               final match = _availableJars.firstWhere(

@@ -38,6 +38,7 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
 
   static const List<String> paymentTypes = [
     'Cash',
+    'Charges',
     'Credit',
     'Debit Card',
     'Net',

@@ -385,6 +385,8 @@ class StorageService {
       baseList = List<String>.from(categories['Wallets'] ?? defaultCategoryAccounts['Wallets']!);
     } else if (ptLower.contains('reward')) {
       baseList = List<String>.from(categories['Rewards'] ?? defaultCategoryAccounts['Rewards']!);
+    } else if (ptLower.contains('charge')) {
+      baseList = ['Charges'];
     } else {
       baseList = [];
     }

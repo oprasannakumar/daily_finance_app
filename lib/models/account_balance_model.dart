@@ -454,6 +454,10 @@ class LiveAccountBalanceSummary {
       return false;
     }
 
+    bool isCharges(String? paymentType) {
+      return (paymentType ?? '').trim().toLowerCase().contains('charge');
+    }
+
     // Initialize running balances with opening configuration
     final Map<String, double> currentBankBalances = Map<String, double>.from(config.bankOpeningBalances);
     final Map<String, double> currentWalletBalances = Map<String, double>.from(config.walletOpeningBalances);
@@ -502,7 +506,9 @@ class LiveAccountBalanceSummary {
           final pt = b.paymentType ?? '';
           final amt = b.amount;
 
-          if (isCash(pt)) {
+          if (isCharges(pt)) {
+            continue;
+          } else if (isCash(pt)) {
             currentCashTotal -= amt;
             b.denominations.forEach((denom, count) {
               final prev = currentCashDenoms[denom] ?? 0;
@@ -528,7 +534,9 @@ class LiveAccountBalanceSummary {
           final pt = to.paymentType ?? '';
           final amt = to.amount;
 
-          if (isCash(pt)) {
+          if (isCharges(pt)) {
+            continue;
+          } else if (isCash(pt)) {
             currentCashTotal += amt;
             to.denominations.forEach((denom, count) {
               final prev = currentCashDenoms[denom] ?? 0;
@@ -553,7 +561,9 @@ class LiveAccountBalanceSummary {
           final pt = b.paymentType ?? '';
           final amt = b.amount;
 
-          if (isCash(pt)) {
+          if (isCharges(pt)) {
+            continue;
+          } else if (isCash(pt)) {
             currentCashTotal -= amt;
             b.denominations.forEach((denom, count) {
               final prev = currentCashDenoms[denom] ?? 0;
@@ -578,7 +588,9 @@ class LiveAccountBalanceSummary {
           final pt = b.paymentType ?? '';
           final amt = b.amount;
 
-          if (isCash(pt)) {
+          if (isCharges(pt)) {
+            continue;
+          } else if (isCash(pt)) {
             currentCashTotal += amt;
             b.denominations.forEach((denom, count) {
               final prev = currentCashDenoms[denom] ?? 0;

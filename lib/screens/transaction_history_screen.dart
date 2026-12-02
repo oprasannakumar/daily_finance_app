@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/account_balance_model.dart';
 import '../models/emi_plan_model.dart';
+import '../models/jar_model.dart';
 import '../models/transaction_model.dart';
 import '../services/quick_nav_controller.dart';
 import '../services/storage_service.dart';
@@ -14,6 +15,8 @@ import '../widgets/glass_surface.dart';
 import '../widgets/statement_export_dialog.dart';
 import '../widgets/emi_conversion_sheet.dart';
 import '../widgets/jar_link_section.dart';
+import '../widgets/other_input_dialog.dart';
+import '../widgets/popup_select_field.dart';
 import 'borrowers_ledger_screen.dart';
 import 'emi_manager_screen.dart';
 import '../widgets/top_island_toast.dart';
@@ -823,6 +826,234 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
     QuickNavController.instance.requestEditTransactions(txs);
   }
 
+  Future<void> _openBulkJarLinkSheet(List<FinanceTransaction> selected) async {
+    final eligible = selected
+        .where((t) => !(t.isSelfTransfer || t.flow == 'Transfer'))
+        .toList();
+    if (eligible.isEmpty) {
+      TopIslandToast.showSnack(
+        context,
+        const SnackBar(
+          content: Text('Self-transfer logs cannot be linked to jars'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    var jars = await _storage.getJars();
+    if (!mounted) return;
+    JarDefinition? selectedJar = jars.isNotEmpty ? jars.first : null;
+    final totalSum = eligible.fold(0.0, (s, t) => s + t.totalAmount);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        final colors = AppThemeColors.of(ctx);
+        const emerald = Color(0xFF10B981);
+
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            return Container(
+              padding: EdgeInsets.fromLTRB(16, 14, 16, MediaQuery.of(ctx).viewInsets.bottom + 20),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF151932) : const Color(0xFFF8FAFC),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.savings_rounded, color: emerald, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Map ${eligible.length} Log(s) to Jar',
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                            ),
+                            Text(
+                              'Combined amount: ₹${IndianCurrency.formatSmart(totalSum)} (100% per log)',
+                              style: TextStyle(fontSize: 11, color: colors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () async {
+                          final name = await showOtherInputDialog(
+                            sheetCtx,
+                            title: 'New Jar Name',
+                            hint: 'e.g. Apartment Maintenance',
+                          );
+                          if (name == null || name.trim().isEmpty) return;
+                          final jar = JarDefinition(name: name.trim());
+                          await _storage.saveJar(jar);
+                          jars = await _storage.getJars();
+                          setSheetState(() => selectedJar = jar);
+                        },
+                        icon: const Icon(Icons.create_new_folder_outlined, size: 15, color: emerald),
+                        label: const Text('New Jar', style: TextStyle(fontSize: 11.5, color: emerald)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (jars.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      child: Center(
+                        child: Text(
+                          'No jars yet. Tap "New Jar" above to create one.',
+                          style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+                        ),
+                      ),
+                    )
+                  else
+                    SizedBox(
+                      height: 46,
+                      child: PopupSelectField(
+                        key: ValueKey('bulk_jar_${selectedJar?.id ?? 'none'}'),
+                        label: 'Target Jar',
+                        placeholder: 'Select Jar',
+                        items: jars.map((j) => j.name).toList(),
+                        selectedValue: selectedJar?.name,
+                        onSelected: (name) {
+                          final match = jars.firstWhere(
+                            (j) => j.name == name,
+                            orElse: () => jars.first,
+                          );
+                          setSheetState(() => selectedJar = match);
+                        },
+                        onCleared: () => setSheetState(() => selectedJar = null),
+                      ),
+                    ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFEF4444),
+                          side: const BorderSide(color: Color(0xFFEF4444)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: () async {
+                          Navigator.of(ctx).pop();
+                          for (final tx in eligible) {
+                            await _storage.saveTransaction(
+                              FinanceTransaction(
+                                id: tx.id,
+                                date: tx.date,
+                                referenceId: tx.referenceId,
+                                narration: tx.narration,
+                                flow: tx.flow,
+                                invoice: tx.invoice,
+                                purpose: tx.purpose,
+                                spentFor: tx.spentFor,
+                                breakdowns: tx.breakdowns,
+                                totalAmount: tx.totalAmount,
+                                splitRecipients: tx.splitRecipients,
+                                isSplitMode: tx.isSplitMode,
+                                isSelfTransfer: tx.isSelfTransfer,
+                                toBreakdowns: tx.toBreakdowns,
+                                jarAllocations: const [],
+                                settledReferenceId: tx.settledReferenceId,
+                                settledByReferenceId: tx.settledByReferenceId,
+                              ),
+                            );
+                          }
+                          if (!mounted) return;
+                          _clearSelection();
+                          await _loadTransactions();
+                          if (!mounted) return;
+                          TopIslandToast.showSnack(
+                            context,
+                            SnackBar(
+                              content: Text('Delinked jars from ${eligible.length} log(s)'),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        },
+                        child: const Text('Delink All'),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: emerald,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          onPressed: selectedJar == null
+                              ? null
+                              : () async {
+                                  final targetJar = selectedJar!;
+                                  Navigator.of(ctx).pop();
+                                  for (final tx in eligible) {
+                                    await _storage.saveTransaction(
+                                      FinanceTransaction(
+                                        id: tx.id,
+                                        date: tx.date,
+                                        referenceId: tx.referenceId,
+                                        narration: tx.narration,
+                                        flow: tx.flow,
+                                        invoice: tx.invoice,
+                                        purpose: tx.purpose,
+                                        spentFor: tx.spentFor,
+                                        breakdowns: tx.breakdowns,
+                                        totalAmount: tx.totalAmount,
+                                        splitRecipients: tx.splitRecipients,
+                                        isSplitMode: tx.isSplitMode,
+                                        isSelfTransfer: tx.isSelfTransfer,
+                                        toBreakdowns: tx.toBreakdowns,
+                                        jarAllocations: [
+                                          JarAllocation(
+                                            jarId: targetJar.id,
+                                            jarName: targetJar.name,
+                                            amount: tx.totalAmount,
+                                          ),
+                                        ],
+                                        settledReferenceId: tx.settledReferenceId,
+                                        settledByReferenceId: tx.settledByReferenceId,
+                                      ),
+                                    );
+                                  }
+                                  if (!mounted) return;
+                                  _clearSelection();
+                                  await _loadTransactions();
+                                  if (!mounted) return;
+                                  TopIslandToast.showSnack(
+                                    context,
+                                    SnackBar(
+                                      content: Text('Mapped ${eligible.length} log(s) to "${targetJar.name}"'),
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                },
+                          child: Text(
+                            'Map ${eligible.length} Log(s)',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   Widget _buildBreakdownRow(PaymentBreakdown b) {
     final isCash = b.paymentType == 'Cash';
     return Container(
@@ -1027,6 +1258,15 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
                   context,
                   prefilteredTransactions: selected,
                 );
+              },
+            ),
+            IconButton(
+              icon: const Icon(Icons.savings_rounded, color: Color(0xFF10B981), size: 22),
+              tooltip: 'Link to Jar',
+              onPressed: () {
+                final selected = _transactions.where((t) => _selectedIds.contains(t.id)).toList();
+                if (selected.isEmpty) return;
+                _openBulkJarLinkSheet(selected);
               },
             ),
             IconButton(

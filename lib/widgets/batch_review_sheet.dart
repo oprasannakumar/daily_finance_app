@@ -120,9 +120,8 @@ class _BatchReviewSheetState extends State<BatchReviewSheet> {
             amount: grossAmt,
           ));
           breakdowns.add(PaymentBreakdown(
-            paymentType: 'Rewards',
-            account: finalAccount,
-            otherAccountText: otherAccountText,
+            paymentType: 'Charges',
+            account: 'Charges',
             amount: rewardAmt,
           ));
         } else {
