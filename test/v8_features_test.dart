@@ -667,4 +667,49 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Edit Account Mapping'), findsOneWidget);
   });
+
+  testWidgets('Tapping Auto-Fill clears existing form state first before parsing SMS', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await StorageService.instance.saveCategoryAccounts({
+      'Bank Accounts': ['HDFC Savings'],
+      'Credit Cards': [],
+      'Wallets': [],
+      'Rewards': [],
+    });
+    await StorageService.instance.saveAccountMapping(
+      const AccountNumberMapping(
+        id: 'm1',
+        accountName: 'HDFC Savings',
+        paymentType: 'UPI',
+        matchType: 'last_digits',
+        pattern: '4821',
+      ),
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: TransactionFormScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Put raw SMS into Narration (which should be cleared first, then replaced by parsed SMS)
+    final narrField = find.widgetWithText(TextField, 'Enter description');
+    await tester.ensureVisible(narrField);
+    await tester.enterText(
+      narrField,
+      'Rs. 1,500.00 debited from A/c XX4821 on 03/Dec/2026 to Amazon India. UTR 261203889911',
+    );
+    await tester.pump();
+
+    await tester.ensureVisible(find.text('Auto-Fill'));
+    await tester.tap(find.text('Auto-Fill'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Paid to Amazon India'), findsOneWidget);
+    expect(find.text('HDFC Savings'), findsOneWidget);
+  });
 }

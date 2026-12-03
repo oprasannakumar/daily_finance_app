@@ -16,6 +16,7 @@ import '../services/google_auth_service.dart';
 import '../services/google_sheets_service.dart';
 import '../services/clipboard_transaction_parser.dart';
 import '../services/quick_nav_controller.dart';
+import '../services/sms_listener_service.dart';
 import '../widgets/swipeable_date_picker.dart';
 import '../widgets/payment_breakdown_card.dart';
 import '../widgets/popup_select_field.dart';
@@ -158,6 +159,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     StorageService.instance.recurringNotifier.addListener(_loadRecurringTransactions);
     StorageService.instance.balanceConfigNotifier.addListener(_loadBalancesSummary);
     StorageService.instance.transactionsNotifier.addListener(_refreshFloatingStats);
+    SmsListenerService.instance.startListening();
+    SmsListenerService.instance.latestIncomingSms.addListener(_onIncomingBankSms);
     QuickNavController.instance.pendingEntryDraft.addListener(_onPendingEntryDraft);
     QuickNavController.instance.pendingEditTransactions.addListener(_onPendingEditTransactions);
     QuickNavController.instance.pendingTemplate.addListener(_onPendingTemplate);
@@ -171,6 +174,17 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       _onPendingTemplate();
       _onPendingRecurring();
     });
+  }
+
+  void _onIncomingBankSms() {
+    final sms = SmsListenerService.instance.latestIncomingSms.value;
+    if (sms == null || !mounted) return;
+    TopIslandToast.show(
+      context,
+      message: 'New Bank SMS (${sms.sender}) — Tap Auto-Fill to parse',
+      backgroundColor: const Color(0xFF6366F1),
+      icon: Icons.sms_rounded,
+    );
   }
 
   void _onPendingTemplate() {
@@ -713,6 +727,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     StorageService.instance.recurringNotifier.removeListener(_loadRecurringTransactions);
     StorageService.instance.balanceConfigNotifier.removeListener(_loadBalancesSummary);
     StorageService.instance.transactionsNotifier.removeListener(_refreshFloatingStats);
+    SmsListenerService.instance.latestIncomingSms.removeListener(_onIncomingBankSms);
     QuickNavController.instance.pendingEntryDraft.removeListener(_onPendingEntryDraft);
     QuickNavController.instance.pendingEditTransactions.removeListener(_onPendingEditTransactions);
     QuickNavController.instance.pendingTemplate.removeListener(_onPendingTemplate);
@@ -2145,7 +2160,16 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       return;
     }
 
-    // 1. Check if data matches the structured emoji/key-value format
+    // 1. Clear the form first and refresh app state before parsing
+    if (mounted) {
+      setState(() {
+        _resetEntireForm();
+      });
+    }
+    await _loadMasters();
+    _refreshFloatingStats();
+
+    // 2. Check if data matches the structured emoji/key-value format
     if (ClipboardTransactionParser.isStructuredFormat(textToParse)) {
       final drafts = ClipboardTransactionParser.parse(textToParse);
       if (drafts.isNotEmpty) {
@@ -2216,60 +2240,149 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       }
     }
 
-    // 2. Not structured format -> run AI SMS Extraction + Account Number Mapping
+    // 3. Not structured format -> run AI SMS Extraction + Account Number Mapping
     await _processSmsAutoFill(textToParse);
   }
 
   Future<void> _openSmsAutoFillDialog() async {
     final ctrl = TextEditingController();
+    bool hasPerm = await SmsListenerService.instance.hasSmsPermission();
+    List<BankSmsMessage> recentSms = hasPerm
+        ? await SmsListenerService.instance.getRecentBankSms()
+        : const [];
+
+    if (!mounted) return;
     final sms = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(Icons.sms_rounded, color: Color(0xFF6366F1), size: 22),
-            SizedBox(width: 8),
-            Text('SMS / Text Auto-Fill', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-          ],
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Row(
             children: [
-              const Text(
-                'Paste a bank/UPI SMS or structured text. Unstructured SMS will be extracted via AI and matched to your account mappings.',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: ctrl,
-                maxLines: 5,
-                autofocus: true,
-                decoration: InputDecoration(
-                  hintText: 'e.g. Rs. 1,500.00 debited from A/c XX4821 on 03/Dec/2026...',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-              ),
+              Icon(Icons.sms_rounded, color: Color(0xFF6366F1), size: 22),
+              SizedBox(width: 8),
+              Text('SMS / Text Auto-Fill', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             ],
           ),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Paste a bank/UPI SMS or structured text, or tap a captured Bank SMS below.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: ctrl,
+                    maxLines: 4,
+                    decoration: InputDecoration(
+                      hintText: 'e.g. Rs. 1,500.00 debited from A/c XX4821 on 03/Dec/2026...',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                  if (SmsListenerService.instance.isSupportedPlatform) ...[
+                    const SizedBox(height: 12),
+                    if (!hasPerm)
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.mark_chat_read_outlined, size: 17),
+                        label: const Text('Enable Background SMS Listener'),
+                        onPressed: () async {
+                          final granted = await SmsListenerService.instance.requestSmsPermission();
+                          if (granted) {
+                            final fetched = await SmsListenerService.instance.getRecentBankSms();
+                            setLocal(() {
+                              hasPerm = true;
+                              recentSms = fetched;
+                            });
+                          }
+                        },
+                      )
+                    else if (recentSms.isNotEmpty) ...[
+                      Text(
+                        'Recent Bank SMS (${recentSms.length})',
+                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.grey),
+                      ),
+                      const SizedBox(height: 6),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 190),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: recentSms.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 6),
+                          itemBuilder: (_, idx) {
+                            final m = recentSms[idx];
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: () => Navigator.of(ctx).pop(m.body),
+                              child: Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: Colors.grey.withValues(alpha: 0.25)),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          m.sender,
+                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5),
+                                        ),
+                                        Text(
+                                          DateFormat('dd MMM, HH:mm').format(m.timestamp),
+                                          style: const TextStyle(fontSize: 10, color: Colors.grey),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      m.body,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 11.5),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(null),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+              label: const Text('Auto-Fill'),
+              onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(null),
-            child: const Text('Cancel'),
-          ),
-          FilledButton.icon(
-            icon: const Icon(Icons.auto_awesome_rounded, size: 16),
-            label: const Text('Auto-Fill'),
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-          ),
-        ],
       ),
     );
     if (sms == null || sms.isEmpty || !mounted) return;
+
+    // Clear form first and refresh before parsing
+    setState(() {
+      _resetEntireForm();
+    });
+    await _loadMasters();
+    _refreshFloatingStats();
+
     if (ClipboardTransactionParser.isStructuredFormat(sms)) {
       final drafts = ClipboardTransactionParser.parse(sms);
       if (drafts.isNotEmpty) {
