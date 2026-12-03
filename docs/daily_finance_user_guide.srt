@@ -1,0 +1,72 @@
+1
+00:00:00,000 --> 00:00:05,500
+Welcome to Daily Finance! Open Command Hub to jump to all 10 workspaces and Google Sheets Sync.
+
+2
+00:00:05,500 --> 00:00:11,500
+Financial Health shows your net liquidity, monthly inflow vs outflow gauges, and due alerts.
+
+3
+00:00:11,500 --> 00:00:17,500
+In Balances & Limits, use the Search bar to quickly filter Banks, Cards, Wallets, or Rewards.
+
+4
+00:00:17,500 --> 00:00:24,000
+Track credit card utilization, shared limit groups, bill/due dates, and annual spend milestones.
+
+5
+00:00:24,000 --> 00:00:29,500
+Cash In Hand tracks your physical notes in a 3×3 denomination grid and logs cash audits.
+
+6
+00:00:29,500 --> 00:00:36,000
+Log Withdraw or Deposit with multiple payment modes, calculator keypad, and Jar Allocations.
+
+7
+00:00:36,000 --> 00:00:42,500
+Enable Split Mode to divide a bill between My Share and friends using Value or Equal splits.
+
+8
+00:00:42,500 --> 00:00:48,000
+Use Transfer mode to move funds between Bank, Cash, Wallet, or pay Credit Card bills.
+
+9
+00:00:48,000 --> 00:00:54,000
+Jars & Funds lets you earmark money for goals like Vacation or Emergency and track progress.
+
+10
+00:00:54,000 --> 00:01:00,000
+Filter History by date, flow, or account. Swipe right to edit a log, or swipe left to delete it.
+
+11
+00:01:00,000 --> 00:01:06,500
+Long-press logs in History to bulk-tag Jars, multi-edit, export PDF statements, or delete.
+
+12
+00:01:06,500 --> 00:01:12,000
+Borrowers History summarizes how much each friend owes you or you owe them at a glance.
+
+13
+00:01:12,000 --> 00:01:18,500
+Tap Settle on any entry to clear it, view the linked log, or tap Revoke to restore the balance.
+
+14
+00:01:18,500 --> 00:01:24,000
+Track active credit card EMIs, principal, interest, and monthly due dates in one place.
+
+15
+00:01:24,000 --> 00:01:30,500
+Manage recurring bills: tap a rule to log it, swipe right to edit, or tap Pause/Resume.
+
+16
+00:01:30,500 --> 00:01:36,000
+Invoice Studio scans receipts with OCR and AI, archives invoices, and links them to logs.
+
+17
+00:01:36,000 --> 00:01:41,500
+Customize accounts in Parameters, and save frequent expenses as 1-tap Saved Templates.
+
+18
+00:01:41,500 --> 00:01:47,500
+Store sensitive IDs in Vault. Everything syncs to Google Sheets so you can restore anytime!
+

@@ -850,15 +850,20 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        if (entry.referenceId.isNotEmpty)
-                          Text(
-                            entry.referenceId,
-                            style: TextStyle(fontSize: 10, color: textSecondary, fontFamily: 'monospace'),
-                          ),
-                        const Spacer(),
-                        if (linkedRef != null)
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (entry.referenceId.isNotEmpty)
+                            Text(
+                              entry.referenceId,
+                              style: TextStyle(fontSize: 10, color: textSecondary, fontFamily: 'monospace'),
+                            ),
+                          if (linkedRef != null)
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -956,7 +961,8 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
                               ),
                             ),
                           ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),
