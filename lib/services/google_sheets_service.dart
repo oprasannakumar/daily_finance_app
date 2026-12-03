@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import '../models/account_balance_model.dart';
+import '../models/account_mapping_model.dart';
 import '../models/emi_plan_model.dart';
 import '../models/invoice_model.dart';
 import '../models/jar_model.dart';
@@ -3215,6 +3216,7 @@ class GoogleSheetsService {
       final jars = await storage.getJars(includeArchived: true);
       final vaultTemplates = await storage.getVaultTemplatesJson();
       final vaultRecords = await storage.getVaultRecordsJson();
+      final accountMappings = await storage.getAccountMappings();
 
       final nowStr = DateFormat('dd/MMM/yyyy HH:mm:ss').format(DateTime.now());
       final List<List<dynamic>> rows = [];
@@ -3278,6 +3280,17 @@ class GoogleSheetsService {
           j.name,
           'Opening: ₹${j.openingBalance}${j.isArchived ? ' (Archived)' : ''}',
           jsonEncode(j.toJson()),
+          nowStr,
+        ]);
+      }
+
+      // 8. Account Number Mappings
+      for (final m in accountMappings) {
+        rows.add([
+          'Account Mapping',
+          m.accountName,
+          '${m.matchType}: ${m.pattern}',
+          jsonEncode(m.toJson()),
           nowStr,
         ]);
       }
@@ -3545,6 +3558,7 @@ class GoogleSheetsService {
           final List<JarDefinition> jars = [];
           final List<Map<String, dynamic>> vaultTemplates = [];
           final List<Map<String, dynamic>> vaultRecords = [];
+          final List<AccountNumberMapping> accountMappings = [];
 
           for (final r in rows) {
             if (r is! List || r.isEmpty) continue;
@@ -3609,6 +3623,15 @@ class GoogleSheetsService {
                   }
                 } catch (_) {}
               }
+            } else if (type == 'Account Mapping') {
+              if (jsonPayload.isNotEmpty) {
+                try {
+                  final decoded = jsonDecode(jsonPayload);
+                  if (decoded is Map<String, dynamic>) {
+                    accountMappings.add(AccountNumberMapping.fromJson(decoded));
+                  }
+                } catch (_) {}
+              }
             } else if (type == 'Vault Template') {
               if (jsonPayload.isNotEmpty) {
                 try {
@@ -3647,6 +3670,9 @@ class GoogleSheetsService {
           }
           if (vaultRecords.isNotEmpty) {
             await storage.saveVaultRecordsJson(vaultRecords, triggerBackup: false);
+          }
+          if (accountMappings.isNotEmpty) {
+            await storage.saveAllAccountMappings(accountMappings, triggerBackup: false);
           }
           restoredConfigSheet = true;
         }

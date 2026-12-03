@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
+import '../models/account_mapping_model.dart';
 import 'storage_service.dart';
 
 class AiParsedTransaction {
@@ -32,7 +34,12 @@ class AiParsedTransaction {
   final bool includesSelfInSplit;
   final bool isLoanOrSplit;
 
-  final String source; // 'grok', 'gemini', 'local_rules'
+  // SMS extraction metadata
+  final String? transactionId;
+  final double charges;
+  final String? rawAccountHint;
+
+  final String source; // 'grok', 'gemini', 'local_rules', 'local_sms'
 
   AiParsedTransaction({
     this.action = 'log_transaction',
@@ -58,6 +65,9 @@ class AiParsedTransaction {
     this.isSplitEqually = false,
     this.includesSelfInSplit = false,
     this.isLoanOrSplit = false,
+    this.transactionId,
+    this.charges = 0.0,
+    this.rawAccountHint,
     this.source = 'local_rules',
   });
 
@@ -151,6 +161,355 @@ class AiTransactionService {
       spentFors: availableSpentFors,
       categoryAccounts: categoryAccounts,
     );
+  }
+
+  /// Extracts structured transaction details from an unstructured bank/UPI SMS
+  /// using Cloud AI (Grok -> Gemini) with a deterministic local SMS regex fallback,
+  /// and resolves account numbers via [accountMappings].
+  Future<AiParsedTransaction> parseBankSms({
+    required String smsText,
+    required List<String> availablePurposes,
+    required Map<String, List<String>> categoryAccounts,
+    List<AccountNumberMapping> accountMappings = const [],
+  }) async {
+    final cleanSms = smsText.trim();
+    if (cleanSms.isEmpty) {
+      return AiParsedTransaction(flow: 'Withdraw', amount: 0.0, narration: '', source: 'local_sms');
+    }
+
+    final grokKey = await StorageService.instance.getGrokApiKey();
+    final geminiKey = await StorageService.instance.getGeminiApiKey();
+    final hasGrok = grokKey != null && grokKey.trim().isNotEmpty;
+    final hasGemini = geminiKey != null && geminiKey.trim().isNotEmpty;
+
+    final smsPrompt = _buildSmsExtractionPrompt(
+      smsText: cleanSms,
+      purposes: availablePurposes,
+      categoryAccounts: categoryAccounts,
+    );
+
+    if (hasGrok) {
+      final model = (await StorageService.instance.getSelectedGrokModel()) ?? grokModelName;
+      for (final endpoint in _grokEndpointsForKey(grokKey.trim())) {
+        try {
+          final res = await http.post(
+            Uri.parse(endpoint),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${grokKey.trim()}',
+            },
+            body: jsonEncode({
+              'model': model,
+              'messages': [
+                {
+                  'role': 'system',
+                  'content': 'Extract bank/UPI SMS fields into pure JSON only, no markdown.'
+                },
+                {'role': 'user', 'content': smsPrompt},
+              ],
+              'response_format': {'type': 'json_object'},
+              'temperature': 0.1,
+            }),
+          ).timeout(const Duration(seconds: 15));
+          if (res.statusCode == 200) {
+            final data = jsonDecode(res.body);
+            final content = data['choices']?[0]?['message']?['content']?.toString() ?? '';
+            final parsed = _mapSmsJsonToParsed(
+              content,
+              cleanSms,
+              accountMappings,
+              'grok ($model)',
+            );
+            if (parsed != null) return parsed;
+          }
+        } catch (e) {
+          debugPrint('SMS Grok error: $e');
+        }
+      }
+    }
+
+    if (hasGemini) {
+      try {
+        final selectedGemini = await StorageService.instance.getSelectedGeminiModel();
+        final model = (selectedGemini != null && selectedGemini.isNotEmpty)
+            ? selectedGemini
+            : 'gemini-2.0-flash';
+        final url = Uri.parse(
+          'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${geminiKey.trim()}',
+        );
+        final res = await http.post(
+          url,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'contents': [
+              {
+                'parts': [
+                  {'text': smsPrompt}
+                ]
+              }
+            ],
+            'generationConfig': {
+              'temperature': 0.1,
+              'responseMimeType': 'application/json',
+            },
+          }),
+        ).timeout(const Duration(seconds: 15));
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body);
+          final content = data['candidates']?[0]?['content']?['parts']?[0]?['text']?.toString() ?? '';
+          final parsed = _mapSmsJsonToParsed(
+            content,
+            cleanSms,
+            accountMappings,
+            'gemini ($model)',
+          );
+          if (parsed != null) return parsed;
+        }
+      } catch (e) {
+        debugPrint('SMS Gemini error: $e');
+      }
+    }
+
+    return parseBankSmsLocally(
+      smsText: cleanSms,
+      availablePurposes: availablePurposes,
+      accountMappings: accountMappings,
+    );
+  }
+
+  String _buildSmsExtractionPrompt({
+    required String smsText,
+    required List<String> purposes,
+    required Map<String, List<String>> categoryAccounts,
+  }) {
+    final allAccounts = <String>[];
+    for (final list in categoryAccounts.values) {
+      allAccounts.addAll(list);
+    }
+    return '''
+Extract transaction details from this bank/UPI SMS into a single JSON object.
+SMS:
+"""
+$smsText
+"""
+Available Purposes: ${purposes.join(', ')}
+Known Account Names: ${allAccounts.join(', ')}
+
+Return ONLY valid JSON with these exact keys:
+{
+  "date": "dd/MMM/yyyy (or empty if not in SMS)",
+  "name": "Payee/merchant/sender name (or short description)",
+  "transactionId": "UTR / Ref / Txn ID (or empty)",
+  "amount": 0.0,
+  "charges": 0.0,
+  "direction": "IN or OUT",
+  "paymentType": "UPI | Credit Card | Debit Card | Net Banking | Wallets | Bank",
+  "accountNumberOrHint": "Account number/last digits (e.g. XX4821, 4821) or bank name in SMS",
+  "purpose": "Best matching purpose from Available Purposes"
+}
+''';
+  }
+
+  AiParsedTransaction? _mapSmsJsonToParsed(
+    String rawJson,
+    String originalSms,
+    List<AccountNumberMapping> mappings,
+    String sourceLabel,
+  ) {
+    try {
+      final cleaned = rawJson.replaceAll(RegExp(r'```json|```'), '').trim();
+      final decoded = jsonDecode(cleaned);
+      if (decoded is! Map<String, dynamic>) return null;
+
+      final amt = (decoded['amount'] is num)
+          ? (decoded['amount'] as num).toDouble()
+          : (double.tryParse((decoded['amount'] ?? '').toString().replaceAll(',', '')) ?? 0.0);
+      final charges = (decoded['charges'] is num)
+          ? (decoded['charges'] as num).toDouble()
+          : (double.tryParse((decoded['charges'] ?? '').toString().replaceAll(',', '')) ?? 0.0);
+      final dir = (decoded['direction'] ?? 'OUT').toString().trim().toUpperCase();
+      final flow = (dir == 'IN' || dir.contains('CREDIT')) ? 'Deposit' : 'Withdraw';
+      final name = (decoded['name'] ?? '').toString().trim();
+      final txnId = (decoded['transactionId'] ?? '').toString().trim();
+      final rawAcc = (decoded['accountNumberOrHint'] ?? '').toString().trim();
+      final rawType = (decoded['paymentType'] ?? 'UPI').toString().trim();
+      final purpose = (decoded['purpose'] ?? '').toString().trim();
+      final dateStr = (decoded['date'] ?? '').toString().trim();
+      final parsedDate = _parseFlexibleDate(dateStr);
+
+      final mappedRule = AccountNumberMapping.resolve(
+        rawAcc.isNotEmpty ? '$rawAcc $originalSms' : originalSms,
+        mappings,
+      );
+      final resolvedAccount = mappedRule?.accountName ?? (rawAcc.isNotEmpty ? rawAcc : null);
+      final resolvedType = (mappedRule?.paymentType != null && mappedRule!.paymentType!.isNotEmpty)
+          ? mappedRule.paymentType!
+          : rawType;
+
+      String narration = name;
+      if (narration.isEmpty) {
+        narration = flow == 'Deposit' ? 'Credited' : 'Debited';
+      } else {
+        narration = flow == 'Deposit' ? 'Received from $name' : 'Paid to $name';
+      }
+      if (txnId.isNotEmpty) {
+        narration = '$narration (ID: $txnId)';
+      }
+
+      return AiParsedTransaction(
+        flow: flow,
+        amount: amt,
+        charges: charges,
+        narration: narration,
+        purpose: purpose.isNotEmpty ? purpose : null,
+        account: resolvedAccount,
+        paymentType: resolvedType,
+        date: parsedDate,
+        transactionId: txnId.isNotEmpty ? txnId : null,
+        rawAccountHint: rawAcc.isNotEmpty ? rawAcc : null,
+        source: sourceLabel,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Deterministic local SMS parser when offline or when no AI API key is configured.
+  AiParsedTransaction parseBankSmsLocally({
+    required String smsText,
+    required List<String> availablePurposes,
+    List<AccountNumberMapping> accountMappings = const [],
+  }) {
+    final lower = smsText.toLowerCase();
+
+    // Direction
+    final isIn = RegExp(r'\b(credited|received|deposited|refund|cashback|cr\b)').hasMatch(lower) &&
+        !RegExp(r'\b(debited|spent|withdrawn|paid|sent)\b').hasMatch(lower.split('credited').first);
+    final flow = isIn ? 'Deposit' : 'Withdraw';
+
+    // Amount
+    double amount = 0.0;
+    final amtMatch = RegExp(
+      r'(?:rs\.?|inr|₹)\s*([0-9,]+(?:\.[0-9]{1,2})?)',
+      caseSensitive: false,
+    ).firstMatch(smsText);
+    if (amtMatch != null) {
+      amount = double.tryParse(amtMatch.group(1)!.replaceAll(',', '')) ?? 0.0;
+    }
+
+    // Date
+    DateTime? parsedDate;
+    final dateMatch = RegExp(
+      r'\b(\d{1,2}[/-](?:[A-Za-z]{3}|\d{1,2})[/-]\d{2,4})\b',
+    ).firstMatch(smsText);
+    if (dateMatch != null) {
+      parsedDate = _parseFlexibleDate(dateMatch.group(1)!);
+    }
+
+    // Transaction ID / Ref / UTR
+    String txnId = '';
+    final idMatch = RegExp(
+      r'(?:utr|ref(?:\s*no)?|txn(?:\s*id)?|id)[:\s#\-]*([A-Za-z0-9]{6,})',
+      caseSensitive: false,
+    ).firstMatch(smsText);
+    if (idMatch != null) {
+      txnId = idMatch.group(1)!.trim();
+    }
+
+    // Account Number / Hint
+    String rawAccHint = '';
+    final accMatch = RegExp(
+      r'(?:a/c|acct|account|card)\s*(?:no\.?|ending|with)?\s*[:\-]?\s*([xX*]*\d{3,16})',
+      caseSensitive: false,
+    ).firstMatch(smsText);
+    if (accMatch != null) {
+      rawAccHint = accMatch.group(1)!.trim();
+    }
+
+    // Payment Type
+    String paymentType = 'UPI';
+    if (lower.contains('credit card')) {
+      paymentType = 'Credit Card';
+    } else if (lower.contains('debit card')) {
+      paymentType = 'Debit Card';
+    } else if (lower.contains('neft') || lower.contains('imps') || lower.contains('rtgs') || lower.contains('netbanking')) {
+      paymentType = 'Net';
+    } else if (lower.contains('wallet') || lower.contains('paytm')) {
+      paymentType = 'Wallets';
+    } else if (lower.contains('upi')) {
+      paymentType = 'UPI';
+    }
+
+    // Payee / Name
+    String name = '';
+    final nameMatch = RegExp(
+      r'(?:\bto\b|\bat\b|\bfrom\b|\bby\b)\s+([A-Za-z0-9 &._-]{2,40}?)(?=\s+(?:on|via|ref|utr|avl|bal|if|$|[.;,]))',
+      caseSensitive: false,
+    ).firstMatch(smsText);
+    if (nameMatch != null) {
+      name = nameMatch.group(1)!.trim();
+    }
+
+    final mappedRule = AccountNumberMapping.resolve(
+      rawAccHint.isNotEmpty ? '$rawAccHint $smsText' : smsText,
+      accountMappings,
+    );
+    final resolvedAccount = mappedRule?.accountName ?? (rawAccHint.isNotEmpty ? rawAccHint : null);
+    final resolvedType = (mappedRule?.paymentType != null && mappedRule!.paymentType!.isNotEmpty)
+        ? mappedRule.paymentType!
+        : paymentType;
+
+    String narration = name.isNotEmpty
+        ? (flow == 'Deposit' ? 'Received from $name' : 'Paid to $name')
+        : smsText.split('\n').first.trim();
+    if (narration.length > 80) narration = narration.substring(0, 80);
+    if (txnId.isNotEmpty && !narration.contains(txnId)) {
+      narration = '$narration (ID: $txnId)';
+    }
+
+    String? matchedPurpose;
+    for (final p in availablePurposes) {
+      if (lower.contains(p.toLowerCase())) {
+        matchedPurpose = p;
+        break;
+      }
+    }
+
+    return AiParsedTransaction(
+      flow: flow,
+      amount: amount,
+      narration: narration,
+      purpose: matchedPurpose,
+      account: resolvedAccount,
+      paymentType: resolvedType,
+      date: parsedDate,
+      transactionId: txnId.isNotEmpty ? txnId : null,
+      rawAccountHint: rawAccHint.isNotEmpty ? rawAccHint : null,
+      source: 'local_sms',
+    );
+  }
+
+  DateTime? _parseFlexibleDate(String raw) {
+    final cleaned = raw.trim();
+    if (cleaned.isEmpty) return null;
+    for (final fmt in const [
+      'dd/MMM/yyyy',
+      'd/MMM/yyyy',
+      'dd-MMM-yyyy',
+      'd-MMM-yyyy',
+      'dd/MMM/yy',
+      'dd-MMM-yy',
+      'dd-MM-yyyy',
+      'dd/MM/yyyy',
+      'dd-MM-yy',
+      'dd/MM/yy',
+      'yyyy-MM-dd',
+    ]) {
+      try {
+        return DateFormat(fmt).parseLoose(cleaned);
+      } catch (_) {}
+    }
+    return null;
   }
 
   String _buildSystemPrompt({

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/account_balance_model.dart';
+import '../models/account_mapping_model.dart';
 import '../models/emi_plan_model.dart';
 import '../models/invoice_model.dart';
 import '../models/jar_model.dart';
@@ -47,6 +48,7 @@ class StorageService {
   final ValueNotifier<int> emiPlansNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> jarsNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> vaultNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> accountMappingsNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> pendingSyncNotifier = ValueNotifier<int>(0);
   final ValueNotifier<Set<String>> pendingSyncSetNotifier = ValueNotifier<Set<String>>({});
   final ValueNotifier<AccountBalanceConfig?> balanceConfigNotifier = ValueNotifier<AccountBalanceConfig?>(null);
@@ -1841,6 +1843,41 @@ class StorageService {
   static const String _keyJars = 'regular_jars_v1';
   static const String _keyVaultTemplates = 'vault_templates_v1';
   static const String _keyVaultRecords = 'vault_records_v1';
+  static const String _keyAccountMappings = 'account_number_mappings_v1';
+
+  Future<List<AccountNumberMapping>> getAccountMappings() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyAccountMappings);
+    if (raw == null || raw.isEmpty) return [];
+    return AccountNumberMapping.decodeList(raw);
+  }
+
+  Future<void> saveAllAccountMappings(
+    List<AccountNumberMapping> mappings, {
+    bool triggerBackup = true,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyAccountMappings, AccountNumberMapping.encodeList(mappings));
+    accountMappingsNotifier.value++;
+    if (triggerBackup) triggerConfigBackup();
+  }
+
+  Future<void> saveAccountMapping(AccountNumberMapping mapping) async {
+    final list = await getAccountMappings();
+    final idx = list.indexWhere((m) => m.id == mapping.id);
+    if (idx >= 0) {
+      list[idx] = mapping;
+    } else {
+      list.insert(0, mapping);
+    }
+    await saveAllAccountMappings(list);
+  }
+
+  Future<void> deleteAccountMapping(String id) async {
+    final list = await getAccountMappings();
+    list.removeWhere((m) => m.id == id);
+    await saveAllAccountMappings(list);
+  }
 
   Future<List<JarDefinition>> getJars({bool includeArchived = false}) async {
     final prefs = await SharedPreferences.getInstance();

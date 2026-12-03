@@ -33,6 +33,44 @@ class ParsedTransactionDraft {
 }
 
 class ClipboardTransactionParser {
+  /// Returns true if [text] appears to be in the structured key-value Auto-Fill format
+  /// (e.g., lines like `📅 Date: ...`, `💰 Amount: ...`, `📊 Direction: ...`).
+  static bool isStructuredFormat(String text) {
+    if (text.trim().isEmpty) return false;
+    final recognizedKeys = <String>{};
+    for (final rawLine in text.split('\n')) {
+      final line = rawLine.trim();
+      final colonIndex = line.indexOf(':');
+      if (colonIndex <= 0) continue;
+      final rawKey = line.substring(0, colonIndex).trim();
+      final key = rawKey.replaceAll(RegExp(r'[^\w\s]'), '').trim().toLowerCase();
+      if (const {
+        'date',
+        'app',
+        'name',
+        'id',
+        'msg',
+        'message',
+        'note',
+        'amount',
+        'charges',
+        'direction',
+        'type',
+        'account',
+        'category',
+        'purpose',
+        'ref',
+        'reference',
+      }.contains(key)) {
+        recognizedKeys.add(key);
+      }
+    }
+    return recognizedKeys.length >= 2 &&
+        (recognizedKeys.contains('amount') ||
+            recognizedKeys.contains('date') ||
+            recognizedKeys.contains('direction'));
+  }
+
   /// Parses multiple transactions or single transaction from clipboard text
   static List<ParsedTransactionDraft> parse(String text) {
     if (text.trim().isEmpty) return [];
@@ -116,7 +154,7 @@ class ClipboardTransactionParser {
         case 'msg':
         case 'message':
         case 'note':
-          msg = val;
+          msg = val.toLowerCase() == 'null' ? '' : val;
           break;
         case 'amount':
           amount = _parseAmount(val);
@@ -217,15 +255,25 @@ class ClipboardTransactionParser {
   }
 
   static DateTime? _parseDate(String dateStr) {
-    final cleaned = dateStr.replaceAll(RegExp(r'[^\w\-\/]'), '').trim();
+    final cleaned = dateStr.replaceAll(RegExp(r'[^\w\-\/\s]'), '').trim();
     final formats = [
+      'dd/MMM/yyyy',
+      'd/MMM/yyyy',
+      'dd/MMM/yy',
+      'd/MMM/yy',
+      'dd-MMM-yyyy',
+      'd-MMM-yyyy',
+      'dd-MMM-yy',
+      'd-MMM-yy',
+      'dd MMM yyyy',
+      'd MMM yyyy',
       'dd-MM-yyyy',
       'd-M-yyyy',
       'dd/MM/yyyy',
       'd/M/yyyy',
+      'dd-MM-yy',
+      'dd/MM/yy',
       'yyyy-MM-dd',
-      'dd-MMM-yyyy',
-      'd-MMM-yyyy',
     ];
 
     for (final fmt in formats) {

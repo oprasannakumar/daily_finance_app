@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/quick_nav_controller.dart';
 import '../services/storage_service.dart';
+import '../models/account_mapping_model.dart';
 import '../models/transaction_model.dart';
 import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
@@ -40,6 +41,7 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
   Map<String, List<String>> _categoryAccounts = {};
   List<TransactionTemplate> _templates = [];
   List<RecurringTransaction> _recurring = [];
+  List<AccountNumberMapping> _accountMappings = [];
   bool _isLoading = true;
   bool _isEditMode = false;
 
@@ -52,6 +54,7 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
     'Wallets',
     'Rewards',
     'Templates',
+    'A/c Mappings',
   ];
 
   @override
@@ -99,6 +102,7 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
     final categoryAccounts = await _storage.getCategoryAccounts();
     final templates = await _storage.getTemplates();
     final recurring = await _storage.getRecurringTransactions();
+    final accountMappings = await _storage.getAccountMappings();
 
     if (mounted) {
       setState(() {
@@ -107,6 +111,7 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
         _categoryAccounts = categoryAccounts;
         _templates = templates;
         _recurring = recurring;
+        _accountMappings = accountMappings;
         _isLoading = false;
       });
     }
@@ -116,6 +121,11 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
   Future<void> _showAddItemDialog(String category) async {
     if (category == 'Templates') {
       _showAddTemplateDialog();
+      return;
+    }
+
+    if (category == 'A/c Mappings') {
+      _showAddOrEditAccountMappingDialog();
       return;
     }
 
@@ -844,12 +854,260 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
     );
   }
 
+  List<String> _allConfiguredAccountNames() {
+    final all = <String>{};
+    for (final cat in const ['Bank Accounts', 'Credit Cards', 'Wallets', 'Rewards']) {
+      for (final item in (_categoryAccounts[cat] ?? const [])) {
+        if (item != 'Other' && item.trim().isNotEmpty) {
+          all.add(item.trim());
+        }
+      }
+    }
+    return all.toList()..sort();
+  }
+
+  Future<void> _showAddOrEditAccountMappingDialog({AccountNumberMapping? existing}) async {
+    final accounts = _allConfiguredAccountNames();
+    if (accounts.isEmpty) {
+      TopIslandToast.show(
+        context,
+        message: 'Add Bank Accounts or Credit Cards first',
+        backgroundColor: const Color(0xFFF59E0B),
+        icon: Icons.info_outline_rounded,
+      );
+      return;
+    }
+
+    String selectedAccount = existing != null && accounts.contains(existing.accountName)
+        ? existing.accountName
+        : accounts.first;
+    String matchType = existing?.matchType ?? 'last_digits';
+    String? paymentType = existing?.paymentType;
+    final patternCtrl = TextEditingController(text: existing?.pattern ?? '');
+
+    final saved = await showDialog<AccountNumberMapping>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: Text(
+            existing == null ? 'Map Account Number' : 'Edit Account Mapping',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: selectedAccount,
+                  decoration: InputDecoration(
+                    labelText: 'Target Account',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    isDense: true,
+                  ),
+                  items: accounts
+                      .map((a) => DropdownMenuItem(value: a, child: Text(a, overflow: TextOverflow.ellipsis)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setLocal(() => selectedAccount = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: matchType,
+                  decoration: InputDecoration(
+                    labelText: 'Match Rule',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    isDense: true,
+                  ),
+                  items: AccountNumberMapping.supportedMatchTypes
+                      .map((t) => DropdownMenuItem(
+                            value: t,
+                            child: Text(AccountNumberMapping.labelForMatchType(t)),
+                          ))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setLocal(() => matchType = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: patternCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'Account Number / Pattern',
+                    hintText: matchType == 'last_digits' ? 'e.g. 4821' : 'e.g. XX4821 or SBI',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String?>(
+                  initialValue: paymentType,
+                  decoration: InputDecoration(
+                    labelText: 'Default Payment Type (Optional)',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    isDense: true,
+                  ),
+                  items: const [
+                    DropdownMenuItem<String?>(value: null, child: Text('Auto-detect from SMS')),
+                    DropdownMenuItem<String?>(value: 'UPI', child: Text('UPI')),
+                    DropdownMenuItem<String?>(value: 'Credit Card', child: Text('Credit Card')),
+                    DropdownMenuItem<String?>(value: 'Debit Card', child: Text('Debit Card')),
+                    DropdownMenuItem<String?>(value: 'Net', child: Text('Net Banking')),
+                    DropdownMenuItem<String?>(value: 'Wallets', child: Text('Wallets')),
+                  ],
+                  onChanged: (v) => setLocal(() => paymentType = v),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(null),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final pat = patternCtrl.text.trim();
+                if (pat.isEmpty) return;
+                Navigator.of(ctx).pop(
+                  AccountNumberMapping(
+                    id: existing?.id ?? 'map_${DateTime.now().millisecondsSinceEpoch}',
+                    accountName: selectedAccount,
+                    paymentType: paymentType,
+                    matchType: matchType,
+                    pattern: pat,
+                  ),
+                );
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved != null) {
+      await _storage.saveAccountMapping(saved);
+      await _loadData();
+    }
+  }
+
+  Widget _buildAccountMappingsList() {
+    if (_accountMappings.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.pin_outlined, size: 54, color: Colors.grey.shade400),
+              const SizedBox(height: 12),
+              Text(
+                'No Account Number Mappings yet',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.grey.shade700),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Map SMS account numbers (e.g. last 4 digits 4821 or XX4821) to your Bank or Card names for SMS Auto-Fill.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
+              ),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: () => _showAddOrEditAccountMappingDialog(),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Add Mapping Rule'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      itemCount: _accountMappings.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (context, index) {
+        final m = _accountMappings[index];
+        return SwipeToDeleteWrapper(
+          key: ValueKey('ac_map_${m.id}'),
+          borderRadius: BorderRadius.circular(14),
+          onDelete: () async {
+            await _storage.deleteAccountMapping(m.id);
+            await _loadData();
+          },
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => _showAddOrEditAccountMappingDialog(existing: m),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: Theme.of(context).cardColor,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.grey.withValues(alpha: 0.22)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      m.pattern,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12.5,
+                        color: Color(0xFF6366F1),
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          m.accountName,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${AccountNumberMapping.labelForMatchType(m.matchType)}${m.paymentType != null ? ' · ${m.paymentType}' : ''}',
+                          style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline_rounded, size: 19, color: Colors.red),
+                    onPressed: () async {
+                      await _storage.deleteAccountMapping(m.id);
+                      await _loadData();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildListForCategory(String category) {
     if (category == 'Templates') {
       return _buildTemplatesList();
     }
     if (category == 'Recurring') {
       return _buildRecurringList();
+    }
+    if (category == 'A/c Mappings') {
+      return _buildAccountMappingsList();
     }
 
     List<String> items = [];

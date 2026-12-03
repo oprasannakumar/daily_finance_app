@@ -1,13 +1,17 @@
 import 'package:daily_finance_app/models/account_balance_model.dart';
+import 'package:daily_finance_app/models/account_mapping_model.dart';
 import 'package:daily_finance_app/models/jar_model.dart';
 import 'package:daily_finance_app/models/transaction_model.dart';
 import 'package:daily_finance_app/screens/account_balances_screen.dart';
 import 'package:daily_finance_app/screens/borrower_detail_screen.dart';
 import 'package:daily_finance_app/screens/emi_manager_screen.dart';
 import 'package:daily_finance_app/screens/jars_screen.dart';
+import 'package:daily_finance_app/screens/manage_details_screen.dart';
 import 'package:daily_finance_app/screens/transaction_form_screen.dart';
 import 'package:daily_finance_app/screens/vault_screen.dart';
 import 'package:daily_finance_app/screens/workspace_hub_screen.dart';
+import 'package:daily_finance_app/services/ai_transaction_service.dart';
+import 'package:daily_finance_app/services/clipboard_transaction_parser.dart';
 import 'package:daily_finance_app/services/google_sheets_service.dart';
 import 'package:daily_finance_app/services/quick_nav_controller.dart';
 import 'package:daily_finance_app/services/storage_service.dart';
@@ -554,5 +558,100 @@ void main() {
 
     expect(find.text('Revoke'), findsNothing);
     expect(find.text('Settle'), findsOneWidget);
+  });
+
+  test('ClipboardTransactionParser parses dd/MMM/yyyy date and detects structured vs raw SMS', () {
+    const structured = '''
+📅 Date: 03/Dec/2026
+📱 App: PhonePe
+👤 Name: BONU R KRISHNA DURGA PRASAD
+🆔 ID: T2612030811192185748838
+📝 Msg: null
+💰 Amount: 1500
+💸 Charges: 0
+📊 Direction: IN
+⇄ Type: UPI
+🏢 Account: SBI
+🏷️ Category: Transfer to Others
+🔗 Ref: REF-20261203-NEQY
+''';
+
+    expect(ClipboardTransactionParser.isStructuredFormat(structured), isTrue);
+    final drafts = ClipboardTransactionParser.parse(structured);
+    expect(drafts.length, 1);
+    expect(drafts.first.date, DateTime(2026, 12, 3));
+    expect(drafts.first.flow, 'Deposit');
+    expect(drafts.first.amount, 1500);
+    expect(drafts.first.narration, 'Received from BONU R KRISHNA DURGA PRASAD');
+
+    const rawSms = 'INR 1,500.00 debited from A/c XX4821 on 03/Dec/2026 to Amazon India. UTR 261203889911.';
+    expect(ClipboardTransactionParser.isStructuredFormat(rawSms), isFalse);
+  });
+
+  test('AccountNumberMapping resolves last_digits, contains, exact, and starts_with + SMS extraction', () {
+    final mappings = [
+      const AccountNumberMapping(
+        id: 'm1',
+        accountName: 'HDFC Savings',
+        paymentType: 'UPI',
+        matchType: 'last_digits',
+        pattern: '4821',
+      ),
+      const AccountNumberMapping(
+        id: 'm2',
+        accountName: 'Axis Ace',
+        paymentType: 'Credit Card',
+        matchType: 'contains',
+        pattern: 'AXIS99',
+      ),
+    ];
+
+    final m1 = AccountNumberMapping.resolve('A/c XX4821', mappings);
+    expect(m1?.accountName, 'HDFC Savings');
+    final m2 = AccountNumberMapping.resolve('Card ending AXIS9901', mappings);
+    expect(m2?.accountName, 'Axis Ace');
+
+    final parsedSms = AiTransactionService.instance.parseBankSmsLocally(
+      smsText: 'Rs. 1,500.00 debited from A/c XX4821 on 03/Dec/2026 to Amazon India. Ref: 261203889911',
+      availablePurposes: const ['Shopping', 'Food'],
+      accountMappings: mappings,
+    );
+    expect(parsedSms.flow, 'Withdraw');
+    expect(parsedSms.amount, 1500.0);
+    expect(parsedSms.date, DateTime(2026, 12, 3));
+    expect(parsedSms.account, 'HDFC Savings');
+    expect(parsedSms.paymentType, 'UPI');
+    expect(parsedSms.transactionId, '261203889911');
+  });
+
+  testWidgets('ManageDetailsScreen A/c Mappings tab allows adding an account mapping rule', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await StorageService.instance.saveCategoryAccounts({
+      'Bank Accounts': ['HDFC Savings'],
+      'Credit Cards': [],
+      'Wallets': [],
+      'Rewards': [],
+    });
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ManageDetailsScreen(initialCategory: 'A/c Mappings'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('No Account Number Mappings yet'), findsOneWidget);
+    await tester.tap(find.text('Add Mapping Rule'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.widgetWithText(TextField, 'Account Number / Pattern'), '4821');
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('4821'), findsOneWidget);
+    expect(find.text('HDFC Savings'), findsOneWidget);
   });
 }

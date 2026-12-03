@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import '../models/transaction_model.dart';
 import '../models/account_balance_model.dart';
+import '../models/account_mapping_model.dart';
 import '../models/jar_model.dart';
 import '../utils/currency_formatter.dart';
 import '../services/storage_service.dart';
@@ -2131,34 +2132,29 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
   Future<void> _handleAutoFill() async {
     String textToParse = '';
     if (_narrationController.text.trim().isNotEmpty) {
-      final narrText = _narrationController.text.trim();
-      final draftsFromNarr = ClipboardTransactionParser.parse(narrText);
-      if (draftsFromNarr.isNotEmpty) {
-        textToParse = narrText;
-      } else {
-        await _processAiAutoFill(narrText, updateNarration: true, isSilent: false);
-        return;
-      }
-    }
-
-    if (textToParse.isEmpty) {
+      textToParse = _narrationController.text.trim();
+    } else {
       try {
         final clipboardData = await Clipboard.getData(Clipboard.kTextPlain);
-        textToParse = clipboardData?.text ?? '';
+        textToParse = (clipboardData?.text ?? '').trim();
       } catch (_) {}
     }
 
-    if (textToParse.isNotEmpty) {
+    if (textToParse.isEmpty) {
+      await _openSmsAutoFillDialog();
+      return;
+    }
+
+    // 1. Check if data matches the structured emoji/key-value format
+    if (ClipboardTransactionParser.isStructuredFormat(textToParse)) {
       final drafts = ClipboardTransactionParser.parse(textToParse);
       if (drafts.isNotEmpty) {
         if (drafts.length > 1) {
           if (!mounted) return;
-          // Option 1: 1-Click Batch Review & Save All Sheet
           final result = await BatchReviewSheet.show(context, drafts: drafts);
           if (result == null || result.action == BatchReviewResultAction.cancelled) {
             return;
           }
-
           if (result.action == BatchReviewResultAction.savedAll) {
             setState(() {
               _draftTransactions.clear();
@@ -2167,9 +2163,9 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
             });
             _refreshFloatingStats();
             widget.onTransactionSaved?.call();
-
             if (mounted) {
-              TopIslandToast.showSnack(context, 
+              TopIslandToast.showSnack(
+                context,
                 SnackBar(
                   content: Text(
                     'Saved ${result.remainingDrafts.length} transactions!',
@@ -2185,7 +2181,6 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
             }
             return;
           }
-
           if (result.action == BatchReviewResultAction.reviewInForm) {
             setState(() {
               _draftTransactions = result.remainingDrafts;
@@ -2195,18 +2190,17 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
             return;
           }
         } else {
-          // Exactly 1 transaction: load directly into form (no prev/next/remove buttons)
           setState(() {
             _draftTransactions = drafts;
             _currentDraftIndex = 0;
           });
           await _applyDraft(_draftTransactions[0]);
-
           if (mounted) {
-            TopIslandToast.showSnack(context, 
+            TopIslandToast.showSnack(
+              context,
               SnackBar(
                 content: const Text(
-                  'Loaded 1 transaction from clipboard',
+                  'Loaded 1 transaction from structured text',
                   style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
                   textAlign: TextAlign.center,
                 ),
@@ -2222,25 +2216,153 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       }
     }
 
-    // Nothing structured found in clipboard: inform user without modifying the form
-    if (mounted) {
-      TopIslandToast.showSnack(context, 
-        SnackBar(
-          content: const Text(
-            'Nothing found in clipboard',
-            style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
-            textAlign: TextAlign.center,
-          ),
-          backgroundColor: const Color(0xFF475569),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          duration: const Duration(seconds: 2),
+    // 2. Not structured format -> run AI SMS Extraction + Account Number Mapping
+    await _processSmsAutoFill(textToParse);
+  }
+
+  Future<void> _openSmsAutoFillDialog() async {
+    final ctrl = TextEditingController();
+    final sms = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.sms_rounded, color: Color(0xFF6366F1), size: 22),
+            SizedBox(width: 8),
+            Text('SMS / Text Auto-Fill', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          ],
         ),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Paste a bank/UPI SMS or structured text. Unstructured SMS will be extracted via AI and matched to your account mappings.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: ctrl,
+                maxLines: 5,
+                autofocus: true,
+                decoration: InputDecoration(
+                  hintText: 'e.g. Rs. 1,500.00 debited from A/c XX4821 on 03/Dec/2026...',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(null),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+            label: const Text('Auto-Fill'),
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+          ),
+        ],
+      ),
+    );
+    if (sms == null || sms.isEmpty || !mounted) return;
+    if (ClipboardTransactionParser.isStructuredFormat(sms)) {
+      final drafts = ClipboardTransactionParser.parse(sms);
+      if (drafts.isNotEmpty) {
+        await _applyDraft(drafts.first);
+        return;
+      }
+    }
+    await _processSmsAutoFill(sms);
+  }
+
+  Future<void> _processSmsAutoFill(String smsText) async {
+    if (smsText.trim().isEmpty) return;
+    setState(() => _isAiProcessing = true);
+    try {
+      final mappings = await _storage.getAccountMappings();
+      final parsed = await AiTransactionService.instance.parseBankSms(
+        smsText: smsText,
+        availablePurposes: _purposes,
+        categoryAccounts: _categoryAccounts,
+        accountMappings: mappings,
       );
+      if (!mounted) return;
+
+      final mappedRule = AccountNumberMapping.resolve(
+        '${parsed.rawAccountHint ?? ''} ${parsed.account ?? ''} $smsText',
+        mappings,
+      );
+      final resolvedAccount = mappedRule?.accountName ?? parsed.account;
+      final resolvedType = (mappedRule?.paymentType != null && mappedRule!.paymentType!.isNotEmpty)
+          ? mappedRule.paymentType!
+          : (parsed.paymentType ?? 'UPI');
+
+      setState(() {
+        if (parsed.date != null) {
+          _selectedDate = parsed.date!;
+        }
+        _flow = parsed.flow;
+        _isSelfTransferMode = false;
+        _isSplitModeEnabled = false;
+        _splitRecipients.clear();
+        _narrationController.text = parsed.narration;
+
+        if (parsed.purpose != null && _purposes.contains(parsed.purpose)) {
+          _selectedPurpose = parsed.purpose!;
+          _customPurposeController.clear();
+        }
+        if (_selectedSpentFor == null || _selectedSpentFor!.isEmpty) {
+          _selectedSpentFor = _spentFors.contains('Self') ? 'Self' : null;
+        }
+
+        _breakdowns.clear();
+        if (parsed.charges > 0) {
+          final gross = double.parse((parsed.amount + parsed.charges.abs()).toStringAsFixed(2));
+          final b1 = PaymentBreakdown(paymentType: resolvedType, amount: gross);
+          _applyAccountToBreakdown(b1, resolvedAccount, resolvedType);
+          _breakdowns.add(b1);
+
+          final b2 = PaymentBreakdown(
+            paymentType: 'Charges',
+            account: 'Charges',
+            amount: -double.parse(parsed.charges.abs().toStringAsFixed(2)),
+          );
+          _breakdowns.add(b2);
+        } else {
+          final b1 = PaymentBreakdown(paymentType: resolvedType, amount: parsed.amount);
+          _applyAccountToBreakdown(b1, resolvedAccount, resolvedType);
+          _breakdowns.add(b1);
+        }
+      });
+
+      if (mounted) {
+        TopIslandToast.show(
+          context,
+          message: '✨ SMS Auto-filled (${parsed.source}): ₹${IndianCurrency.formatSmart(parsed.amount)} • ${resolvedAccount ?? resolvedType}',
+          backgroundColor: const Color(0xFF10B981),
+          icon: Icons.sms_rounded,
+        );
+      }
+    } catch (e) {
+      debugPrint('SMS Auto-fill error: $e');
+    } finally {
+      if (mounted) setState(() => _isAiProcessing = false);
     }
   }
 
   Future<void> _applyDraft(ParsedTransactionDraft draft) async {
+    final mappings = await _storage.getAccountMappings();
+    final mappedRule = AccountNumberMapping.resolve(draft.account, mappings);
+    final resolvedAccount = mappedRule?.accountName ?? draft.account;
+    final resolvedType = (mappedRule?.paymentType != null && mappedRule!.paymentType!.isNotEmpty)
+        ? mappedRule.paymentType!
+        : (draft.paymentType.isNotEmpty ? draft.paymentType : 'Credit');
+
     setState(() {
       _selectedDate = draft.date;
       _referenceId = draft.referenceId.isNotEmpty
@@ -2276,17 +2398,16 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       _isSplitModeEnabled = false;
       _splitRecipients.clear();
 
-      // Payment Breakdown: If charges exist, generate 2 modes (Gross + Negative Reward)
+      // Payment Breakdown: If charges exist, generate 2 modes (Gross + Negative Charges)
       _breakdowns.clear();
-      final modeType = draft.paymentType.isNotEmpty ? draft.paymentType : 'Credit';
 
       if (draft.charges > 0) {
         final grossAmt = double.parse((draft.amount + draft.charges.abs()).toStringAsFixed(2));
         final rewardAmt = -double.parse(draft.charges.abs().toStringAsFixed(2));
 
         final b1 = PaymentBreakdown();
-        b1.paymentType = modeType;
-        _applyAccountToBreakdown(b1, draft.account, modeType);
+        b1.paymentType = resolvedType;
+        _applyAccountToBreakdown(b1, resolvedAccount, resolvedType);
         b1.amount = grossAmt;
         _breakdowns.add(b1);
 
@@ -2297,8 +2418,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         _breakdowns.add(b2);
       } else {
         final b = PaymentBreakdown();
-        b.paymentType = modeType;
-        _applyAccountToBreakdown(b, draft.account, modeType);
+        b.paymentType = resolvedType;
+        _applyAccountToBreakdown(b, resolvedAccount, resolvedType);
         b.amount = draft.amount;
         _breakdowns.add(b);
       }
@@ -4875,6 +4996,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                         Expanded(
                                           child: InkWell(
                                             onTap: _handleAutoFill,
+                                            onLongPress: _openSmsAutoFillDialog,
                                             borderRadius: BorderRadius.circular(14),
                                             child: Container(
                                               padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
