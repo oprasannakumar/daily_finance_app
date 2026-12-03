@@ -356,7 +356,9 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
         milestonePeriod: (mTarget != null && mTarget > 0) ? mPeriod : null,
         milestoneTitle: (mTitle != null && mTitle.isNotEmpty) ? mTitle : null,
         milestoneResetMonth: hasMilestone ? (mResetMonthRaw ?? 1).clamp(1, 12) : null,
-        milestoneResetDay: hasMilestone ? (mResetDayRaw ?? 1).clamp(1, 31) : null,
+        milestoneResetDay: hasMilestone
+            ? (mResetDayRaw ?? 1).clamp(1, _maxDaysForMonth((mResetMonthRaw ?? 1).clamp(1, 12)))
+            : null,
         milestoneInitialSpend: (mInitSpend != null && mInitSpend > 0) ? mInitSpend : null,
       );
     }
@@ -2688,7 +2690,23 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                     child: TextField(
                       controller: _ccMilestoneResetMonthControllers[card],
                       keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        _MonthInputFormatter(),
+                      ],
+                      onChanged: (val) {
+                        final month = int.tryParse(val.trim());
+                        if (month == null) return;
+                        final maxDay = _maxDaysForMonth(month);
+                        final dayCtrl = _ccMilestoneResetDayControllers[card];
+                        final currentDay = int.tryParse(dayCtrl?.text.trim() ?? '');
+                        if (dayCtrl != null && currentDay != null && currentDay > maxDay) {
+                          dayCtrl.text = maxDay.toString();
+                          dayCtrl.selection = TextSelection.fromPosition(
+                            TextPosition(offset: dayCtrl.text.length),
+                          );
+                        }
+                      },
                       decoration: InputDecoration(
                         labelText: 'Reset Month (1-12)',
                         hintText: '1',
@@ -2709,7 +2727,14 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                       keyboardType: TextInputType.number,
                       inputFormatters: [
                         FilteringTextInputFormatter.digitsOnly,
-                        _DayOfMonthInputFormatter(),
+                        _DayOfMonthInputFormatter(
+                          maxDayProvider: () {
+                            final month = int.tryParse(
+                              _ccMilestoneResetMonthControllers[card]?.text.trim() ?? '',
+                            );
+                            return _maxDaysForMonth(month ?? 1);
+                          },
+                        ),
                       ],
                       decoration: InputDecoration(
                         labelText: 'Reset Day (1-31)',
@@ -4364,7 +4389,21 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
   }
 }
 
-class _DayOfMonthInputFormatter extends TextInputFormatter {
+int _maxDaysForMonth(int month) {
+  switch (month) {
+    case 2:
+      return 28;
+    case 4:
+    case 6:
+    case 9:
+    case 11:
+      return 30;
+    default:
+      return 31;
+  }
+}
+
+class _MonthInputFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
@@ -4373,7 +4412,28 @@ class _DayOfMonthInputFormatter extends TextInputFormatter {
     final text = newValue.text;
     if (text.isEmpty) return newValue;
     final parsed = int.tryParse(text);
-    if (parsed == null || parsed < 1 || parsed > 31) {
+    if (parsed == null || parsed < 1 || parsed > 12) {
+      return oldValue;
+    }
+    return newValue;
+  }
+}
+
+class _DayOfMonthInputFormatter extends TextInputFormatter {
+  final int Function()? maxDayProvider;
+
+  _DayOfMonthInputFormatter({this.maxDayProvider});
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text;
+    if (text.isEmpty) return newValue;
+    final parsed = int.tryParse(text);
+    final maxDay = maxDayProvider?.call() ?? 31;
+    if (parsed == null || parsed < 1 || parsed > maxDay) {
       return oldValue;
     }
     return newValue;

@@ -6,10 +6,11 @@ void main() {
   group('Full Multi-Sheet Architecture Specifications', () {
     test('Headers for all 7 sheets match architecture specifications', () {
       // 1. Transactions / Full Statement
-      expect(GoogleSheetsService.requiredHeaders.length, 11);
+      expect(GoogleSheetsService.requiredHeaders.length, 12);
       expect(GoogleSheetsService.requiredHeaders.first, 'Date');
       expect(GoogleSheetsService.requiredHeaders[9], 'Reference');
-      expect(GoogleSheetsService.requiredHeaders.last, 'Jars JSON');
+      expect(GoogleSheetsService.requiredHeaders[10], 'Jars JSON');
+      expect(GoogleSheetsService.requiredHeaders.last, 'Settlement Link');
 
       // 2. Monthly Transaction
       expect(GoogleSheetsService.requiredMonthlyHeaders.length, 10);

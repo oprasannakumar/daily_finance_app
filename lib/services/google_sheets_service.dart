@@ -99,6 +99,7 @@ class GoogleSheetsService {
     'Deposit Amount',
     'Reference',
     'Jars JSON',
+    'Settlement Link',
   ];
 
   /// 2. Monthly Transaction (Personal P&L, strictly excludes self-transfers)
@@ -293,6 +294,7 @@ class GoogleSheetsService {
       tx.jarAllocations.isNotEmpty
           ? jsonEncode(tx.jarAllocations.map((j) => j.toJson()).toList())
           : '',
+      _formatSettlementLinkCell(tx),
     ];
   }
 
@@ -386,6 +388,7 @@ class GoogleSheetsService {
       tx.jarAllocations.isNotEmpty
           ? jsonEncode(tx.jarAllocations.map((j) => j.toJson()).toList())
           : '',
+      _formatSettlementLinkCell(tx),
     ];
   }
 
@@ -419,6 +422,7 @@ class GoogleSheetsService {
       tx.jarAllocations.isNotEmpty
           ? jsonEncode(tx.jarAllocations.map((j) => j.toJson()).toList())
           : '',
+      _formatSettlementLinkCell(tx),
     ];
   }
 
@@ -543,7 +547,40 @@ class GoogleSheetsService {
     return const [];
   }
 
-  /// Parses a 10/11-column row from Google Sheets into a FinanceTransaction.
+  String _formatSettlementLinkCell(FinanceTransaction tx) {
+    final hasRef = tx.settledReferenceId != null && tx.settledReferenceId!.isNotEmpty;
+    final hasBy = tx.settledByReferenceId != null && tx.settledByReferenceId!.isNotEmpty;
+    if (!hasRef && !hasBy) return '';
+    return jsonEncode({
+      if (hasRef) 'settledReferenceId': tx.settledReferenceId,
+      if (hasBy) 'settledByReferenceId': tx.settledByReferenceId,
+    });
+  }
+
+  ({String? settledReferenceId, String? settledByReferenceId}) _parseSettlementLinkCell(
+      List<dynamic> row) {
+    if (row.length <= 11) {
+      return (settledReferenceId: null, settledByReferenceId: null);
+    }
+    final raw = row[11]?.toString().trim() ?? '';
+    if (raw.isEmpty) {
+      return (settledReferenceId: null, settledByReferenceId: null);
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final sRef = decoded['settledReferenceId']?.toString().trim();
+        final sBy = decoded['settledByReferenceId']?.toString().trim();
+        return (
+          settledReferenceId: (sRef != null && sRef.isNotEmpty) ? sRef : null,
+          settledByReferenceId: (sBy != null && sBy.isNotEmpty) ? sBy : null,
+        );
+      }
+    } catch (_) {}
+    return (settledReferenceId: null, settledByReferenceId: null);
+  }
+
+  /// Parses a 10/11/12-column row from Google Sheets into a FinanceTransaction.
   FinanceTransaction? parseRowToTransaction(List<dynamic> row) {
     if (row.isEmpty) return null;
     final dateStr = row.isNotEmpty ? row[0]?.toString() ?? '' : '';
@@ -615,6 +652,8 @@ class GoogleSheetsService {
       isSelfTransfer: isTransfer,
       toBreakdowns: toBreakdowns,
       jarAllocations: _parseJarAllocationsCell(row),
+      settledReferenceId: _parseSettlementLinkCell(row).settledReferenceId,
+      settledByReferenceId: _parseSettlementLinkCell(row).settledByReferenceId,
     );
   }
 
@@ -1569,12 +1608,18 @@ class GoogleSheetsService {
           }
 
           List<JarAllocation> jarAllocations = const [];
+          String? settledReferenceId;
+          String? settledByReferenceId;
           for (final r in txRowsForRef) {
-            final parsedJars = _parseJarAllocationsCell(r);
-            if (parsedJars.isNotEmpty) {
-              jarAllocations = parsedJars;
-              break;
+            if (jarAllocations.isEmpty) {
+              final parsedJars = _parseJarAllocationsCell(r);
+              if (parsedJars.isNotEmpty) {
+                jarAllocations = parsedJars;
+              }
             }
+            final parsedLink = _parseSettlementLinkCell(r);
+            settledReferenceId ??= parsedLink.settledReferenceId;
+            settledByReferenceId ??= parsedLink.settledByReferenceId;
           }
 
           parsedList.add(FinanceTransaction(
@@ -1592,6 +1637,8 @@ class GoogleSheetsService {
             splitRecipients: splitRecipients,
             isSelfTransfer: false,
             jarAllocations: jarAllocations,
+            settledReferenceId: settledReferenceId,
+            settledByReferenceId: settledByReferenceId,
           ));
         }
       }

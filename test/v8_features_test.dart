@@ -2,6 +2,7 @@ import 'package:daily_finance_app/models/account_balance_model.dart';
 import 'package:daily_finance_app/models/jar_model.dart';
 import 'package:daily_finance_app/models/transaction_model.dart';
 import 'package:daily_finance_app/screens/account_balances_screen.dart';
+import 'package:daily_finance_app/screens/borrower_detail_screen.dart';
 import 'package:daily_finance_app/screens/emi_manager_screen.dart';
 import 'package:daily_finance_app/screens/jars_screen.dart';
 import 'package:daily_finance_app/screens/transaction_form_screen.dart';
@@ -177,7 +178,7 @@ void main() {
     );
 
     final row = GoogleSheetsService.instance.formatTransactionRow(tx);
-    expect(row.length, 11);
+    expect(row.length, 12);
     expect(row[9], 'REF-JAR-1'); // Col J: Reference
     expect(row[10], contains('Apartment')); // Col K: Jars JSON
 
@@ -416,5 +417,142 @@ void main() {
     final firstFieldCtrl = fields[1].controller!;
     expect(firstFieldCtrl.text, isEmpty);
     expect(fields[1].decoration?.hintText, 'Title / Label');
+  });
+
+  test('Full Statement row formats and parses Settlement Link in Column L after Jars JSON', () {
+    final tx = FinanceTransaction(
+      date: DateTime(2026, 12, 3),
+      referenceId: 'REF-SETTLE-1',
+      narration: 'Split lunch',
+      flow: 'Withdraw',
+      invoice: '',
+      purpose: 'Food',
+      spentFor: 'Self',
+      breakdowns: [PaymentBreakdown(paymentType: 'UPI', account: 'HDFC', amount: 500)],
+      totalAmount: 500,
+      settledByReferenceId: 'REF-SETTLE-2',
+    );
+
+    final row = GoogleSheetsService.instance.formatTransactionRow(tx);
+    expect(row.length, 12);
+    expect(row[11], contains('REF-SETTLE-2'));
+
+    final parsed = GoogleSheetsService.instance.parseRowToTransaction(row);
+    expect(parsed, isNotNull);
+    expect(parsed!.settledByReferenceId, 'REF-SETTLE-2');
+  });
+
+  testWidgets('AccountBalancesScreen restricts milestone reset month (1-12) and day by month (Feb<=28)', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await StorageService.instance.saveCategoryAccounts({
+      'Bank Accounts': [],
+      'Credit Cards': ['Axis Ace'],
+      'Wallets': [],
+      'Rewards': [],
+    });
+    await StorageService.instance.saveAccountBalanceConfig(
+      AccountBalanceConfig(
+        isConfigured: true,
+        creditCardLimits: {
+          'Axis Ace': const CreditCardLimit(
+            totalLimit: 100000,
+            milestoneTargetAmount: 50000,
+            milestoneResetMonth: 1,
+            milestoneResetDay: 31,
+          ),
+        },
+      ),
+    );
+
+    await tester.pumpWidget(const MaterialApp(home: AccountBalancesScreen()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Credit Cards'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+
+    final monthField = find.widgetWithText(TextField, 'Reset Month (1-12)');
+    final dayField = find.widgetWithText(TextField, 'Reset Day (1-31)');
+    await tester.ensureVisible(monthField);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(monthField, '2');
+    await tester.pumpAndSettle();
+    final dayCtrl = tester.widget<TextField>(dayField).controller!;
+    expect(dayCtrl.text, '28');
+
+    await tester.enterText(dayField, '30');
+    await tester.pumpAndSettle();
+    expect(dayCtrl.text, '28');
+
+    await tester.enterText(monthField, '13');
+    await tester.pumpAndSettle();
+    final monthCtrl = tester.widget<TextField>(monthField).controller!;
+    expect(monthCtrl.text, '2');
+  });
+
+  testWidgets('BorrowerDetailScreen allows revoking a settled transaction', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final origTx = FinanceTransaction(
+      date: DateTime(2026, 12, 1),
+      referenceId: 'REF-ORIG-1',
+      narration: 'Dinner split',
+      flow: 'Withdraw',
+      invoice: '',
+      purpose: 'Food',
+      spentFor: 'Split',
+      breakdowns: [PaymentBreakdown(paymentType: 'UPI', account: 'HDFC', amount: 1000)],
+      totalAmount: 1000,
+      isSplitMode: true,
+      splitRecipients: [
+        SplitRecipient(name: 'Rahul', amount: 500, percentage: 50, isPersonal: false),
+      ],
+      settledByReferenceId: 'REF-SET-1',
+    );
+    final settleTx = FinanceTransaction(
+      date: DateTime(2026, 12, 2),
+      referenceId: 'REF-SET-1',
+      narration: 'Settled Dinner split',
+      flow: 'Deposit',
+      invoice: '',
+      purpose: 'Self-Settled',
+      spentFor: 'Split',
+      breakdowns: const [],
+      totalAmount: 0,
+      isSplitMode: true,
+      settledReferenceId: 'REF-ORIG-1',
+      splitRecipients: [
+        SplitRecipient(name: 'Rahul', amount: 500, percentage: 100, isPersonal: false),
+      ],
+    );
+    await StorageService.instance.saveTransaction(origTx);
+    await StorageService.instance.saveTransaction(settleTx);
+    final entries = await StorageService.instance.getLoanEntries();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BorrowerDetailScreen(
+          borrowerName: 'Rahul',
+          initialEntries: entries.where((e) => e.borrower == 'Rahul').toList(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Revoke'), findsNWidgets(2));
+    await tester.tap(find.text('Revoke').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Revoke'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Revoke'), findsNothing);
+    expect(find.text('Settle'), findsOneWidget);
   });
 }

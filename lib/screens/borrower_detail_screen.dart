@@ -74,6 +74,82 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
     } catch (_) {}
   }
 
+  Future<void> _revokeSettlement(LoanEntry entry, String linkedRef) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text('Revoke Settlement?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        content: Text(
+          'This will unlink ${entry.referenceId} ↔ $linkedRef and restore the pending balance.',
+          style: const TextStyle(fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEF4444)),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Revoke'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    _settlementLinks.remove(entry.referenceId);
+    _settlementLinks.remove(linkedRef);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_linksKey, jsonEncode(_settlementLinks));
+    } catch (_) {}
+
+    final allTxs = await StorageService.instance.getTransactions();
+    for (final ref in [entry.referenceId, linkedRef]) {
+      final idx = allTxs.indexWhere((t) => t.referenceId == ref);
+      if (idx == -1) continue;
+      final t = allTxs[idx];
+      final isSyntheticSelfSettle = t.purpose == 'Self-Settled' && t.totalAmount == 0.0;
+      if (isSyntheticSelfSettle) {
+        await StorageService.instance.deleteTransaction(t.id, referenceId: t.referenceId);
+      } else {
+        await StorageService.instance.saveTransaction(
+          FinanceTransaction(
+            id: t.id,
+            date: t.date,
+            referenceId: t.referenceId,
+            narration: t.narration,
+            flow: t.flow,
+            invoice: t.invoice,
+            purpose: t.purpose,
+            spentFor: t.spentFor,
+            breakdowns: t.breakdowns,
+            totalAmount: t.totalAmount,
+            splitRecipients: t.splitRecipients,
+            isSplitMode: t.isSplitMode,
+            isSelfTransfer: t.isSelfTransfer,
+            toBreakdowns: t.toBreakdowns,
+            jarAllocations: t.jarAllocations,
+            settledReferenceId: null,
+            settledByReferenceId: null,
+          ),
+        );
+      }
+    }
+
+    await _loadSettlementLinks();
+    await _reload();
+    if (!mounted) return;
+    TopIslandToast.show(
+      context,
+      message: 'Settlement revoked (${entry.referenceId})',
+      backgroundColor: const Color(0xFFF59E0B),
+      icon: Icons.link_off_rounded,
+    );
+  }
+
   String? _getLinkedRef(LoanEntry entry) {
     final fromMap = _settlementLinks[entry.referenceId];
     if (fromMap != null && fromMap.isNotEmpty) return fromMap;
@@ -783,34 +859,69 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
                           ),
                         const Spacer(),
                         if (linkedRef != null)
-                          InkWell(
-                            borderRadius: BorderRadius.circular(10),
-                            onTap: () => _openTransactionByRef(linkedRef),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF8B5CF6).withValues(alpha: 0.14),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              InkWell(
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: const Color(0xFF8B5CF6).withValues(alpha: 0.35),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.link_rounded, size: 12, color: Color(0xFF8B5CF6)),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    'Settled · $linkedRef',
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFF8B5CF6),
+                                onTap: () => _openTransactionByRef(linkedRef),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF8B5CF6).withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: const Color(0xFF8B5CF6).withValues(alpha: 0.35),
                                     ),
                                   ),
-                                ],
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.link_rounded, size: 12, color: Color(0xFF8B5CF6)),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        'Settled · $linkedRef',
+                                        style: const TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF8B5CF6),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 6),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () => _revokeSettlement(entry, linkedRef),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEF4444).withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: const Color(0xFFEF4444).withValues(alpha: 0.35),
+                                    ),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.link_off_rounded, size: 12, color: Color(0xFFEF4444)),
+                                      SizedBox(width: 3),
+                                      Text(
+                                        'Revoke',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFFEF4444),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                           )
                         else if (!isAlreadySettled)
                           InkWell(
