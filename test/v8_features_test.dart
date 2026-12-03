@@ -653,5 +653,18 @@ void main() {
 
     expect(find.text('4821'), findsOneWidget);
     expect(find.text('HDFC Savings'), findsOneWidget);
+    expect(find.byIcon(Icons.delete_outline_rounded), findsNothing);
+
+    // Tapping in View Mode does not open Edit dialog
+    await tester.tap(find.text('4821'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit Account Mapping'), findsNothing);
+
+    // Switch to Edit Mode -> tapping opens Edit dialog
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('4821'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit Account Mapping'), findsOneWidget);
   });
 }

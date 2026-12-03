@@ -481,6 +481,13 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
         _templates.sort((a, b) => b.name.toLowerCase().compareTo(a.name.toLowerCase()));
       }
       await _storage.saveAllTemplates(_templates);
+    } else if (currentCat == 'A/c Mappings') {
+      _accountMappings.sort((a, b) {
+        final cmp = a.accountName.toLowerCase().compareTo(b.accountName.toLowerCase());
+        final res = cmp != 0 ? cmp : a.pattern.toLowerCase().compareTo(b.pattern.toLowerCase());
+        return direction == 'asc' ? res : -res;
+      });
+      await _storage.saveAllAccountMappings(_accountMappings);
     } else {
       List<String> list;
       if (currentCat == 'Purpose') {
@@ -1025,22 +1032,31 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
       );
     }
 
-    return ListView.separated(
+    return ReorderableListView.builder(
+      buildDefaultDragHandles: false,
+      proxyDecorator: _roundedProxyDecorator,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       itemCount: _accountMappings.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      onReorderItem: (int oldIndex, int newIndex) async {
+        final moved = _accountMappings.removeAt(oldIndex);
+        _accountMappings.insert(newIndex, moved);
+        await _storage.saveAllAccountMappings(_accountMappings);
+        await _loadData();
+      },
       itemBuilder: (context, index) {
         final m = _accountMappings[index];
         return SwipeToDeleteWrapper(
           key: ValueKey('ac_map_${m.id}'),
+          enabled: _isEditMode,
           borderRadius: BorderRadius.circular(14),
+          margin: const EdgeInsets.only(bottom: 8),
           onDelete: () async {
             await _storage.deleteAccountMapping(m.id);
             await _loadData();
           },
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
-            onTap: () => _showAddOrEditAccountMappingDialog(existing: m),
+            onTap: _isEditMode ? () => _showAddOrEditAccountMappingDialog(existing: m) : null,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
@@ -1083,12 +1099,17 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
                       ],
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline_rounded, size: 19, color: Colors.red),
-                    onPressed: () async {
-                      await _storage.deleteAccountMapping(m.id);
-                      await _loadData();
-                    },
+                  if (_isEditMode)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Icon(Icons.edit_outlined, size: 17, color: Colors.grey.shade500),
+                    ),
+                  ReorderableDragStartListener(
+                    index: index,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 4),
+                      child: Icon(Icons.drag_handle, color: Color(0xFF94A3B8), size: 20),
+                    ),
                   ),
                 ],
               ),
