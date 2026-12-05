@@ -712,4 +712,33 @@ void main() {
     expect(find.textContaining('Paid to Amazon India'), findsOneWidget);
     expect(find.text('HDFC Savings'), findsOneWidget);
   });
+
+  test('Self Transfer Cash Entry assigns positive ATM withdrawal cash to To leg, preserving Debit Card / UPI / Net From type', () {
+    for (final fromType in const ['Debit Card', 'UPI', 'Net']) {
+      final assignToTo = GoogleSheetsService.shouldAssignCashEntryToDestination(
+        isTo: false,
+        isFrom: false,
+        isOutflow: false,
+        fromPaymentType: fromType,
+        fromAccount: 'SBI',
+        toPaymentType: 'Cash',
+        toAccount: 'Cash',
+        toDenomsAlreadySet: false,
+      );
+      expect(assignToTo, isTrue, reason: '$fromType -> Cash should attach cash denoms to To leg');
+    }
+
+    // Cash deposit into bank (Cash -> SBI): cash entry is outflow from Cash (From leg)
+    final assignDepositToTo = GoogleSheetsService.shouldAssignCashEntryToDestination(
+      isTo: false,
+      isFrom: false,
+      isOutflow: true,
+      fromPaymentType: 'Cash',
+      fromAccount: 'Cash',
+      toPaymentType: 'Bank',
+      toAccount: 'SBI',
+      toDenomsAlreadySet: false,
+    );
+    expect(assignDepositToTo, isFalse);
+  });
 }

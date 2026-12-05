@@ -828,6 +828,30 @@ class GoogleSheetsService {
   // =========================================================================
   // 1. FETCH TRANSACTIONS DIRECTLY FROM GOOGLE SHEETS (DEEP MULTI-SHEET MERGE)
   // =========================================================================
+  /// Determines whether a Cash Entries row for a Self Transfer belongs to the
+  /// destination (To) leg rather than the source (From) leg.
+  static bool shouldAssignCashEntryToDestination({
+    required bool isTo,
+    required bool isFrom,
+    required bool isOutflow,
+    required String fromPaymentType,
+    required String fromAccount,
+    required String toPaymentType,
+    required String toAccount,
+    required bool toDenomsAlreadySet,
+  }) {
+    if (isTo) return true;
+    if (isFrom) return false;
+    final fromIsCash = fromPaymentType.toLowerCase().contains('cash') ||
+        fromAccount.trim().toLowerCase() == 'cash';
+    final toIsCash = toPaymentType.toLowerCase().contains('cash') ||
+        toAccount.trim().toLowerCase() == 'cash';
+    if (toIsCash && !fromIsCash) return true;
+    if (fromIsCash && !toIsCash) return false;
+    if (isOutflow) return false;
+    return !toDenomsAlreadySet;
+  }
+
   Future<List<FinanceTransaction>> fetchTransactions({bool forceRefresh = false}) async {
     if (!forceRefresh && cachedTransactions != null) {
       return List<FinanceTransaction>.from(cachedTransactions!);
@@ -856,7 +880,7 @@ class GoogleSheetsService {
       List<List<dynamic>> selfTransferRows = [];
 
       final ranges = [
-        "'$_txTitle'!A2:K",
+        "'$_txTitle'!A2:L",
         "'$_cashTitle'!A2:K",
         "'$_loanTitle'!A2:I",
         "'$_monthlyTitle'!A2:J",
@@ -910,7 +934,7 @@ class GoogleSheetsService {
       if (!batchSuccess) {
         // Fallback to parallel individual GET requests
         final fetched = await Future.wait([
-          _fetchSheetValues(token, sheetId, "'$_txTitle'!A2:K"),
+          _fetchSheetValues(token, sheetId, "'$_txTitle'!A2:L"),
           _fetchSheetValues(token, sheetId, "'$_cashTitle'!A2:K"),
           _fetchSheetValues(token, sheetId, "'$_loanTitle'!A2:I"),
           _fetchSheetValues(token, sheetId, "'$_monthlyTitle'!A2:J"),
@@ -1332,29 +1356,45 @@ class GoogleSheetsService {
           // Clean narration by removing " (From ...)" and " (To ...)"
           narration = narration.replaceAll(RegExp(r'\s*\((From|To)[^)]*\)', caseSensitive: false), '').trim();
 
+          // Prefer explicit payment types from Self Transfer sheet if Full Statement had generic 'Transfer'/'Self Transfer'
+          if (selfTransfersByRef.containsKey(ref)) {
+            final legs = selfTransfersByRef[ref]!;
+            final fromLeg = legs.firstWhere((l) => l.isWithdrawal, orElse: () => legs.first);
+            final toLeg = legs.firstWhere((l) => !l.isWithdrawal, orElse: () => legs.last);
+            if ((fromPaymentType.isEmpty || fromPaymentType.toLowerCase().contains('transfer')) &&
+                fromLeg.paymentType.isNotEmpty) {
+              fromPaymentType = fromLeg.paymentType;
+            }
+            if ((toPaymentType.isEmpty || toPaymentType.toLowerCase().contains('transfer')) &&
+                toLeg.paymentType.isNotEmpty) {
+              toPaymentType = toLeg.paymentType;
+            }
+          }
+
           // Check Cash entries for FROM or TO
           Map<int, int>? fromDenoms;
           Map<int, int>? toDenoms;
           if (cashEntriesByRef.containsKey(ref)) {
             for (final c in cashEntriesByRef[ref]!) {
-              if (c.isTo) {
+              final assignToDestination = shouldAssignCashEntryToDestination(
+                isTo: c.isTo,
+                isFrom: c.isFrom,
+                isOutflow: c.isOutflow,
+                fromPaymentType: fromPaymentType,
+                fromAccount: fromAcc,
+                toPaymentType: toPaymentType,
+                toAccount: toAcc,
+                toDenomsAlreadySet: toDenoms != null,
+              );
+
+              if (assignToDestination) {
                 toPaymentType = 'Cash';
-                toDenoms = c.denominations;
+                toDenoms = c.denominations.map((k, v) => MapEntry(k, v.abs()));
                 if (c.account.isNotEmpty) toAcc = c.account;
-              } else if (c.isFrom || c.isOutflow) {
-                fromPaymentType = 'Cash';
-                fromDenoms = c.denominations;
-                if (c.account.isNotEmpty) fromAcc = c.account;
               } else {
-                if (fromDenoms == null) {
-                  fromPaymentType = 'Cash';
-                  fromDenoms = c.denominations;
-                  if (c.account.isNotEmpty) fromAcc = c.account;
-                } else {
-                  toPaymentType = 'Cash';
-                  toDenoms = c.denominations;
-                  if (c.account.isNotEmpty) toAcc = c.account;
-                }
+                fromPaymentType = 'Cash';
+                fromDenoms = c.denominations.map((k, v) => MapEntry(k, v.abs()));
+                if (c.account.isNotEmpty) fromAcc = c.account;
               }
             }
           }
