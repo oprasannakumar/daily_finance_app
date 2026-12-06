@@ -6,6 +6,7 @@ import '../services/google_sheets_service.dart';
 import '../services/storage_service.dart';
 import '../utils/currency_formatter.dart';
 import 'calculator_keyboard_sheet.dart';
+import 'popup_select_field.dart';
 import 'top_island_toast.dart';
 
 class EmiConversionSheet extends StatefulWidget {
@@ -908,58 +909,29 @@ class _EmiConversionSheetState extends State<EmiConversionSheet> {
                   const SizedBox(height: 12),
 
                   // Credit Card Selector Dropdown
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: cardBg,
-                      border: Border.all(color: borderColor),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.credit_card, size: 20, color: coral),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              isExpanded: true,
-                              value: _creditCardOptions.contains(_selectedCreditCard)
-                                  ? _selectedCreditCard
-                                  : (_creditCardOptions.isNotEmpty ? _creditCardOptions.first : null),
-                              dropdownColor: cardBg,
-                              hint: Text('Select Credit Card', style: TextStyle(color: textSecondary, fontSize: 13)),
-                              items: [
-                                ..._creditCardOptions.map((card) => DropdownMenuItem<String>(
-                                      value: card,
-                                      child: Text(
-                                        card,
-                                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: textPrimary),
-                                      ),
-                                    )),
-                                const DropdownMenuItem<String>(
-                                  value: '__ADD_NEW__',
-                                  child: Row(
-                                    children: [
-                                      Icon(Icons.add, size: 16, color: coral),
-                                      SizedBox(width: 6),
-                                      Text('+ Add / Type Custom Card',
-                                          style: TextStyle(fontSize: 13, color: coral, fontWeight: FontWeight.bold)),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                              onChanged: (val) {
-                                if (val == '__ADD_NEW__') {
-                                  _addNewCardDialog();
-                                } else if (val != null) {
-                                  setState(() => _selectedCreditCard = val);
-                                }
-                              },
-                            ),
-                          ),
+                  Row(
+                    children: [
+                      const Icon(Icons.credit_card, size: 20, color: coral),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: PopupSelectField(
+                          key: ValueKey('emi_card_${_selectedCreditCard}_${_creditCardOptions.length}'),
+                          label: 'Credit Card',
+                          placeholder: 'Select Credit Card',
+                          items: [..._creditCardOptions, '+ Add / Type Custom Card'],
+                          selectedValue: _creditCardOptions.contains(_selectedCreditCard)
+                              ? _selectedCreditCard
+                              : (_creditCardOptions.isNotEmpty ? _creditCardOptions.first : null),
+                          onSelected: (val) {
+                            if (val == '+ Add / Type Custom Card') {
+                              _addNewCardDialog();
+                            } else {
+                              setState(() => _selectedCreditCard = val);
+                            }
+                          },
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
 

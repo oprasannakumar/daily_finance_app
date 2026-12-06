@@ -35,7 +35,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
     QuickNavController.instance.registerRootHandler(_handleRootNavigation);
     QuickNavController.instance.registerShellTabHandler(_handleShellTabRequest);
     QuickNavController.instance.pendingEditTransactions.addListener(_onPendingEdit);
-    QuickNavController.instance.pendingSharedUpiImages.addListener(_onPendingSharedImages);
     QuickNavController.instance.syncShellScreen('Dashboard');
   }
 
@@ -44,17 +43,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
     QuickNavController.instance.unregisterRootHandler(_handleRootNavigation);
     QuickNavController.instance.unregisterShellTabHandler(_handleShellTabRequest);
     QuickNavController.instance.pendingEditTransactions.removeListener(_onPendingEdit);
-    QuickNavController.instance.pendingSharedUpiImages.removeListener(_onPendingSharedImages);
     _historyRefreshNotifier.dispose();
     super.dispose();
-  }
-
-  void _onPendingSharedImages() {
-    if (!mounted) return;
-    final imgs = QuickNavController.instance.pendingSharedUpiImages.value;
-    if (imgs != null && imgs.isNotEmpty && QuickNavController.instance.currentScreen != 'Entry') {
-      _openEntryForm();
-    }
   }
 
   void _onPendingEdit() {

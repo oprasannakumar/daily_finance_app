@@ -10,6 +10,7 @@ import '../utils/currency_formatter.dart';
 import '../widgets/emi_conversion_sheet.dart';
 import '../widgets/app_top_bar_controls.dart';
 import '../widgets/glass_surface.dart';
+import '../widgets/popup_select_field.dart';
 import '../widgets/swipe_to_delete_wrapper.dart';
 import 'transaction_history_screen.dart';
 import '../widgets/top_island_toast.dart';
@@ -247,13 +248,15 @@ class _EmiManagerScreenState extends State<EmiManagerScreen> with SingleTickerPr
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                DropdownButtonFormField<String>(
-                  initialValue: selectedTag,
-                  decoration: const InputDecoration(labelText: 'Component Tag'),
-                  items: tags.map((t) => DropdownMenuItem(value: t, child: Text(t, style: const TextStyle(fontSize: 13)))).toList(),
-                  onChanged: (v) {
-                    if (v != null) setDlgState(() => selectedTag = v);
-                  },
+                const Text('Component Tag', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 6),
+                PopupSelectField(
+                  key: ValueKey('emi_tag_$selectedTag'),
+                  label: 'Component Tag',
+                  placeholder: 'Select Tag',
+                  items: tags,
+                  selectedValue: selectedTag,
+                  onSelected: (v) => setDlgState(() => selectedTag = v),
                 ),
                 const SizedBox(height: 12),
                 const Text('Tap a transaction to link:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),

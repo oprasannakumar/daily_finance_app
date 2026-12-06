@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import '../models/transaction_model.dart';
 import '../services/statement_export_service.dart';
 import '../utils/currency_formatter.dart';
+import 'popup_select_field.dart';
+import 'swipeable_date_picker.dart';
 import 'top_island_toast.dart';
 
 class BorrowerExportDialog extends StatefulWidget {
@@ -108,19 +110,34 @@ class _BorrowerExportDialogState extends State<BorrowerExportDialog> {
   }
 
   Future<void> _pickCustomDateRange() async {
-    final picked = await showDateRangePicker(
+    final now = DateTime.now();
+    final result = await SwipeableDateRangePickerDialog.show(
       context: context,
+      initialStartDate: _startDate ?? now.subtract(const Duration(days: 30)),
+      initialEndDate: _endDate ?? now,
       firstDate: DateTime(2020),
       lastDate: DateTime(2035),
-      initialDateRange: _startDate != null && _endDate != null
-          ? DateTimeRange(start: _startDate!, end: _endDate!)
-          : null,
+      currentPreset: switch (_selectedPreset) {
+        BorrowerDatePreset.allTime => 'All Time',
+        BorrowerDatePreset.thisMonth => 'This Month',
+        BorrowerDatePreset.lastMonth => 'Last Month',
+        BorrowerDatePreset.thisYear => 'This FY',
+        BorrowerDatePreset.custom => 'Custom',
+      },
     );
-    if (picked != null) {
+    if (result != null && mounted) {
       setState(() {
-        _selectedPreset = BorrowerDatePreset.custom;
-        _startDate = picked.start;
-        _endDate = DateTime(picked.end.year, picked.end.month, picked.end.day, 23, 59, 59);
+        if (result.isAllTime || result.presetName == 'All Time') {
+          _applyPreset(BorrowerDatePreset.allTime);
+        } else if (result.presetName == 'This Month') {
+          _applyPreset(BorrowerDatePreset.thisMonth);
+        } else if (result.presetName == 'Last Month') {
+          _applyPreset(BorrowerDatePreset.lastMonth);
+        } else if (result.start != null && result.end != null) {
+          _selectedPreset = BorrowerDatePreset.custom;
+          _startDate = result.start;
+          _endDate = DateTime(result.end!.year, result.end!.month, result.end!.day, 23, 59, 59);
+        }
       });
     }
   }
@@ -311,32 +328,26 @@ class _BorrowerExportDialogState extends State<BorrowerExportDialog> {
                 ),
               ),
               const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: borderColor),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: _selectedBorrower,
-                    isExpanded: true,
-                    icon: const Icon(Icons.arrow_drop_down_rounded),
-                    items: _borrowerOptions.map((b) {
-                      return DropdownMenuItem<String>(
-                        value: b,
-                        child: Text(
-                          b == 'All' ? '👥 All Borrowers (${widget.allEntries.length} total entries)' : '👤 $b',
-                          style: TextStyle(fontSize: 13, color: textPrimary),
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: (val) {
-                      if (val != null) setState(() => _selectedBorrower = val);
+              Builder(
+                builder: (context) {
+                  final allLabel = 'All Borrowers (${widget.allEntries.length} total entries)';
+                  final displayOptions = _borrowerOptions
+                      .map((b) => b == 'All' ? allLabel : b)
+                      .toList();
+                  final selectedDisplay = _selectedBorrower == 'All' ? allLabel : _selectedBorrower;
+                  return PopupSelectField(
+                    key: ValueKey('borrower_sel_${_selectedBorrower}_${_borrowerOptions.length}'),
+                    label: 'Select Borrower',
+                    placeholder: 'Select Borrower',
+                    items: displayOptions,
+                    selectedValue: displayOptions.contains(selectedDisplay) ? selectedDisplay : allLabel,
+                    onSelected: (val) {
+                      setState(() {
+                        _selectedBorrower = val == allLabel ? 'All' : val;
+                      });
                     },
-                  ),
-                ),
+                  );
+                },
               ),
               const SizedBox(height: 18),
             ],

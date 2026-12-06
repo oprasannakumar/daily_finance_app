@@ -1058,13 +1058,13 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    DropdownButtonFormField<String>(
-                      initialValue: selectedRecip,
-                      decoration: const InputDecoration(labelText: 'Recipient'),
-                      items: _knownRecipients.map((r) => DropdownMenuItem(value: r, child: Text(r))).toList(),
-                      onChanged: (val) {
-                        if (val != null) setDlgState(() => selectedRecip = val);
-                      },
+                    PopupSelectField(
+                      key: ValueKey('inv_recip_$selectedRecip'),
+                      label: 'Recipient',
+                      placeholder: 'Select Recipient',
+                      items: _knownRecipients,
+                      selectedValue: selectedRecip,
+                      onSelected: (val) => setDlgState(() => selectedRecip = val),
                     ),
                     const SizedBox(height: 12),
                     SearchableDropdownField(

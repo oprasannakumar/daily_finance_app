@@ -5,7 +5,6 @@ import 'screens/main_shell_screen.dart';
 import 'services/google_auth_service.dart';
 import 'services/quick_actions_service.dart';
 import 'services/quick_nav_controller.dart';
-import 'services/shared_media_service.dart';
 import 'services/storage_service.dart';
 import 'theme/app_theme_colors.dart';
 import 'widgets/app_lock_gate.dart';
@@ -19,7 +18,6 @@ void main() async {
   await StorageService.instance.getTransactions();
   runApp(const DailyFinanceApp());
   QuickActionsService.instance.initialize();
-  SharedMediaService.instance.initialize();
 }
 
 class DailyFinanceApp extends StatelessWidget {

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../services/ai_transaction_service.dart';
 import '../services/invoice_extractor_service.dart';
 import '../services/storage_service.dart';
+import 'popup_select_field.dart';
 import 'top_island_toast.dart';
 
 /// Shared AI API Keys & Model Selector dialog used across screens.
@@ -293,35 +294,19 @@ class _AiSettingsDialogContentState extends State<_AiSettingsDialogContent> {
               ),
             ),
             const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
+            Text(
+              'Grok / Groq Model',
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: textSecondary),
+            ),
+            const SizedBox(height: 4),
+            PopupSelectField(
               key: ValueKey('dlg_grok_${_selectedGrokModel}_${_grokModels.length}'),
-              initialValue: _grokModels.contains(_selectedGrokModel) ? _selectedGrokModel : _grokModels.first,
-              isExpanded: true,
-              menuMaxHeight: 320,
-              style: TextStyle(fontSize: 12.5, color: textPrimary),
-              dropdownColor: cardBg,
-              decoration: InputDecoration(
-                labelText: 'Grok / Groq Model',
-                labelStyle: TextStyle(fontSize: 12, color: textSecondary),
-                filled: true,
-                fillColor: inputBg,
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide(color: inputBorder),
-                ),
-              ),
-              items: _grokModels
-                  .map((m) => DropdownMenuItem<String>(
-                        value: m,
-                        child: Text(m, overflow: TextOverflow.ellipsis),
-                      ))
-                  .toList(),
-              onChanged: (val) {
-                if (val != null) setState(() => _selectedGrokModel = val);
-              },
+              label: 'Grok / Groq Model',
+              placeholder: 'Select Grok / Groq Model',
+              enableSearch: true,
+              items: _grokModels,
+              selectedValue: _grokModels.contains(_selectedGrokModel) ? _selectedGrokModel : _grokModels.first,
+              onSelected: (val) => setState(() => _selectedGrokModel = val),
             ),
             const SizedBox(height: 16),
 
@@ -367,35 +352,19 @@ class _AiSettingsDialogContentState extends State<_AiSettingsDialogContent> {
               ),
             ),
             const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
+            Text(
+              'Gemini Model',
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: textSecondary),
+            ),
+            const SizedBox(height: 4),
+            PopupSelectField(
               key: ValueKey('dlg_gem_${_selectedGeminiModel}_${_geminiModels.length}'),
-              initialValue: _geminiModels.contains(_selectedGeminiModel) ? _selectedGeminiModel : _geminiModels.first,
-              isExpanded: true,
-              menuMaxHeight: 320,
-              style: TextStyle(fontSize: 12.5, color: textPrimary),
-              dropdownColor: cardBg,
-              decoration: InputDecoration(
-                labelText: 'Gemini Model',
-                labelStyle: TextStyle(fontSize: 12, color: textSecondary),
-                filled: true,
-                fillColor: inputBg,
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide(color: inputBorder),
-                ),
-              ),
-              items: _geminiModels
-                  .map((m) => DropdownMenuItem<String>(
-                        value: m,
-                        child: Text(m, overflow: TextOverflow.ellipsis),
-                      ))
-                  .toList(),
-              onChanged: (val) {
-                if (val != null) setState(() => _selectedGeminiModel = val);
-              },
+              label: 'Gemini Model',
+              placeholder: 'Select Gemini Model',
+              enableSearch: true,
+              items: _geminiModels,
+              selectedValue: _geminiModels.contains(_selectedGeminiModel) ? _selectedGeminiModel : _geminiModels.first,
+              onSelected: (val) => setState(() => _selectedGeminiModel = val),
             ),
             const SizedBox(height: 14),
 

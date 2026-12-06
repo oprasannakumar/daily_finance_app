@@ -301,44 +301,31 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
                     validator: (v) => (v == null || v.trim().isEmpty) ? 'Narration required' : null,
                   ),
                   const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: flow,
-                    decoration: InputDecoration(
-                      labelText: 'Flow',
-                      isDense: true,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: 'Withdraw', child: Text('Withdraw')),
-                      DropdownMenuItem(value: 'Deposit', child: Text('Deposit')),
-                    ],
-                    onChanged: (v) => setDlgState(() => flow = v ?? 'Withdraw'),
+                  PopupSelectField(
+                    key: ValueKey('map_flow_$flow'),
+                    label: 'Flow',
+                    placeholder: 'Select Flow',
+                    items: const ['Withdraw', 'Deposit'],
+                    selectedValue: flow,
+                    onSelected: (v) => setDlgState(() => flow = v),
                   ),
                   const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: _purposes.contains(purpose) ? purpose : _purposes.firstOrNull,
-                    decoration: InputDecoration(
-                      labelText: 'Purpose',
-                      isDense: true,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                    items: _purposes
-                        .map((p) => DropdownMenuItem(value: p, child: Text(p)))
-                        .toList(),
-                    onChanged: (v) => setDlgState(() => purpose = v ?? purpose),
+                  PopupSelectField(
+                    key: ValueKey('map_purpose_$purpose'),
+                    label: 'Purpose',
+                    placeholder: 'Select Purpose',
+                    items: _purposes,
+                    selectedValue: _purposes.contains(purpose) ? purpose : _purposes.firstOrNull,
+                    onSelected: (v) => setDlgState(() => purpose = v),
                   ),
                   const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: _spentFors.contains(spentFor) ? spentFor : _spentFors.firstOrNull,
-                    decoration: InputDecoration(
-                      labelText: 'Spent For',
-                      isDense: true,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                    items: _spentFors
-                        .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                        .toList(),
-                    onChanged: (v) => setDlgState(() => spentFor = v ?? spentFor),
+                  PopupSelectField(
+                    key: ValueKey('map_spent_$spentFor'),
+                    label: 'Spent For',
+                    placeholder: 'Select Spent For',
+                    items: _spentFors,
+                    selectedValue: _spentFors.contains(spentFor) ? spentFor : _spentFors.firstOrNull,
+                    onSelected: (v) => setDlgState(() => spentFor = v),
                   ),
                 ],
               ),

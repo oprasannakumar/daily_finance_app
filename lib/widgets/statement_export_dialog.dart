@@ -4,6 +4,8 @@ import '../models/transaction_model.dart';
 import '../services/statement_export_service.dart';
 import '../services/storage_service.dart';
 import '../utils/currency_formatter.dart';
+import 'popup_select_field.dart';
+import 'swipeable_date_picker.dart';
 import 'top_island_toast.dart';
 
 class StatementExportDialog extends StatefulWidget {
@@ -175,34 +177,35 @@ class _StatementExportDialogState extends State<StatementExportDialog> {
 
   Future<void> _pickDateRange() async {
     final now = DateTime.now();
-    final picked = await showDateRangePicker(
+    final result = await SwipeableDateRangePickerDialog.show(
       context: context,
+      initialStartDate: _startDate ?? now.subtract(const Duration(days: 30)),
+      initialEndDate: _endDate ?? now,
       firstDate: DateTime(2020),
       lastDate: DateTime(now.year + 2),
-      initialDateRange: DateTimeRange(
-        start: _startDate ?? now.subtract(const Duration(days: 30)),
-        end: _endDate ?? now,
-      ),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: ColorScheme.light(
-              primary: const Color(0xFF4F46E5),
-              onPrimary: Colors.white,
-              surface: Colors.white,
-              onSurface: Colors.black87,
-            ),
-          ),
-          child: child!,
-        );
+      currentPreset: switch (_selectedPreset) {
+        DatePreset.allTime => 'All Time',
+        DatePreset.thisMonth => 'This Month',
+        DatePreset.lastMonth => 'Last Month',
+        DatePreset.thisYear => 'This FY',
+        DatePreset.last30Days => 'Last 30 Days',
+        DatePreset.custom => 'Custom',
       },
     );
 
-    if (picked != null) {
+    if (result != null && mounted) {
       setState(() {
-        _selectedPreset = DatePreset.custom;
-        _startDate = picked.start;
-        _endDate = picked.end;
+        if (result.isAllTime || result.presetName == 'All Time') {
+          _applyPreset(DatePreset.allTime);
+        } else if (result.presetName == 'This Month') {
+          _applyPreset(DatePreset.thisMonth);
+        } else if (result.presetName == 'Last Month') {
+          _applyPreset(DatePreset.lastMonth);
+        } else if (result.start != null && result.end != null) {
+          _selectedPreset = DatePreset.custom;
+          _startDate = result.start;
+          _endDate = result.end;
+        }
       });
     }
   }
@@ -588,31 +591,19 @@ class _StatementExportDialogState extends State<StatementExportDialog> {
     required List<String> items,
     required ValueChanged<String?> onChanged,
   }) {
+    final resolved = items.contains(value) ? value : items.first;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey)),
         const SizedBox(height: 4),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            border: Border.all(color: Colors.grey.withValues(alpha: 0.3)),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              value: items.contains(value) ? value : items.first,
-              isExpanded: true,
-              style: TextStyle(fontSize: 12, color: Theme.of(context).textTheme.bodyLarge?.color),
-              items: items.map((item) {
-                return DropdownMenuItem<String>(
-                  value: item,
-                  child: Text(item, maxLines: 1, overflow: TextOverflow.ellipsis),
-                );
-              }).toList(),
-              onChanged: onChanged,
-            ),
-          ),
+        PopupSelectField(
+          key: ValueKey('stmt_${label}_${resolved}_${items.length}'),
+          label: label,
+          placeholder: 'Select $label',
+          items: items,
+          selectedValue: resolved,
+          onSelected: (val) => onChanged(val),
         ),
       ],
     );
