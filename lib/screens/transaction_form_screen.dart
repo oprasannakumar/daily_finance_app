@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
@@ -12,7 +11,6 @@ import '../models/account_mapping_model.dart';
 import '../models/jar_model.dart';
 import '../utils/currency_formatter.dart';
 import '../services/storage_service.dart';
-import '../services/upi_image_extractor_service.dart';
 import '../services/ai_transaction_service.dart';
 import '../services/google_auth_service.dart';
 import '../services/google_sheets_service.dart';
@@ -169,7 +167,6 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     QuickNavController.instance.pendingEditTransactions.addListener(_onPendingEditTransactions);
     QuickNavController.instance.pendingTemplate.addListener(_onPendingTemplate);
     QuickNavController.instance.pendingRecurring.addListener(_onPendingRecurring);
-    QuickNavController.instance.pendingSharedUpiImages.addListener(_onPendingSharedUpiImages);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _handleStartupFlow();
       _checkDueEmiInstallmentsOnStartup();
@@ -178,7 +175,6 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       _onPendingEditTransactions();
       _onPendingTemplate();
       _onPendingRecurring();
-      _onPendingSharedUpiImages();
     });
   }
 
@@ -216,107 +212,6 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       _loadTransactionForEditing(txs[0]);
     } else {
       _loadMultipleTransactionsForEditing(txs);
-    }
-  }
-
-  Future<void> _onPendingSharedUpiImages() async {
-    final paths = QuickNavController.instance.pendingSharedUpiImages.value;
-    if (paths == null || paths.isEmpty || !mounted) return;
-    QuickNavController.instance.pendingSharedUpiImages.value = null;
-    await _extractAndFillFromUpiImages(paths);
-  }
-
-  Future<void> _extractAndFillFromUpiImages(List<String> imagePaths) async {
-    if (imagePaths.isEmpty || !mounted) return;
-    setState(() {
-      _resetEntireForm();
-      _isAiProcessing = true;
-    });
-    TopIslandToast.show(
-      context,
-      message: imagePaths.length > 1
-          ? 'Extracting ${imagePaths.length} UPI screenshots...'
-          : 'Extracting UPI screenshot...',
-      backgroundColor: const Color(0xFF4F46E5),
-      icon: Icons.document_scanner_rounded,
-    );
-
-    try {
-      final mappings = await _storage.getAccountMappings();
-      final catAccounts = await _storage.getCategoryAccounts();
-      final knownAccounts = catAccounts.values.expand((e) => e).toSet().toList();
-      final drafts = <ParsedTransactionDraft>[];
-      String lastEngine = 'On-Device OCR';
-      String? lastAiError;
-
-      for (final path in imagePaths) {
-        final extracted = await UpiImageExtractorService.extractFromImage(
-          path,
-          accountMappings: mappings,
-          availablePurposes: _purposes,
-          knownAccounts: knownAccounts,
-        );
-        lastEngine = extracted.sourceEngine;
-        lastAiError = extracted.aiError;
-        final refId = FinanceTransaction.generateReferenceId(extracted.date);
-        drafts.add(
-          ParsedTransactionDraft(
-            date: extracted.date,
-            referenceId: refId,
-            narration: extracted.buildNarration(),
-            flow: extracted.flow,
-            purpose: extracted.purpose ??
-                (_purposes.contains('Others')
-                    ? 'Others'
-                    : (_purposes.isNotEmpty ? _purposes.first : 'Others')),
-            spentFor: _spentFors.contains('Self')
-                ? 'Self'
-                : (_spentFors.isNotEmpty ? _spentFors.first : 'Self'),
-            paymentType: extracted.paymentType,
-            account: extracted.account ?? '',
-            amount: extracted.amount,
-            charges: extracted.charges,
-            app: extracted.app,
-            rawId: extracted.transactionId ?? '',
-          ),
-        );
-      }
-
-      if (!mounted || drafts.isEmpty) return;
-      setState(() {
-        _draftTransactions = drafts;
-        _currentDraftIndex = 0;
-      });
-      await _applyDraft(drafts.first);
-
-      if (mounted) {
-        final first = drafts.first;
-        final engineLabel = (lastAiError != null && lastEngine == 'On-Device OCR')
-            ? '$lastEngine • $lastAiError'
-            : lastEngine;
-        TopIslandToast.show(
-          context,
-          message: drafts.length > 1
-              ? '✨ Extracted ${drafts.length} UPI screenshots ($engineLabel)!'
-              : '✨ Auto-filled ($engineLabel): ₹${IndianCurrency.formatSmart(first.amount)}${first.account.isNotEmpty ? ' • ${first.account}' : ''}',
-          backgroundColor: lastAiError != null && lastEngine == 'On-Device OCR'
-              ? const Color(0xFFF59E0B)
-              : const Color(0xFF10B981),
-          icon: Icons.check_circle_rounded,
-        );
-      }
-    } catch (e) {
-      debugPrint('UPI image extraction error: $e');
-      if (mounted) {
-        TopIslandToast.show(
-          context,
-          message: 'Could not extract UPI screenshot. Please fill manually.',
-          backgroundColor: const Color(0xFFEF4444),
-          icon: Icons.error_outline_rounded,
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isAiProcessing = false);
     }
   }
 
@@ -841,7 +736,6 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     QuickNavController.instance.pendingEditTransactions.removeListener(_onPendingEditTransactions);
     QuickNavController.instance.pendingTemplate.removeListener(_onPendingTemplate);
     QuickNavController.instance.pendingRecurring.removeListener(_onPendingRecurring);
-    QuickNavController.instance.pendingSharedUpiImages.removeListener(_onPendingSharedUpiImages);
     _referenceIdController.dispose();
     _narrationController.removeListener(_onNarrationChanged);
     _narrationController.dispose();
@@ -5055,10 +4949,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     return GlassBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        body: Stack(
-          children: [
-            SafeArea(
-              child: Center(
+        body: SafeArea(
+          child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 480),
                 child: Column(
@@ -6982,111 +6874,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
               ),
             ),
           ),
-            if (_isAiProcessing) _buildImageExtractionOverlay(isDark, colors),
-          ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildImageExtractionOverlay(bool isDark, AppThemeColors colors) {
-    return Positioned.fill(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: Container(
-          color: Colors.black.withValues(alpha: isDark ? 0.52 : 0.32),
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 28),
-          child: GlassContainer(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-            borderRadius: BorderRadius.circular(24),
-            blurSigma: 20,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 320),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TweenAnimationBuilder<double>(
-                    tween: Tween(begin: 0.92, end: 1.08),
-                    duration: const Duration(milliseconds: 900),
-                    curve: Curves.easeInOut,
-                    builder: (context, scale, child) {
-                      return Transform.scale(scale: scale, child: child);
-                    },
-                    onEnd: () {},
-                    child: Container(
-                      width: 64,
-                      height: 64,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          colors: [
-                            colors.purpleAccent.withValues(alpha: 0.25),
-                            const Color(0xFF10B981).withValues(alpha: 0.20),
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        border: Border.all(
-                          color: colors.purpleAccent.withValues(alpha: 0.5),
-                          width: 1.5,
-                        ),
-                      ),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          SizedBox(
-                            width: 56,
-                            height: 56,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.5,
-                              valueColor: AlwaysStoppedAnimation<Color>(colors.purpleAccent),
-                            ),
-                          ),
-                          Icon(
-                            Icons.document_scanner_rounded,
-                            size: 28,
-                            color: colors.purpleAccent,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Extracting Receipt Details...',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: colors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Analyzing screenshot & filling the form automatically',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: colors.textSecondary,
-                      height: 1.35,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: LinearProgressIndicator(
-                      minHeight: 5,
-                      backgroundColor: colors.purpleAccent.withValues(alpha: 0.15),
-                      valueColor: AlwaysStoppedAnimation<Color>(colors.purpleAccent),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 
