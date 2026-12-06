@@ -848,22 +848,22 @@ rahul@okicici
     expect(resIn.name, 'RAHUL SHARMA');
     expect(resIn.buildNarration(), 'Received from RAHUL SHARMA');
 
-    // Verify OCR rupee-as-7 artifact cleanup & PhonePe bill extraction
-    const billOcrWithRupeeAs7 = '''
+    // Verify PhonePe bill extraction with itemized Bill Amount + Convenience Fee
+    const billOcr = '''
 Bill Payment Successful
 06:21 PM on 03 Dec 2026
 Electricity bill paid
 Central Power Distribution Company Ltd. of Andhra Pradesh (APCPDCL)
-Bill Amount +75, 864
+Bill Amount +₹5, 864
 Convenience fee(inclusive of GST)
-+7123.14
-Total Amount 75, 987.14
++₹123.14
+Total Amount ₹5, 987.14
 PhonePe Transaction ID
 NB26120318201454156968002
 UTR:307197694930
 ''';
     final resBill = UpiImageExtractorService.parseRecognizedText(
-      billOcrWithRupeeAs7,
+      billOcr,
       accountMappings: mappings,
       availablePurposes: const ['Bills', 'Food', 'Others'],
     );
@@ -878,7 +878,7 @@ UTR:307197694930
       'Paid to Central Power Distribution Company Ltd. of Andhra Pradesh (APCPDCL) - Electricity bill paid',
     );
 
-    // Ensure amounts starting with 7 (like ₹734) are NOT stripped to 34
+    // Ensure amounts starting with 7 (like ₹734 and ₹763.70) are NEVER stripped
     const amt734 = '''
 PhonePe
 Paid to
@@ -892,5 +892,19 @@ LOCAL STORE
       availablePurposes: const ['Shopping', 'Others'],
     );
     expect(res734.amount, 734.0);
+
+    const amt763 = '''
+Google Pay
+Paid to
+SUPER MARKET
+₹763.70
+06 Dec 2026
+''';
+    final res763 = UpiImageExtractorService.parseRecognizedText(
+      amt763,
+      accountMappings: mappings,
+      availablePurposes: const ['Shopping', 'Others'],
+    );
+    expect(res763.amount, 763.70);
   });
 }

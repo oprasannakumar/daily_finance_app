@@ -90,49 +90,97 @@ class UpiImageExtractorService {
     final mimeType = _detectImageMimeType(bytes, imagePath);
     final base64Image = base64Encode(bytes);
 
-    // Run ML Kit OCR in parallel with Vision AI so fallback has zero extra delay.
+    // Run ML Kit OCR in parallel so text-model / fallback has zero extra delay.
     final ocrFuture = _recognizeSpatialText(imagePath).catchError((_) => '');
 
-    // 1. Primary: Extract directly from the image via Vision AI.
-    final visionResult = await _extractWithVisionAi(
-      base64Image: base64Image,
-      mimeType: mimeType,
-      accountMappings: accountMappings,
-      availablePurposes: availablePurposes,
-      knownAccounts: knownAccounts,
-    );
-    if (visionResult.data != null && visionResult.data!.amount > 0) {
-      return visionResult.data!;
-    }
+    final storage = StorageService.instance;
+    final grokKey = (await storage.getGrokApiKey())?.trim() ?? '';
+    final geminiKey = (await storage.getGeminiApiKey())?.trim() ?? '';
 
-    // 2. Fallback: Already-computed spatial ML Kit OCR -> AI Text Model -> Deterministic OCR.
-    final ocrText = await ocrFuture;
-    if (ocrText.trim().isNotEmpty) {
-      final aiTextResult = await _extractFromOcrTextWithAi(
-        ocrText: ocrText,
-        accountMappings: accountMappings,
-        availablePurposes: availablePurposes,
-        knownAccounts: knownAccounts,
-      );
-      if (aiTextResult.data != null && aiTextResult.data!.amount > 0) {
-        return aiTextResult.data!;
+    String? lastError;
+
+    // 1. Primary (matching upi_extractor's AiPipelineService): Groq / OpenAI-compatible FIRST.
+    if (grokKey.isNotEmpty) {
+      final selectedGrok = await storage.getSelectedGrokModel();
+      final model = (selectedGrok != null && selectedGrok.isNotEmpty)
+          ? selectedGrok
+          : AiTransactionService.grokModelName;
+
+      if (_isLikelyVisionModel(model)) {
+        final prompt = _buildExtractionPrompt(
+          availablePurposes: availablePurposes,
+          knownAccounts: knownAccounts,
+        );
+        final res = await _callOpenAiVision(
+          apiKey: grokKey,
+          model: model,
+          prompt: prompt,
+          base64Image: base64Image,
+          mimeType: mimeType,
+          accountMappings: accountMappings,
+          availablePurposes: availablePurposes,
+          knownAccounts: knownAccounts,
+        );
+        if (res.data != null && res.data!.amount > 0) return res.data!;
+        lastError = res.error;
+      } else {
+        // Text-only model (e.g. qwen/qwen3.8-27b): feed already-running OCR text directly (~1s).
+        final ocrText = await ocrFuture;
+        if (ocrText.trim().isNotEmpty) {
+          final prompt = _buildExtractionPrompt(
+            availablePurposes: availablePurposes,
+            knownAccounts: knownAccounts,
+            ocrText: ocrText,
+          );
+          final res = await _callOpenAiText(
+            apiKey: grokKey,
+            model: model,
+            prompt: prompt,
+            ocrText: ocrText,
+            accountMappings: accountMappings,
+            availablePurposes: availablePurposes,
+            knownAccounts: knownAccounts,
+          );
+          if (res.data != null && res.data!.amount > 0) return res.data!;
+          lastError = res.error;
+        }
       }
+    }
 
-      return parseRecognizedText(
-        ocrText,
+    // 2. Fallback 1: Gemini Vision (single fast call).
+    if (geminiKey.isNotEmpty) {
+      final selectedGemini = await storage.getSelectedGeminiModel();
+      final model = (selectedGemini != null &&
+              selectedGemini.isNotEmpty &&
+              !selectedGemini.contains('3.6'))
+          ? selectedGemini
+          : 'gemini-2.5-flash';
+      final prompt = _buildExtractionPrompt(
+        availablePurposes: availablePurposes,
+        knownAccounts: knownAccounts,
+      );
+      final res = await _callGeminiVision(
+        apiKey: geminiKey,
+        model: model,
+        prompt: prompt,
+        base64Image: base64Image,
+        mimeType: mimeType,
         accountMappings: accountMappings,
         availablePurposes: availablePurposes,
         knownAccounts: knownAccounts,
-        aiError: visionResult.error ?? aiTextResult.error,
       );
+      if (res.data != null && res.data!.amount > 0) return res.data!;
+      lastError ??= res.error;
     }
 
+    // 3. Fallback 2: Local On-Device OCR parser.
+    final ocrText = await ocrFuture;
     return parseRecognizedText(
-      '',
+      ocrText,
       accountMappings: accountMappings,
       availablePurposes: availablePurposes,
       knownAccounts: knownAccounts,
-      aiError: visionResult.error ?? 'No text detected by OCR',
+      aiError: lastError ?? (grokKey.isEmpty && geminiKey.isEmpty ? 'No AI API key configured' : null),
     );
   }
 
@@ -225,9 +273,6 @@ class UpiImageExtractorService {
 
     final ocrSection = ocrText != null
         ? '''
-
-IMPORTANT OCR NOTE:
-If the OCR text has a space after a comma (e.g. "5, 987.14"), clean the spacing. Only treat a leading "7" before a number as a misread "₹" if the receipt's own math proves it (for example, "+75, 864" + "+7123.14" = Total "5, 987.14"). NEVER strip "7" from real amounts like 734, 750, or 7,500.
 
 OCR TEXT:
 """
@@ -922,39 +967,6 @@ $accountHint$ocrSection
     );
     var totalAmt = _extractLabeledAmount(normalized, r'total\s*amount') ??
         _extractAmountMultiTier(lines, normalized, extractedAccDigits);
-
-    // Mathematically reconcile OCR ₹->7 artifacts ONLY when Bill + Charges != Total
-    // and stripping a leading '7' makes them sum to Total.
-    if (billAmt != null && totalAmt > 0 && (billAmt + charges - totalAmt).abs() > 0.05) {
-      final initialBill = billAmt;
-      final bNo7 = _stripLeadingSevenIfMatches(initialBill);
-      final cNo7 = charges > 0 ? _stripLeadingSevenIfMatches(charges) : null;
-      final tNo7 = _stripLeadingSevenIfMatches(totalAmt);
-      final totalCandidates = [if (tNo7 != null) tNo7, totalAmt];
-      bool reconciled = false;
-      for (final t in totalCandidates) {
-        if (bNo7 != null && cNo7 != null && (bNo7 + cNo7 - t).abs() <= 0.05) {
-          billAmt = bNo7;
-          charges = cNo7;
-          totalAmt = t;
-          reconciled = true;
-          break;
-        } else if (bNo7 != null && (bNo7 + charges - t).abs() <= 0.05) {
-          billAmt = bNo7;
-          totalAmt = t;
-          reconciled = true;
-          break;
-        } else if (cNo7 != null && (initialBill + cNo7 - t).abs() <= 0.05) {
-          charges = cNo7;
-          totalAmt = t;
-          reconciled = true;
-          break;
-        }
-      }
-      if (!reconciled && tNo7 != null && (initialBill + charges - tNo7).abs() <= 0.05) {
-        totalAmt = tNo7;
-      }
-    }
 
     var amount = billAmt ?? totalAmt;
     if (billAmt == null && charges > 0 && totalAmt > charges) {
