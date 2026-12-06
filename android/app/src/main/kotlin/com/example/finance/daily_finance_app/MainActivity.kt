@@ -30,6 +30,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var eventSink: EventChannel.EventSink? = null
     private var shareEventSink: EventChannel.EventSink? = null
     private var pendingSharedPaths: List<String>? = null
+    private var pendingSharedText: String? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,6 +39,9 @@ class MainActivity : FlutterFragmentActivity() {
             if (paths.isNotEmpty()) {
                 pendingSharedPaths = paths
             }
+        }
+        extractSharedTextFromIntent(intent)?.let { text ->
+            pendingSharedText = text
         }
     }
 
@@ -51,6 +55,13 @@ class MainActivity : FlutterFragmentActivity() {
                 } else {
                     pendingSharedPaths = paths
                 }
+            }
+        }
+        extractSharedTextFromIntent(intent)?.let { text ->
+            if (shareEventSink != null) {
+                mainHandler.post { shareEventSink?.success(mapOf("type" to "text", "text" to text)) }
+            } else {
+                pendingSharedText = text
             }
         }
     }
@@ -76,6 +87,11 @@ class MainActivity : FlutterFragmentActivity() {
                         val paths = pendingSharedPaths ?: emptyList()
                         pendingSharedPaths = null
                         result.success(paths)
+                    }
+                    "getInitialSharedText" -> {
+                        val text = pendingSharedText
+                        pendingSharedText = null
+                        result.success(text)
                     }
                     else -> result.notImplemented()
                 }
@@ -232,6 +248,17 @@ class MainActivity : FlutterFragmentActivity() {
             copyUriToCacheFile(uri, index)?.let { paths.add(it) }
         }
         return paths
+    }
+
+    private fun extractSharedTextFromIntent(intent: Intent?): String? {
+        if (intent == null) return null
+        if (intent.action != Intent.ACTION_SEND) return null
+        val type = intent.type ?: ""
+        if (!type.startsWith("text/")) return null
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+        if (!text.isNullOrEmpty()) return text
+        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()
+        return if (!subject.isNullOrEmpty()) subject else null
     }
 
     private fun copyUriToCacheFile(uri: Uri, index: Int): String? {

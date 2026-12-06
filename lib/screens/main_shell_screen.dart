@@ -36,6 +36,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
     QuickNavController.instance.registerShellTabHandler(_handleShellTabRequest);
     QuickNavController.instance.pendingEditTransactions.addListener(_onPendingEdit);
     QuickNavController.instance.pendingSharedUpiImages.addListener(_onPendingSharedImages);
+    QuickNavController.instance.pendingSharedText.addListener(_onPendingSharedText);
     QuickNavController.instance.syncShellScreen('Dashboard');
   }
 
@@ -45,6 +46,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
     QuickNavController.instance.unregisterShellTabHandler(_handleShellTabRequest);
     QuickNavController.instance.pendingEditTransactions.removeListener(_onPendingEdit);
     QuickNavController.instance.pendingSharedUpiImages.removeListener(_onPendingSharedImages);
+    QuickNavController.instance.pendingSharedText.removeListener(_onPendingSharedText);
     _historyRefreshNotifier.dispose();
     super.dispose();
   }
@@ -53,6 +55,14 @@ class _MainShellScreenState extends State<MainShellScreen> {
     if (!mounted) return;
     final imgs = QuickNavController.instance.pendingSharedUpiImages.value;
     if (imgs != null && imgs.isNotEmpty && QuickNavController.instance.currentScreen != 'Entry') {
+      _openEntryForm();
+    }
+  }
+
+  void _onPendingSharedText() {
+    if (!mounted) return;
+    final txt = QuickNavController.instance.pendingSharedText.value;
+    if (txt != null && txt.trim().isNotEmpty && QuickNavController.instance.currentScreen != 'Entry') {
       _openEntryForm();
     }
   }

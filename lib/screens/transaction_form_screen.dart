@@ -171,6 +171,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     QuickNavController.instance.pendingTemplate.addListener(_onPendingTemplate);
     QuickNavController.instance.pendingRecurring.addListener(_onPendingRecurring);
     QuickNavController.instance.pendingSharedUpiImages.addListener(_onPendingSharedUpiImages);
+    QuickNavController.instance.pendingSharedText.addListener(_onPendingSharedText);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _handleStartupFlow();
       _checkDueEmiInstallmentsOnStartup();
@@ -180,6 +181,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       _onPendingTemplate();
       _onPendingRecurring();
       _onPendingSharedUpiImages();
+      _onPendingSharedText();
     });
   }
 
@@ -225,6 +227,13 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     if (paths == null || paths.isEmpty || !mounted) return;
     QuickNavController.instance.pendingSharedUpiImages.value = null;
     await _extractAndFillFromUpiImages(paths);
+  }
+
+  Future<void> _onPendingSharedText() async {
+    final text = QuickNavController.instance.pendingSharedText.value;
+    if (text == null || text.trim().isEmpty || !mounted) return;
+    QuickNavController.instance.pendingSharedText.value = null;
+    await _autoFillFromText(text.trim());
   }
 
   Future<void> _extractAndFillFromUpiImages(List<String> imagePaths) async {
@@ -849,6 +858,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     QuickNavController.instance.pendingTemplate.removeListener(_onPendingTemplate);
     QuickNavController.instance.pendingRecurring.removeListener(_onPendingRecurring);
     QuickNavController.instance.pendingSharedUpiImages.removeListener(_onPendingSharedUpiImages);
+    QuickNavController.instance.pendingSharedText.removeListener(_onPendingSharedText);
     _referenceIdController.dispose();
     _narrationController.removeListener(_onNarrationChanged);
     _narrationController.dispose();
@@ -2276,6 +2286,12 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       await _openSmsAutoFillDialog();
       return;
     }
+
+    await _autoFillFromText(textToParse);
+  }
+
+  Future<void> _autoFillFromText(String textToParse) async {
+    if (textToParse.trim().isEmpty) return;
 
     // 1. Clear the form first and refresh app state before parsing
     if (mounted) {

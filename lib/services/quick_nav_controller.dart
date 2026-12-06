@@ -86,10 +86,20 @@ class QuickNavController extends ChangeNotifier {
       ValueNotifier<({RecurringTransaction recurring, bool isForEdit})?>(null);
   final ValueNotifier<int?> pendingBalancesTabIndex = ValueNotifier<int?>(null);
   final ValueNotifier<List<String>?> pendingSharedUpiImages = ValueNotifier<List<String>?>(null);
+  final ValueNotifier<String?> pendingSharedText = ValueNotifier<String?>(null);
 
   void openEntryWithSharedImages(List<String> imagePaths) {
     if (imagePaths.isEmpty) return;
     pendingSharedUpiImages.value = List<String>.from(imagePaths);
+    if (!switchShellTab('Entry')) {
+      navigateTo('Entry');
+    }
+  }
+
+  void openEntryWithSharedText(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    pendingSharedText.value = trimmed;
     if (!switchShellTab('Entry')) {
       navigateTo('Entry');
     }
