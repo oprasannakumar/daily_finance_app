@@ -59,7 +59,7 @@ class TopIslandToast {
                 child: GestureDetector(
                   onTap: hasAction ? null : dismiss,
                   onVerticalDragEnd: (details) {
-                    if ((details.primaryVelocity ?? 0) < -100) {
+                    if ((details.primaryVelocity ?? 0).abs() > 80) {
                       dismiss();
                     }
                   },
@@ -143,19 +143,6 @@ class TopIslandToast {
                           ),
                         ),
                       ],
-                      const SizedBox(width: 8),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: dismiss,
-                        child: Padding(
-                          padding: const EdgeInsets.all(2),
-                          child: Icon(
-                            Icons.close_rounded,
-                            size: 15,
-                            color: Colors.white.withValues(alpha: 0.72),
-                          ),
-                        ),
-                      ),
                     ],
                   ),
                 ),
