@@ -621,8 +621,26 @@ void showProfileAccountSheet(
                                                 );
                                                 final token = await GoogleAuthService.instance.getAccessToken();
                                                 if (token != null) {
-                                                  await GoogleSheetsService.instance.findOrCreateLedger(token);
-                                                  await StorageService.instance.getTransactions(forceRefresh: true);
+                                                  final localTxs = await StorageService.instance.getTransactions();
+                                                  final localConfig = await StorageService.instance.getAccountBalanceConfig();
+                                                  final hasLocalBalances = localConfig.isConfigured &&
+                                                      (localConfig.bankOpeningBalances.isNotEmpty ||
+                                                          localConfig.creditCardLimits.isNotEmpty ||
+                                                          localConfig.walletOpeningBalances.isNotEmpty ||
+                                                          localConfig.rewardOpeningBalances.isNotEmpty ||
+                                                          localConfig.cashOpeningDenominations.values.any((v) => v > 0));
+
+                                                  final sheetId = await GoogleSheetsService.instance.findOrCreateLedger(token);
+                                                  if (sheetId != null) {
+                                                    if (localTxs.isNotEmpty || hasLocalBalances) {
+                                                      await StorageService.instance.getTransactions(forceRefresh: true);
+                                                      await GoogleSheetsService.instance.backupAllConfigAndMasters();
+                                                    } else {
+                                                      await GoogleSheetsService.instance.restoreAllFromSheet(token, sheetId);
+                                                      await StorageService.instance.getTransactions(forceRefresh: true);
+                                                    }
+                                                  }
+                                                  StorageService.instance.transactionsNotifier.value++;
                                                   if (onAfterSyncOrRestore != null) {
                                                     await onAfterSyncOrRestore();
                                                   }

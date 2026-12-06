@@ -2851,9 +2851,8 @@ class GoogleSheetsService {
         debugPrint('Transient error verifying saved sheetId $sheetId; keeping it.');
         return sheetId;
       } else {
-        debugPrint('Locally saved sheetId $sheetId is not "account ledger" or inaccessible. Clearing cache and switching...');
+        debugPrint('Locally saved sheetId $sheetId is not "account ledger" or inaccessible. Switching...');
         cachedTransactions = null;
-        await StorageService.instance.clearCachedTransactions();
       }
     }
 
@@ -2867,7 +2866,6 @@ class GoogleSheetsService {
     if (sheetId != null && sheetId.isNotEmpty) {
       debugPrint('Connected to existing account ledger on Google Drive: $sheetId');
       cachedTransactions = null;
-      await StorageService.instance.clearCachedTransactions();
       await _ensureAllSheetsAndHeaders(token, sheetId);
       syncStatusNotifier.value = 'Connected to existing account ledger';
       return sheetId;
@@ -2885,7 +2883,6 @@ class GoogleSheetsService {
     debugPrint('No existing account ledger found (confirmed 200 OK); creating new one');
     sheetId = await _createSpreadsheet(token);
     cachedTransactions = null;
-    await StorageService.instance.clearCachedTransactions();
     return sheetId;
   }
 
@@ -3701,6 +3698,9 @@ class GoogleSheetsService {
           if (recurring.isNotEmpty) await storage.saveAllRecurringTransactions(recurring);
           if (balanceConfig != null && balanceConfig.isConfigured) {
             await storage.saveAccountBalanceConfig(balanceConfig);
+          } else {
+            // Fallback: cross-restore from Account Balances and Billing sheets only if Balance Config was absent
+            await fetchAccountBalanceConfigFromSheet(token: token, sheetId: sheetId);
           }
           if (jars.isNotEmpty) {
             await storage.saveAllJars(jars, triggerBackup: false);
@@ -3717,9 +3717,6 @@ class GoogleSheetsService {
           restoredConfigSheet = true;
         }
       }
-
-      // 2. Cross-restore from Account Balances and Billing sheets
-      await fetchAccountBalanceConfigFromSheet(token: token, sheetId: sheetId);
 
       return restoredConfigSheet;
     } catch (e) {
