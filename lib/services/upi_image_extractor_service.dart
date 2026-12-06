@@ -64,7 +64,24 @@ class UpiImageExtractorService {
   UpiImageExtractorService._();
 
   static const String _groqVisionModel = 'meta-llama/llama-4-scout-17b-16e-instruct';
-  static const String _geminiModel = 'gemini-3.6-flash';
+  static const String _defaultGrokTextModel = 'qwen/qwen3.8-27b';
+  static const List<String> _geminiFallbackModels = [
+    'gemini-2.5-flash',
+    'gemini-2.0-flash',
+    'gemini-3.6-flash',
+  ];
+
+  static List<String> _endpointsForKey(String key) {
+    final k = key.trim();
+    if (k.startsWith('gsk_')) return const ['https://api.groq.com/openai/v1/chat/completions'];
+    if (k.startsWith('sk-or-')) return const ['https://openrouter.ai/api/v1/chat/completions'];
+    if (k.startsWith('xai-')) return const ['https://api.x.ai/v1/chat/completions'];
+    return const [
+      'https://api.groq.com/openai/v1/chat/completions',
+      'https://openrouter.ai/api/v1/chat/completions',
+      'https://api.x.ai/v1/chat/completions',
+    ];
+  }
 
   static Future<ExtractedUpiData> extractFromImage(
     String imagePath, {
@@ -73,56 +90,136 @@ class UpiImageExtractorService {
     void Function(String status)? onStatus,
   }) async {
     final bytes = await File(imagePath).readAsBytes();
+    final mimeType = imagePath.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
     final storage = StorageService.instance;
-    final groqKey = await storage.getGrokApiKey();
-    final geminiKey = await storage.getGeminiApiKey();
+    final groqKey = (await storage.getGrokApiKey())?.trim() ?? '';
+    final geminiKey = (await storage.getGeminiApiKey())?.trim() ?? '';
+    final selectedGrokModel = (await storage.getSelectedGrokModel())?.trim();
+    final selectedGeminiModel = (await storage.getSelectedGeminiModel())?.trim();
 
-    // 1. Try Groq Vision if configured
-    if (groqKey != null && groqKey.trim().isNotEmpty) {
-      try {
-        onStatus?.call('Extracting UPI screenshot with Groq Vision...');
-        final res = await _extractWithGroqVision(
-          bytes,
-          groqKey.trim(),
-          accountMappings: accountMappings,
-          availablePurposes: availablePurposes,
-        );
-        if (res != null && res.amount > 0) return res;
-      } catch (e) {
-        debugPrint('Groq Vision UPI extraction failed: $e');
+    // 1. Try Groq / OpenRouter / xAI Vision if configured
+    if (groqKey.isNotEmpty) {
+      final visionModels = <String>{
+        if (selectedGrokModel != null &&
+            selectedGrokModel.isNotEmpty &&
+            (selectedGrokModel.contains('vision') ||
+                selectedGrokModel.contains('llama-4') ||
+                selectedGrokModel.contains('grok-2-vision')))
+          selectedGrokModel,
+        _groqVisionModel,
+      }.toList();
+
+      for (final endpoint in _endpointsForKey(groqKey)) {
+        for (final model in visionModels) {
+          try {
+            onStatus?.call('Extracting UPI screenshot with AI Vision ($model)...');
+            final res = await _extractWithOpenAiVision(
+              endpoint: endpoint,
+              model: model,
+              bytes: bytes,
+              mimeType: mimeType,
+              apiKey: groqKey,
+              accountMappings: accountMappings,
+              availablePurposes: availablePurposes,
+            );
+            if (res != null && res.amount > 0) return res;
+          } catch (e) {
+            debugPrint('AI Vision ($endpoint / $model) failed: $e');
+          }
+        }
       }
     }
 
     // 2. Fallback to Gemini Vision if configured
-    if (geminiKey != null && geminiKey.trim().isNotEmpty) {
-      try {
-        onStatus?.call('Extracting UPI screenshot with Gemini Vision...');
-        final res = await _extractWithGeminiVision(
-          bytes,
-          geminiKey.trim(),
-          accountMappings: accountMappings,
-          availablePurposes: availablePurposes,
-        );
-        if (res != null && res.amount > 0) return res;
-      } catch (e) {
-        debugPrint('Gemini Vision UPI extraction failed: $e');
+    if (geminiKey.isNotEmpty) {
+      final geminiModels = <String>{
+        if (selectedGeminiModel != null && selectedGeminiModel.isNotEmpty) selectedGeminiModel,
+        ..._geminiFallbackModels,
+      }.toList();
+
+      for (final model in geminiModels) {
+        try {
+          onStatus?.call('Extracting UPI screenshot with Gemini Vision ($model)...');
+          final res = await _extractWithGeminiVision(
+            model: model,
+            bytes: bytes,
+            mimeType: mimeType,
+            apiKey: geminiKey,
+            accountMappings: accountMappings,
+            availablePurposes: availablePurposes,
+          );
+          if (res != null && res.amount > 0) return res;
+        } catch (e) {
+          debugPrint('Gemini Vision ($model) failed: $e');
+        }
       }
     }
 
-    // 3. Offline On-Device ML Kit OCR + deterministic UPI parser
-    onStatus?.call('Running on-device UPI OCR...');
+    // 3. Run On-Device ML Kit OCR to get raw text
+    onStatus?.call('Running on-device OCR...');
     final inputImage = InputImage.fromFilePath(imagePath);
     final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
+    String rawText = '';
     try {
       final recognized = await recognizer.processImage(inputImage);
-      return parseRecognizedText(
-        recognized.text,
-        accountMappings: accountMappings,
-        availablePurposes: availablePurposes,
-      );
+      rawText = recognized.text;
     } finally {
       await recognizer.close();
     }
+
+    // 4. Try AI Text extraction on the OCR text using the user's working text AI model
+    if (rawText.trim().isNotEmpty && (groqKey.isNotEmpty || geminiKey.isNotEmpty)) {
+      if (groqKey.isNotEmpty) {
+        final textModel = (selectedGrokModel != null && selectedGrokModel.isNotEmpty)
+            ? selectedGrokModel
+            : _defaultGrokTextModel;
+        for (final endpoint in _endpointsForKey(groqKey)) {
+          try {
+            onStatus?.call('Parsing OCR text with AI ($textModel)...');
+            final res = await _extractFromOcrTextWithOpenAi(
+              endpoint: endpoint,
+              model: textModel,
+              ocrText: rawText,
+              apiKey: groqKey,
+              accountMappings: accountMappings,
+              availablePurposes: availablePurposes,
+            );
+            if (res != null && res.amount > 0) return res;
+          } catch (e) {
+            debugPrint('AI Text OCR ($endpoint / $textModel) failed: $e');
+          }
+        }
+      }
+
+      if (geminiKey.isNotEmpty) {
+        final geminiModels = <String>{
+          if (selectedGeminiModel != null && selectedGeminiModel.isNotEmpty) selectedGeminiModel,
+          ..._geminiFallbackModels,
+        }.toList();
+        for (final model in geminiModels) {
+          try {
+            onStatus?.call('Parsing OCR text with Gemini ($model)...');
+            final res = await _extractFromOcrTextWithGemini(
+              model: model,
+              ocrText: rawText,
+              apiKey: geminiKey,
+              accountMappings: accountMappings,
+              availablePurposes: availablePurposes,
+            );
+            if (res != null && res.amount > 0) return res;
+          } catch (e) {
+            debugPrint('Gemini Text OCR ($model) failed: $e');
+          }
+        }
+      }
+    }
+
+    // 5. Offline deterministic UPI parser fallback
+    return parseRecognizedText(
+      rawText,
+      accountMappings: accountMappings,
+      availablePurposes: availablePurposes,
+    );
   }
 
   static String _buildVisionPrompt(List<String> availablePurposes) {
@@ -149,22 +246,25 @@ Rules:
 ''';
   }
 
-  static Future<ExtractedUpiData?> _extractWithGroqVision(
-    Uint8List bytes,
-    String apiKey, {
+  static Future<ExtractedUpiData?> _extractWithOpenAiVision({
+    required String endpoint,
+    required String model,
+    required Uint8List bytes,
+    required String mimeType,
+    required String apiKey,
     required List<AccountNumberMapping> accountMappings,
     required List<String> availablePurposes,
   }) async {
     final b64 = base64Encode(bytes);
     final res = await http
         .post(
-          Uri.parse('https://api.groq.com/openai/v1/chat/completions'),
+          Uri.parse(endpoint),
           headers: {
             'Authorization': 'Bearer $apiKey',
             'Content-Type': 'application/json',
           },
           body: jsonEncode({
-            'model': _groqVisionModel,
+            'model': model,
             'temperature': 0.0,
             'messages': [
               {
@@ -173,7 +273,7 @@ Rules:
                   {'type': 'text', 'text': _buildVisionPrompt(availablePurposes)},
                   {
                     'type': 'image_url',
-                    'image_url': {'url': 'data:image/jpeg;base64,$b64'},
+                    'image_url': {'url': 'data:$mimeType;base64,$b64'},
                   },
                 ],
               },
@@ -182,26 +282,31 @@ Rules:
         )
         .timeout(const Duration(seconds: 25));
 
-    if (res.statusCode != 200) return null;
+    if (res.statusCode != 200) {
+      debugPrint('OpenAI Vision ($endpoint / $model) HTTP ${res.statusCode}: ${res.body}');
+      return null;
+    }
     final body = jsonDecode(res.body);
     final raw = body['choices']?[0]?['message']?['content']?.toString() ?? '';
     return _fromAiJson(
       raw,
-      sourceEngine: 'Groq Vision',
+      sourceEngine: 'AI Vision ($model)',
       accountMappings: accountMappings,
       availablePurposes: availablePurposes,
     );
   }
 
-  static Future<ExtractedUpiData?> _extractWithGeminiVision(
-    Uint8List bytes,
-    String apiKey, {
+  static Future<ExtractedUpiData?> _extractWithGeminiVision({
+    required String model,
+    required Uint8List bytes,
+    required String mimeType,
+    required String apiKey,
     required List<AccountNumberMapping> accountMappings,
     required List<String> availablePurposes,
   }) async {
     final b64 = base64Encode(bytes);
     final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/$_geminiModel:generateContent?key=$apiKey',
+      'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey',
     );
     final res = await http
         .post(
@@ -213,7 +318,7 @@ Rules:
                 'parts': [
                   {'text': _buildVisionPrompt(availablePurposes)},
                   {
-                    'inline_data': {'mime_type': 'image/jpeg', 'data': b64},
+                    'inline_data': {'mime_type': mimeType, 'data': b64},
                   },
                 ],
               },
@@ -223,12 +328,98 @@ Rules:
         )
         .timeout(const Duration(seconds: 25));
 
-    if (res.statusCode != 200) return null;
+    if (res.statusCode != 200) {
+      debugPrint('Gemini Vision ($model) HTTP ${res.statusCode}: ${res.body}');
+      return null;
+    }
     final data = jsonDecode(res.body);
     final raw = data['candidates']?[0]?['content']?['parts']?[0]?['text']?.toString() ?? '';
     return _fromAiJson(
       raw,
-      sourceEngine: 'Gemini Vision',
+      sourceEngine: 'Gemini Vision ($model)',
+      accountMappings: accountMappings,
+      availablePurposes: availablePurposes,
+    );
+  }
+
+  static Future<ExtractedUpiData?> _extractFromOcrTextWithOpenAi({
+    required String endpoint,
+    required String model,
+    required String ocrText,
+    required String apiKey,
+    required List<AccountNumberMapping> accountMappings,
+    required List<String> availablePurposes,
+  }) async {
+    final res = await http
+        .post(
+          Uri.parse(endpoint),
+          headers: {
+            'Authorization': 'Bearer $apiKey',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'model': model,
+            'temperature': 0.0,
+            'messages': [
+              {
+                'role': 'user',
+                'content': '${_buildVisionPrompt(availablePurposes)}\n\nOCR TEXT FROM UPI SCREENSHOT:\n$ocrText',
+              },
+            ],
+          }),
+        )
+        .timeout(const Duration(seconds: 25));
+
+    if (res.statusCode != 200) {
+      debugPrint('AI OCR Text ($endpoint / $model) HTTP ${res.statusCode}: ${res.body}');
+      return null;
+    }
+    final body = jsonDecode(res.body);
+    final raw = body['choices']?[0]?['message']?['content']?.toString() ?? '';
+    return _fromAiJson(
+      raw,
+      sourceEngine: 'AI ($model)',
+      accountMappings: accountMappings,
+      availablePurposes: availablePurposes,
+    );
+  }
+
+  static Future<ExtractedUpiData?> _extractFromOcrTextWithGemini({
+    required String model,
+    required String ocrText,
+    required String apiKey,
+    required List<AccountNumberMapping> accountMappings,
+    required List<String> availablePurposes,
+  }) async {
+    final uri = Uri.parse(
+      'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey',
+    );
+    final res = await http
+        .post(
+          uri,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'contents': [
+              {
+                'parts': [
+                  {'text': '${_buildVisionPrompt(availablePurposes)}\n\nOCR TEXT FROM UPI SCREENSHOT:\n$ocrText'},
+                ],
+              },
+            ],
+            'generationConfig': {'temperature': 0.0},
+          }),
+        )
+        .timeout(const Duration(seconds: 25));
+
+    if (res.statusCode != 200) {
+      debugPrint('Gemini OCR Text ($model) HTTP ${res.statusCode}: ${res.body}');
+      return null;
+    }
+    final data = jsonDecode(res.body);
+    final raw = data['candidates']?[0]?['content']?['parts']?[0]?['text']?.toString() ?? '';
+    return _fromAiJson(
+      raw,
+      sourceEngine: 'Gemini ($model)',
       accountMappings: accountMappings,
       availablePurposes: availablePurposes,
     );
