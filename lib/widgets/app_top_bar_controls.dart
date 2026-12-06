@@ -391,7 +391,7 @@ void showProfileAccountSheet(
                                       padding: const EdgeInsets.symmetric(vertical: 11),
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                                     ),
-                                    onPressed: () => _openPendingSyncSheet(sheetCtx),
+                                    onPressed: () => openPendingSyncSheet(sheetCtx),
                                     icon: Icon(
                                       pendingCount > 0 ? Icons.cloud_upload_outlined : Icons.cloud_done_outlined,
                                       size: 18,
@@ -411,7 +411,7 @@ void showProfileAccountSheet(
                                   padding: const EdgeInsets.symmetric(vertical: 11),
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                                 ),
-                                onPressed: () => _openAppLockSetupDialog(sheetCtx),
+                                onPressed: () => openAppLockSetupDialog(sheetCtx),
                                 icon: const Icon(Icons.lock_outline_rounded, size: 18),
                                 label: const Text(
                                   'PIN Lock',
@@ -707,7 +707,7 @@ void showProfileAccountSheet(
   );
 }
 
-Future<void> _openPendingSyncSheet(BuildContext sheetCtx) async {
+Future<void> openPendingSyncSheet(BuildContext sheetCtx) async {
   final storage = StorageService.instance;
   final details = await storage.getPendingSyncDetails();
   final isOnline = await storage.hasNetworkConnection();
@@ -798,7 +798,7 @@ Future<void> _openPendingSyncSheet(BuildContext sheetCtx) async {
   );
 }
 
-Future<void> _openAppLockSetupDialog(BuildContext sheetCtx) async {
+Future<void> openAppLockSetupDialog(BuildContext sheetCtx) async {
   final storage = StorageService.instance;
   final existing = await storage.getAppLockPin();
   final existingBio = await storage.getBiometricLockEnabled();

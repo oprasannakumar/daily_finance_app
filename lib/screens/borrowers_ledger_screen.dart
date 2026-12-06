@@ -276,7 +276,8 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
                   : null;
               BorrowerExportDialog.show(
                 context,
-                allEntries: filtered.isNotEmpty ? filtered : _entries,
+                allEntries: _entries,
+                filteredEntries: hasActiveFilter ? filtered : null,
                 initialBorrower: initialBorrower,
               );
             },

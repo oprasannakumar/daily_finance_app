@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../services/google_auth_service.dart';
+import '../services/google_sheets_service.dart';
 import '../services/quick_nav_controller.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
@@ -29,6 +31,7 @@ class _WorkspaceHubScreenState extends State<WorkspaceHubScreen> {
   int _templateCount = 0;
   int _recurringCount = 0;
   int _invoiceCount = 0;
+  bool _hasPinLock = false;
 
   @override
   void initState() {
@@ -54,17 +57,20 @@ class _WorkspaceHubScreenState extends State<WorkspaceHubScreen> {
         _storage.getTemplates(),
         _storage.getRecurringTransactions(),
         _storage.getCachedInvoices(),
+        _storage.getAppLockPin(),
       ]);
       if (!mounted) return;
       final emis = results[0] as List;
       final templates = results[1] as List;
       final recurrings = results[2] as List;
       final invoices = results[3] as List;
+      final pin = results[4] as String?;
       setState(() {
         _activeEmiCount = emis.where((e) => (e.status as String).toUpperCase() == 'ACTIVE').length;
         _templateCount = templates.length;
         _recurringCount = recurrings.length;
         _invoiceCount = invoices.length;
+        _hasPinLock = pin != null && pin.isNotEmpty;
       });
     } catch (_) {}
   }
@@ -208,9 +214,186 @@ class _WorkspaceHubScreenState extends State<WorkspaceHubScreen> {
                   ),
                 ],
               ),
+              const SizedBox(height: 16),
+              _buildSyncAndSecurityBar(context, colors, isDark),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildSyncAndSecurityBar(BuildContext context, AppThemeColors colors, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: glassTileDecoration(
+        context,
+        borderRadius: BorderRadius.circular(18),
+        borderColor: colors.inputBorder,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'SYNC & SECURITY',
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.8,
+              color: colors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: ValueListenableBuilder<GoogleUserProfile?>(
+                  valueListenable: GoogleAuthService.instance.currentUserNotifier,
+                  builder: (_, gUser, _) {
+                    return ValueListenableBuilder<int>(
+                      valueListenable: StorageService.instance.pendingSyncNotifier,
+                      builder: (_, pendingCount, _) {
+                        final isSignedIn = gUser != null;
+                        final statusColor = !isSignedIn
+                            ? const Color(0xFFF59E0B)
+                            : (pendingCount > 0 ? const Color(0xFF3B82F6) : const Color(0xFF10B981));
+                        final statusText = !isSignedIn
+                            ? 'Local only · Tap to sync'
+                            : (pendingCount > 0
+                                ? '$pendingCount pending · Tap to sync'
+                                : 'Sheets synced');
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () async {
+                            HapticFeedback.selectionClick();
+                            if (!isSignedIn) {
+                              showProfileAccountSheet(context, onAfterSyncOrRestore: _loadOverview);
+                            } else {
+                              await openPendingSyncSheet(context);
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: statusColor.withValues(alpha: 0.10),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: statusColor.withValues(alpha: 0.28)),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  !isSignedIn
+                                      ? Icons.cloud_off_rounded
+                                      : (pendingCount > 0
+                                          ? Icons.cloud_upload_rounded
+                                          : Icons.cloud_done_rounded),
+                                  size: 17,
+                                  color: statusColor,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    statusText,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: statusColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () async {
+                  HapticFeedback.selectionClick();
+                  await openAppLockSetupDialog(context);
+                  await _loadOverview();
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: (_hasPinLock ? const Color(0xFF6366F1) : colors.textSecondary)
+                        .withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: (_hasPinLock ? const Color(0xFF6366F1) : colors.inputBorder)
+                          .withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _hasPinLock ? Icons.lock_rounded : Icons.lock_open_rounded,
+                        size: 16,
+                        color: _hasPinLock ? const Color(0xFF6366F1) : colors.textSecondary,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        _hasPinLock ? 'PIN On' : 'PIN',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: _hasPinLock ? const Color(0xFF6366F1) : colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  StorageService.instance.toggleDarkMode();
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: (isDark ? const Color(0xFFF59E0B) : colors.primaryGradStart)
+                        .withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: (isDark ? const Color(0xFFF59E0B) : colors.primaryGradStart)
+                          .withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                        size: 16,
+                        color: isDark ? const Color(0xFFF59E0B) : colors.primaryGradStart,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        isDark ? 'Light' : 'Dark',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: isDark ? const Color(0xFFF59E0B) : colors.primaryGradStart,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

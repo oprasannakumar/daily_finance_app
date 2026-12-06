@@ -58,10 +58,12 @@ class _StatementExportDialogState extends State<StatementExportDialog> {
   List<String> _purposeOptions = ['All'];
   bool _isLoading = true;
   bool _isExporting = false;
+  bool _usePrefilteredList = false;
 
   @override
   void initState() {
     super.initState();
+    _usePrefilteredList = widget.prefilteredTransactions != null;
     _applyPreset(DatePreset.thisMonth);
     if (widget.initialAccountFilter != null) {
       _selectedAccount = widget.initialAccountFilter!;
@@ -106,7 +108,7 @@ class _StatementExportDialogState extends State<StatementExportDialog> {
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
     final storage = StorageService.instance;
-    final txs = widget.prefilteredTransactions ?? await storage.getTransactions();
+    final txs = await storage.getTransactions();
     final categories = await storage.getCategoryAccounts();
     final purposes = await storage.getPurposes();
 
@@ -139,6 +141,11 @@ class _StatementExportDialogState extends State<StatementExportDialog> {
   }
 
   StatementFilterOptions get _filterOptions {
+    if (_usePrefilteredList && widget.prefilteredTransactions != null) {
+      return const StatementFilterOptions(
+        title: 'Filtered Financial Statement',
+      );
+    }
     String title = 'Financial Statement';
     if (_selectedAccount != 'All') {
       title = '$_selectedAccount Statement';
@@ -157,6 +164,9 @@ class _StatementExportDialogState extends State<StatementExportDialog> {
   }
 
   List<FinanceTransaction> get _matchedTransactions {
+    if (_usePrefilteredList && widget.prefilteredTransactions != null) {
+      return widget.prefilteredTransactions!;
+    }
     return StatementExportService.instance.filterTransactions(
       transactions: _allTransactions,
       options: _filterOptions,
@@ -342,50 +352,83 @@ class _StatementExportDialogState extends State<StatementExportDialog> {
                   ),
                   const SizedBox(height: 18),
 
-                  // Period Preset Chips
-                  const Text('STATEMENT PERIOD', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.5, color: Colors.grey)),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      _buildPresetChip(DatePreset.thisMonth, 'This Month'),
-                      _buildPresetChip(DatePreset.lastMonth, 'Last Month'),
-                      _buildPresetChip(DatePreset.thisYear, 'This FY (Apr-Mar)'),
-                      _buildPresetChip(DatePreset.last30Days, 'Last 30 Days'),
-                      _buildPresetChip(DatePreset.allTime, 'All Time'),
-                      _buildCustomDateChip(),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
+                  if (widget.prefilteredTransactions != null) ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF4F46E5).withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: _usePrefilteredList
+                              ? const Color(0xFF4F46E5).withValues(alpha: 0.45)
+                              : Colors.grey.withValues(alpha: 0.2),
+                        ),
+                      ),
+                      child: SwitchListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          'Use Already Filtered List (${widget.prefilteredTransactions!.length})',
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: const Text(
+                          'Export the exact transactions currently shown in History',
+                          style: TextStyle(fontSize: 11),
+                        ),
+                        value: _usePrefilteredList,
+                        activeThumbColor: const Color(0xFF4F46E5),
+                        onChanged: (v) => setState(() => _usePrefilteredList = v),
+                      ),
+                    ),
+                  ],
 
-                  // Filters: Account & Purpose
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildDropdownFilter(
-                          label: 'ACCOUNT',
-                          value: _selectedAccount,
-                          items: _accountOptions,
-                          onChanged: (val) {
-                            if (val != null) setState(() => _selectedAccount = val);
-                          },
+                  if (!_usePrefilteredList || widget.prefilteredTransactions == null) ...[
+                    // Period Preset Chips
+                    const Text('STATEMENT PERIOD', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.5, color: Colors.grey)),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _buildPresetChip(DatePreset.thisMonth, 'This Month'),
+                        _buildPresetChip(DatePreset.lastMonth, 'Last Month'),
+                        _buildPresetChip(DatePreset.thisYear, 'This FY (Apr-Mar)'),
+                        _buildPresetChip(DatePreset.last30Days, 'Last 30 Days'),
+                        _buildPresetChip(DatePreset.allTime, 'All Time'),
+                        _buildCustomDateChip(),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Filters: Account & Purpose
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildDropdownFilter(
+                            label: 'ACCOUNT',
+                            value: _selectedAccount,
+                            items: _accountOptions,
+                            onChanged: (val) {
+                              if (val != null) setState(() => _selectedAccount = val);
+                            },
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _buildDropdownFilter(
-                          label: 'PURPOSE',
-                          value: _selectedPurpose,
-                          items: _purposeOptions,
-                          onChanged: (val) {
-                            if (val != null) setState(() => _selectedPurpose = val);
-                          },
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _buildDropdownFilter(
+                            label: 'PURPOSE',
+                            value: _selectedPurpose,
+                            items: _purposeOptions,
+                            onChanged: (val) {
+                              if (val != null) setState(() => _selectedPurpose = val);
+                            },
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                  ],
 
                   // Live Matched Summary Box
                   Container(

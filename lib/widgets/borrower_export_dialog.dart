@@ -7,17 +7,20 @@ import 'top_island_toast.dart';
 
 class BorrowerExportDialog extends StatefulWidget {
   final List<LoanEntry> allEntries;
+  final List<LoanEntry>? filteredEntries;
   final String? initialBorrower;
 
   const BorrowerExportDialog({
     super.key,
     required this.allEntries,
+    this.filteredEntries,
     this.initialBorrower,
   });
 
   static Future<void> show(
     BuildContext context, {
     required List<LoanEntry> allEntries,
+    List<LoanEntry>? filteredEntries,
     String? initialBorrower,
   }) {
     return showModalBottomSheet(
@@ -26,6 +29,7 @@ class BorrowerExportDialog extends StatefulWidget {
       backgroundColor: Colors.transparent,
       builder: (ctx) => BorrowerExportDialog(
         allEntries: allEntries,
+        filteredEntries: filteredEntries,
         initialBorrower: initialBorrower,
       ),
     );
@@ -49,12 +53,14 @@ class _BorrowerExportDialogState extends State<BorrowerExportDialog> {
   DateTime? _endDate;
   String _selectedBorrower = 'All';
   bool _isGenerating = false;
+  bool _useFilteredList = false;
 
   late List<String> _borrowerOptions;
 
   @override
   void initState() {
     super.initState();
+    _useFilteredList = widget.filteredEntries != null;
     final borrowersSet = widget.allEntries
         .map((e) => e.borrower.trim())
         .where((b) => b.isNotEmpty)
@@ -120,6 +126,9 @@ class _BorrowerExportDialogState extends State<BorrowerExportDialog> {
   }
 
   List<LoanEntry> get _filteredEntries {
+    if (_useFilteredList && widget.filteredEntries != null) {
+      return widget.filteredEntries!;
+    }
     return widget.allEntries.where((e) {
       if (_startDate != null) {
         final start = DateTime(_startDate!.year, _startDate!.month, _startDate!.day);
@@ -222,84 +231,115 @@ class _BorrowerExportDialogState extends State<BorrowerExportDialog> {
             ),
             const SizedBox(height: 18),
 
-            // Period Selector
-            Text(
-              'STATEMENT PERIOD',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: textSecondary,
-                letterSpacing: 0.5,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                _buildPresetChip('All Time', BorrowerDatePreset.allTime, primaryColor),
-                _buildPresetChip('This Month', BorrowerDatePreset.thisMonth, primaryColor),
-                _buildPresetChip('Last Month', BorrowerDatePreset.lastMonth, primaryColor),
-                _buildPresetChip('This FY', BorrowerDatePreset.thisYear, primaryColor),
-                ActionChip(
-                  avatar: const Icon(Icons.date_range_rounded, size: 16),
-                  label: Text(_selectedPreset == BorrowerDatePreset.custom ? rangeDisplay : 'Custom Range'),
-                  backgroundColor: _selectedPreset == BorrowerDatePreset.custom
-                      ? primaryColor.withValues(alpha: 0.15)
-                      : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9)),
-                  side: BorderSide(
-                    color: _selectedPreset == BorrowerDatePreset.custom ? primaryColor : borderColor,
+            if (widget.filteredEntries != null) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: primaryColor.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: _useFilteredList ? primaryColor.withValues(alpha: 0.45) : borderColor,
                   ),
-                  labelStyle: TextStyle(
-                    fontSize: 12,
-                    fontWeight: _selectedPreset == BorrowerDatePreset.custom ? FontWeight.bold : FontWeight.normal,
-                    color: _selectedPreset == BorrowerDatePreset.custom ? primaryColor : textPrimary,
-                  ),
-                  onPressed: _pickCustomDateRange,
                 ),
-              ],
-            ),
-            const SizedBox(height: 18),
+                child: SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    'Use Already Filtered List (${widget.filteredEntries!.length})',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: textPrimary),
+                  ),
+                  subtitle: Text(
+                    'Export the exact entries currently shown in Borrowers',
+                    style: TextStyle(fontSize: 11, color: textSecondary),
+                  ),
+                  value: _useFilteredList,
+                  activeThumbColor: primaryColor,
+                  onChanged: (v) => setState(() => _useFilteredList = v),
+                ),
+              ),
+            ],
 
-            // Borrower Selector
-            Text(
-              'SELECT BORROWER',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: textSecondary,
-                letterSpacing: 0.5,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: borderColor),
-              ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<String>(
-                  value: _selectedBorrower,
-                  isExpanded: true,
-                  icon: const Icon(Icons.arrow_drop_down_rounded),
-                  items: _borrowerOptions.map((b) {
-                    return DropdownMenuItem<String>(
-                      value: b,
-                      child: Text(
-                        b == 'All' ? '👥 All Borrowers (${widget.allEntries.length} total entries)' : '👤 $b',
-                        style: TextStyle(fontSize: 13, color: textPrimary),
-                      ),
-                    );
-                  }).toList(),
-                  onChanged: (val) {
-                    if (val != null) setState(() => _selectedBorrower = val);
-                  },
+            if (!_useFilteredList || widget.filteredEntries == null) ...[
+              // Period Selector
+              Text(
+                'STATEMENT PERIOD',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: textSecondary,
+                  letterSpacing: 0.5,
                 ),
               ),
-            ),
-            const SizedBox(height: 18),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  _buildPresetChip('All Time', BorrowerDatePreset.allTime, primaryColor),
+                  _buildPresetChip('This Month', BorrowerDatePreset.thisMonth, primaryColor),
+                  _buildPresetChip('Last Month', BorrowerDatePreset.lastMonth, primaryColor),
+                  _buildPresetChip('This FY', BorrowerDatePreset.thisYear, primaryColor),
+                  ActionChip(
+                    avatar: const Icon(Icons.date_range_rounded, size: 16),
+                    label: Text(_selectedPreset == BorrowerDatePreset.custom ? rangeDisplay : 'Custom Range'),
+                    backgroundColor: _selectedPreset == BorrowerDatePreset.custom
+                        ? primaryColor.withValues(alpha: 0.15)
+                        : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9)),
+                    side: BorderSide(
+                      color: _selectedPreset == BorrowerDatePreset.custom ? primaryColor : borderColor,
+                    ),
+                    labelStyle: TextStyle(
+                      fontSize: 12,
+                      fontWeight: _selectedPreset == BorrowerDatePreset.custom ? FontWeight.bold : FontWeight.normal,
+                      color: _selectedPreset == BorrowerDatePreset.custom ? primaryColor : textPrimary,
+                    ),
+                    onPressed: _pickCustomDateRange,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+
+              // Borrower Selector
+              Text(
+                'SELECT BORROWER',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: textSecondary,
+                  letterSpacing: 0.5,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: borderColor),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: _selectedBorrower,
+                    isExpanded: true,
+                    icon: const Icon(Icons.arrow_drop_down_rounded),
+                    items: _borrowerOptions.map((b) {
+                      return DropdownMenuItem<String>(
+                        value: b,
+                        child: Text(
+                          b == 'All' ? '👥 All Borrowers (${widget.allEntries.length} total entries)' : '👤 $b',
+                          style: TextStyle(fontSize: 13, color: textPrimary),
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (val) {
+                      if (val != null) setState(() => _selectedBorrower = val);
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+            ],
 
             // Match Summary Card
             Container(
