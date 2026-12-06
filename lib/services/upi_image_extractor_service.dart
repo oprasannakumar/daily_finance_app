@@ -99,55 +99,30 @@ class UpiImageExtractorService {
 
     String? lastError;
 
-    // 1. Primary (matching upi_extractor's AiPipelineService): Groq / OpenAI-compatible FIRST.
+    // 1. Primary: Vision AI FIRST (Groq Llama-4-Scout / OpenRouter / xAI) directly on
+    //    the compressed image pixels so ₹50 is NEVER misread by OCR as 750.
     if (grokKey.isNotEmpty) {
       final selectedGrok = await storage.getSelectedGrokModel();
-      final model = (selectedGrok != null && selectedGrok.isNotEmpty)
-          ? selectedGrok
-          : AiTransactionService.grokModelName;
-
-      if (_isLikelyVisionModel(model)) {
-        final prompt = _buildExtractionPrompt(
-          availablePurposes: availablePurposes,
-          knownAccounts: knownAccounts,
-        );
-        final res = await _callOpenAiVision(
-          apiKey: grokKey,
-          model: model,
-          prompt: prompt,
-          base64Image: base64Image,
-          mimeType: mimeType,
-          accountMappings: accountMappings,
-          availablePurposes: availablePurposes,
-          knownAccounts: knownAccounts,
-        );
-        if (res.data != null && res.data!.amount > 0) return res.data!;
-        lastError = res.error;
-      } else {
-        // Text-only model (e.g. qwen/qwen3.8-27b): feed already-running OCR text directly (~1s).
-        final ocrText = await ocrFuture;
-        if (ocrText.trim().isNotEmpty) {
-          final prompt = _buildExtractionPrompt(
-            availablePurposes: availablePurposes,
-            knownAccounts: knownAccounts,
-            ocrText: ocrText,
-          );
-          final res = await _callOpenAiText(
-            apiKey: grokKey,
-            model: model,
-            prompt: prompt,
-            ocrText: ocrText,
-            accountMappings: accountMappings,
-            availablePurposes: availablePurposes,
-            knownAccounts: knownAccounts,
-          );
-          if (res.data != null && res.data!.amount > 0) return res.data!;
-          lastError = res.error;
-        }
-      }
+      final visionModels = _visionModelsForOpenAi(grokKey, selectedGrok);
+      final prompt = _buildExtractionPrompt(
+        availablePurposes: availablePurposes,
+        knownAccounts: knownAccounts,
+      );
+      final res = await _callOpenAiVision(
+        apiKey: grokKey,
+        model: visionModels.first,
+        prompt: prompt,
+        base64Image: base64Image,
+        mimeType: mimeType,
+        accountMappings: accountMappings,
+        availablePurposes: availablePurposes,
+        knownAccounts: knownAccounts,
+      );
+      if (res.data != null && res.data!.amount > 0) return res.data!;
+      lastError = res.error;
     }
 
-    // 2. Fallback 1: Gemini Vision (single fast call).
+    // 2. Fallback 1: Gemini Vision (single fast call on image pixels).
     if (geminiKey.isNotEmpty) {
       final selectedGemini = await storage.getSelectedGeminiModel();
       final model = (selectedGemini != null &&
@@ -173,8 +148,31 @@ class UpiImageExtractorService {
       lastError ??= res.error;
     }
 
-    // 3. Fallback 2: Local On-Device OCR parser.
+    // 3. Fallback 2 (Offline / Vision failed): Already-completed OCR -> Text AI -> Deterministic OCR.
     final ocrText = await ocrFuture;
+    if (ocrText.trim().isNotEmpty && grokKey.isNotEmpty) {
+      final selectedGrok = await storage.getSelectedGrokModel();
+      final textModel = (selectedGrok != null && selectedGrok.isNotEmpty)
+          ? selectedGrok
+          : AiTransactionService.grokModelName;
+      final prompt = _buildExtractionPrompt(
+        availablePurposes: availablePurposes,
+        knownAccounts: knownAccounts,
+        ocrText: ocrText,
+      );
+      final res = await _callOpenAiText(
+        apiKey: grokKey,
+        model: textModel,
+        prompt: prompt,
+        ocrText: ocrText,
+        accountMappings: accountMappings,
+        availablePurposes: availablePurposes,
+        knownAccounts: knownAccounts,
+      );
+      if (res.data != null && res.data!.amount > 0) return res.data!;
+      lastError ??= res.error;
+    }
+
     return parseRecognizedText(
       ocrText,
       accountMappings: accountMappings,
@@ -428,7 +426,7 @@ $accountHint$ocrSection
               },
             }),
           )
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 8));
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
@@ -492,7 +490,7 @@ $accountHint$ocrSection
                 if (!endpoint.contains('openrouter.ai')) 'response_format': {'type': 'json_object'},
               }),
             )
-            .timeout(const Duration(seconds: 10));
+            .timeout(const Duration(seconds: 8));
 
         if (res.statusCode == 200) {
           final data = jsonDecode(res.body);
