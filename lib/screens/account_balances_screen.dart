@@ -1057,7 +1057,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                 onTap: () => _openAccountHistory(acc),
                 child: Container(
                 margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
                 decoration: BoxDecoration(
                   color: cardBg,
                   borderRadius: BorderRadius.circular(14),
@@ -1090,25 +1090,21 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: textPrimary),
                           ),
                           const SizedBox(height: 3),
-                          Row(
-                            children: [
-                              Text(
-                                'Opening: ₹${IndianCurrency.format(openingBal)}',
-                                style: TextStyle(fontSize: 12, color: textSecondary),
-                              ),
-                              if (diff != 0) ...[
-                                const SizedBox(width: 6),
-                                Text(
-                                  '(${diff > 0 ? "+" : "-"}₹${IndianCurrency.format(diff.abs())})',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: diff > 0 ? const Color(0xFF10B981) : const Color(0xFFEF4444),
-                                  ),
-                                ),
-                              ],
-                            ],
+                          Text(
+                            'Opening: ₹${IndianCurrency.format(openingBal)}',
+                            style: TextStyle(fontSize: 12, color: textSecondary),
                           ),
+                          if (diff != 0) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              '(${diff > 0 ? "+" : "-"}₹${IndianCurrency.format(diff.abs())})',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: diff > 0 ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -3070,8 +3066,8 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
                   ),
                   subtitle: Text(
-                    'Expected ₹${IndianCurrency.formatSmart(audit.expectedTotal)} · Physical ₹${IndianCurrency.formatSmart(audit.physicalTotal)}${audit.note.isNotEmpty ? '\n${audit.note}' : ''}',
-                    style: TextStyle(fontSize: 11, color: textSecondary),
+                    'Expected: ₹${IndianCurrency.formatSmart(audit.expectedTotal)}\nPhysical: ₹${IndianCurrency.formatSmart(audit.physicalTotal)}${audit.note.isNotEmpty ? '\n${audit.note}' : ''}',
+                    style: TextStyle(fontSize: 11, color: textSecondary, height: 1.35),
                   ),
                   trailing: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -3424,7 +3420,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                 onTap: () => _openAccountHistory(acc),
                 child: Container(
                 margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
                 decoration: BoxDecoration(
                   color: cardBg,
                   borderRadius: BorderRadius.circular(14),
@@ -3457,25 +3453,21 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: textPrimary),
                           ),
                           const SizedBox(height: 3),
-                          Row(
-                            children: [
-                              Text(
-                                'Opening: ₹${IndianCurrency.format(openingBal)}',
-                                style: TextStyle(fontSize: 12, color: textSecondary),
-                              ),
-                              if (diff != 0) ...[
-                                const SizedBox(width: 6),
-                                Text(
-                                  '(${diff > 0 ? "+" : "-"}₹${IndianCurrency.format(diff.abs())})',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: diff > 0 ? const Color(0xFF10B981) : const Color(0xFFEF4444),
-                                  ),
-                                ),
-                              ],
-                            ],
+                          Text(
+                            'Opening: ₹${IndianCurrency.format(openingBal)}',
+                            style: TextStyle(fontSize: 12, color: textSecondary),
                           ),
+                          if (diff != 0) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              '(${diff > 0 ? "+" : "-"}₹${IndianCurrency.format(diff.abs())})',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: diff > 0 ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -3806,7 +3798,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                 onTap: () => _openAccountHistory(acc),
                 child: Container(
                 margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
                 decoration: BoxDecoration(
                   color: cardBg,
                   borderRadius: BorderRadius.circular(14),
@@ -3839,25 +3831,21 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: textPrimary),
                           ),
                           const SizedBox(height: 3),
-                          Row(
-                            children: [
-                              Text(
-                                'Opening: ${IndianCurrency.format(openingBal)} pts',
-                                style: TextStyle(fontSize: 12, color: textSecondary),
-                              ),
-                              if (diff != 0) ...[
-                                const SizedBox(width: 6),
-                                Text(
-                                  '(${diff > 0 ? "+" : "-"}₹${IndianCurrency.format(diff.abs())})',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: diff > 0 ? const Color(0xFF10B981) : const Color(0xFFEF4444),
-                                  ),
-                                ),
-                              ],
-                            ],
+                          Text(
+                            'Opening: ${IndianCurrency.format(openingBal)} pts',
+                            style: TextStyle(fontSize: 12, color: textSecondary),
                           ),
+                          if (diff != 0) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              '(${diff > 0 ? "+" : "-"}${IndianCurrency.format(diff.abs())} pts)',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: diff > 0 ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),

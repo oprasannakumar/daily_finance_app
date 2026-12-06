@@ -134,7 +134,7 @@ class _WorkspaceHubScreenState extends State<WorkspaceHubScreen> {
                 crossAxisCount: 2,
                 crossAxisSpacing: 12,
                 mainAxisSpacing: 12,
-                childAspectRatio: 2.2,
+                childAspectRatio: 1.85,
                 children: [
                   _BentoToolCard(
                     title: 'Financial Health',
@@ -186,11 +186,11 @@ class _WorkspaceHubScreenState extends State<WorkspaceHubScreen> {
                     onTap: () => _open('API Keys'),
                   ),
                   _BentoToolCard(
-                    title: 'Saved Templates',
-                    subtitle: '$_templateCount quick-fill shortcuts',
-                    icon: Icons.bookmarks_rounded,
+                    title: 'Parameters',
+                    subtitle: 'Categories, banks & $_templateCount templates',
+                    icon: Icons.tune_rounded,
                     gradientColors: const [Color(0xFFF59E0B), Color(0xFFFF5C38)],
-                    onTap: () => _open('Templates'),
+                    onTap: () => _open('Masters'),
                   ),
                   _BentoToolCard(
                     title: 'Jars & Funds',
@@ -274,21 +274,25 @@ class _BentoToolCard extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    maxLines: 1,
+                    maxLines: 2,
+                    softWrap: true,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w800,
+                      height: 1.15,
                       color: colors.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
-                    maxLines: 1,
+                    maxLines: 2,
+                    softWrap: true,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 10.5,
+                      height: 1.15,
                       color: colors.textSecondary,
                     ),
                   ),

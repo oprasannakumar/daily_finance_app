@@ -316,7 +316,7 @@ void main() {
       'Invoice Studio',
       'EMIs & Recurring',
       'AI Engine & API Keys',
-      'Saved Templates',
+      'Parameters',
       'Jars & Funds',
       'Vault',
     ];
@@ -324,9 +324,9 @@ void main() {
       expect(find.text(title), findsOneWidget);
     }
     for (int i = 0; i < expectedOrder.length - 1; i++) {
-      final a = tester.getTopLeft(find.text(expectedOrder[i]));
-      final b = tester.getTopLeft(find.text(expectedOrder[i + 1]));
-      expect(a.dy < b.dy || (a.dy == b.dy && a.dx < b.dx), isTrue,
+      final a = tester.getCenter(find.text(expectedOrder[i]));
+      final b = tester.getCenter(find.text(expectedOrder[i + 1]));
+      expect((a.dy - b.dy).abs() < 20 ? a.dx < b.dx : a.dy < b.dy, isTrue,
           reason: '${expectedOrder[i]} should appear before ${expectedOrder[i + 1]}');
     }
   });

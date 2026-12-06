@@ -5345,38 +5345,24 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                       ],
                                     ),
                                     const SizedBox(height: 6),
-                                    Container(
+                                    SizedBox(
                                       height: 44,
-                                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                                      decoration: BoxDecoration(
-                                        color: inputBg,
-                                        borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(color: inputBorder, width: 1.2),
-                                      ),
-                                      child: DropdownButtonHideUnderline(
-                                        child: DropdownButton<String>(
-                                          value: _recurrenceFrequency,
-                                          isExpanded: true,
-                                          dropdownColor: isDark ? const Color(0xFF1E2442) : Colors.white,
-                                          items: ['Month', 'Quarterly', 'Half-Yearly', 'Yearly', 'Custom'].map((freq) {
-                                            return DropdownMenuItem<String>(
-                                              value: freq,
-                                              child: Text(
-                                                freq == 'Custom' && (_customMonths != null || _customDays != null)
-                                                    ? 'Custom (${_customMonths ?? 0} months, ${_customDays ?? 0} days)'
-                                                    : freq,
-                                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: textPrimary),
-                                              ),
-                                            );
-                                          }).toList(),
-                                          onChanged: (val) {
-                                            if (val == null) return;
-                                            setState(() => _recurrenceFrequency = val);
-                                            if (val == 'Custom') {
-                                              _showCustomRecurrenceDialog();
-                                            }
-                                          },
-                                        ),
+                                      child: PopupSelectField(
+                                        key: ValueKey('freq_${_recurrenceFrequency}_${_customMonths}_$_customDays'),
+                                        label: 'Frequency',
+                                        placeholder: 'Select Frequency',
+                                        items: const ['Month', 'Quarterly', 'Half-Yearly', 'Yearly', 'Custom'],
+                                        selectedValue: _recurrenceFrequency == 'Custom' &&
+                                                (_customMonths != null || _customDays != null)
+                                            ? 'Custom (${_customMonths ?? 0} months, ${_customDays ?? 0} days)'
+                                            : _recurrenceFrequency,
+                                        onSelected: (val) {
+                                          final normalized = val.startsWith('Custom') ? 'Custom' : val;
+                                          setState(() => _recurrenceFrequency = normalized);
+                                          if (normalized == 'Custom') {
+                                            _showCustomRecurrenceDialog();
+                                          }
+                                        },
                                       ),
                                     ),
                                   ],
