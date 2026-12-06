@@ -1,8 +1,11 @@
 package com.example.finance.daily_finance_app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.core.app.ActivityCompat
@@ -11,20 +14,72 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val SMS_CHANNEL = "com.example.finance.daily_finance_app/sms"
         private const val SMS_EVENTS = "com.example.finance.daily_finance_app/sms_events"
+        private const val SHARE_CHANNEL = "com.example.finance.daily_finance_app/share"
+        private const val SHARE_EVENTS = "com.example.finance.daily_finance_app/share_events"
         private const val REQ_SMS_PERMISSION = 4109
     }
 
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var eventSink: EventChannel.EventSink? = null
+    private var shareEventSink: EventChannel.EventSink? = null
+    private var pendingSharedPaths: List<String>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        extractSharedImagesFromIntent(intent)?.let { paths ->
+            if (paths.isNotEmpty()) {
+                pendingSharedPaths = paths
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractSharedImagesFromIntent(intent)?.let { paths ->
+            if (paths.isNotEmpty()) {
+                if (shareEventSink != null) {
+                    mainHandler.post { shareEventSink?.success(paths) }
+                } else {
+                    pendingSharedPaths = paths
+                }
+            }
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, SHARE_EVENTS)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    shareEventSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    shareEventSink = null
+                }
+            })
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SHARE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getInitialSharedImages" -> {
+                        val paths = pendingSharedPaths ?: emptyList()
+                        pendingSharedPaths = null
+                        result.success(paths)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, SMS_EVENTS)
             .setStreamHandler(object : EventChannel.StreamHandler {
@@ -141,5 +196,61 @@ class MainActivity : FlutterFragmentActivity() {
 
         merged.sortByDescending { (it["timestamp"] as? Long) ?: 0L }
         return merged.take(25)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractSharedImagesFromIntent(intent: Intent?): List<String>? {
+        if (intent == null) return null
+        val action = intent.action ?: return null
+        val type = intent.type ?: ""
+        if (!type.startsWith("image/")) return null
+
+        val uris = mutableListOf<Uri>()
+        when (action) {
+            Intent.ACTION_SEND -> {
+                val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                if (uri != null) uris.add(uri)
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+                if (list != null) uris.addAll(list)
+            }
+            else -> return null
+        }
+
+        if (uris.isEmpty()) return null
+        val paths = mutableListOf<String>()
+        for ((index, uri) in uris.withIndex()) {
+            copyUriToCacheFile(uri, index)?.let { paths.add(it) }
+        }
+        return paths
+    }
+
+    private fun copyUriToCacheFile(uri: Uri, index: Int): String? {
+        return try {
+            val ext = contentResolver.getType(uri)?.substringAfterLast('/')?.takeIf {
+                it.isNotBlank() && it.length <= 5
+            } ?: "jpg"
+            val outFile = File(
+                cacheDir,
+                "shared_upi_${System.currentTimeMillis()}_$index.$ext"
+            )
+            contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(outFile).use { output ->
+                    input.copyTo(output)
+                }
+            }
+            if (outFile.exists() && outFile.length() > 0L) outFile.absolutePath else null
+        } catch (_: Exception) {
+            null
+        }
     }
 }
