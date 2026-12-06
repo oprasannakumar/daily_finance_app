@@ -233,7 +233,7 @@ class UpiImageExtractorService {
         ? '''
 
 IMPORTANT OCR NOTE:
-The OCR text below often misreads the ₹ rupee symbol as a leading digit "7" (for example: "₹123.14" -> "+7123.14", "₹5,864" -> "+75, 864", "₹5,987.14" -> "75, 987.14"). Remove any leading "7" currency artifact, currency symbols (₹, \$, Rs), commas, and spaces inside numbers. Verify that base_amount + charges == total_amount!
+If the OCR text is missing the ₹ symbol and has a space after a comma (e.g. "5, 987.14"), clean the spacing. Only treat a leading "7" before a number as a misread "₹" if the receipt's own math proves it (for example, "+75, 864" + "+7123.14" = Total "5, 987.14"). NEVER strip "7" from real amounts like 734, 750, or 7,500.
 
 OCR TEXT:
 """
@@ -851,27 +851,23 @@ $accountHint$ocrSection
     return null;
   }
 
-  /// Cleans common ML Kit OCR misreads of the Indian Rupee symbol (₹ -> 7)
-  /// and spaces inside comma-formatted numbers (e.g. "75, 987.14" -> "₹5,987.14",
-  /// "+7123.14" -> "+₹123.14").
+  /// Cleans spaces inside comma-formatted OCR numbers (e.g. "5, 987.14" -> "5,987.14").
+  /// Does NOT blindly strip leading '7' digits so real amounts like 734 are preserved.
   static String sanitizeOcrCurrencyArtifacts(String text) {
-    var out = text;
-    // Remove space after comma inside numbers: "5, 987.14" -> "5,987.14"
-    out = out.replaceAllMapped(
+    return text.replaceAllMapped(
       RegExp(r'(\d),\s+(\d{3})'),
       (m) => '${m.group(1)},${m.group(2)}',
     );
-    // "+7123.14" or "+75,864" -> "+₹123.14" or "+₹5,864"
-    out = out.replaceAllMapped(
-      RegExp(r'\+\s*7(\d+(?:,\d{3})*(?:\.\d{1,2})?)'),
-      (m) => '+₹${m.group(1)}',
-    );
-    // Standalone "75,987.14" (leading 7 before digit+comma) -> "₹5,987.14"
-    out = out.replaceAllMapped(
-      RegExp(r'(^|[\s|])7(\d{1,2},\d{3}(?:,\d{3})*(?:\.\d{1,2})?)'),
-      (m) => '${m.group(1)}₹${m.group(2)}',
-    );
-    return out;
+  }
+
+  static double? _stripLeadingSevenIfMatches(double value) {
+    final s = value == value.roundToDouble()
+        ? value.toInt().toString()
+        : value.toString();
+    if (s.startsWith('7') && s.length >= 2) {
+      return double.tryParse(s.substring(1));
+    }
+    return null;
   }
 
   /// Deterministic offline fallback parser (also unit-testable).
@@ -890,9 +886,42 @@ $accountHint$ocrSection
         .toList();
 
     final app = _detectApp(normalized);
-    final charges = _extractCharges(normalized);
-    final billAmt = _extractLabeledAmount(normalized, r'bill\s*amount');
-    final totalAmt = _extractLabeledAmount(normalized, r'total\s*amount') ?? _extractAmount(normalized);
+    var charges = _extractCharges(normalized);
+    var billAmt = _extractLabeledAmount(normalized, r'bill\s*amount');
+    var totalAmt = _extractLabeledAmount(normalized, r'total\s*amount') ?? _extractAmount(normalized);
+
+    // Mathematically reconcile OCR ₹->7 artifacts ONLY when Bill + Charges != Total
+    // and stripping a leading '7' makes them sum to Total!
+    if (billAmt != null && totalAmt > 0 && (billAmt + charges - totalAmt).abs() > 0.05) {
+      final initialBill = billAmt;
+      final bNo7 = _stripLeadingSevenIfMatches(initialBill);
+      final cNo7 = charges > 0 ? _stripLeadingSevenIfMatches(charges) : null;
+      final tNo7 = _stripLeadingSevenIfMatches(totalAmt);
+      final totalCandidates = [if (tNo7 != null) tNo7, totalAmt];
+      bool reconciled = false;
+      for (final t in totalCandidates) {
+        if (bNo7 != null && cNo7 != null && (bNo7 + cNo7 - t).abs() <= 0.05) {
+          billAmt = bNo7;
+          charges = cNo7;
+          totalAmt = t;
+          reconciled = true;
+          break;
+        } else if (bNo7 != null && (bNo7 + charges - t).abs() <= 0.05) {
+          billAmt = bNo7;
+          totalAmt = t;
+          reconciled = true;
+          break;
+        } else if (cNo7 != null && (initialBill + cNo7 - t).abs() <= 0.05) {
+          charges = cNo7;
+          totalAmt = t;
+          reconciled = true;
+          break;
+        }
+      }
+      if (!reconciled && tNo7 != null && (initialBill + charges - tNo7).abs() <= 0.05) {
+        totalAmt = tNo7;
+      }
+    }
 
     var amount = billAmt ?? totalAmt;
     if (billAmt == null && charges > 0 && totalAmt > charges) {
@@ -953,7 +982,7 @@ $accountHint$ocrSection
 
   static double? _extractLabeledAmount(String text, String labelPattern) {
     final m = RegExp(
-      '$labelPattern\\s*[:\\-]?\\s*[+₹rs.\\s]*(?:7(?=[0-9]{1,2},)|)(?:\\\$|₹)?\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)',
+      '$labelPattern\\s*[:\\-]?\\s*[+₹\\\$rs.\\s]*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)',
       caseSensitive: false,
     ).firstMatch(text);
     if (m == null) return null;

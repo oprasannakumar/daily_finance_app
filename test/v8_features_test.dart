@@ -877,5 +877,20 @@ UTR:307197694930
       resBill.buildNarration(),
       'Paid to Central Power Distribution Company Ltd. of Andhra Pradesh (APCPDCL) - Electricity bill paid',
     );
+
+    // Ensure amounts starting with 7 (like ₹734) are NOT stripped to 34
+    const amt734 = '''
+PhonePe
+Paid to
+LOCAL STORE
+₹734
+06 Dec 2026
+''';
+    final res734 = UpiImageExtractorService.parseRecognizedText(
+      amt734,
+      accountMappings: mappings,
+      availablePurposes: const ['Shopping', 'Others'],
+    );
+    expect(res734.amount, 734.0);
   });
 }
