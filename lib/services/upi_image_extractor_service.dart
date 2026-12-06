@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
 import '../models/account_mapping_model.dart';
 import 'ai_transaction_service.dart';
 import 'storage_service.dart';
@@ -64,12 +65,13 @@ class UpiExtractedData {
   }
 }
 
-/// Extracts UPI / bill payment receipt details:
-/// 1. Primary: Extracts directly from the image using Vision-capable AI models
-///    (Gemini / Groq / OpenRouter / xAI) so currency symbols (₹) and masked
-///    account numbers are read accurately without OCR artifacts.
-/// 2. Fallback: Runs spatial ML Kit OCR -> AI text model -> deterministic OCR
-///    with ₹-as-7 artifact correction.
+/// Extracts Indian UPI & bill payment receipt details using the proven
+/// `upi_extractor` pipeline:
+/// 1. Primary: Vision AI (Gemini / Groq / OpenRouter / xAI) directly on the
+///    compressed image, while spatial ML Kit OCR runs in parallel.
+/// 2. Fallback 1: Feed the extracted OCR text to the user's configured AI text model.
+/// 3. Fallback 2: Deterministic multi-tier `upi_extractor` parser with suffix-based
+///    account mapping and rich English/Telugu category keyword matching.
 class UpiImageExtractorService {
   UpiImageExtractorService._();
 
@@ -88,10 +90,10 @@ class UpiImageExtractorService {
     final mimeType = _detectImageMimeType(bytes, imagePath);
     final base64Image = base64Encode(bytes);
 
-    // Start ML Kit OCR in parallel with Vision AI so fallback has zero extra OCR wait.
+    // Run ML Kit OCR in parallel with Vision AI so fallback has zero extra delay.
     final ocrFuture = _recognizeSpatialText(imagePath).catchError((_) => '');
 
-    // 1. Primary: Extract directly from the image via Vision AI (fast single-pass).
+    // 1. Primary: Extract directly from the image via Vision AI.
     final visionResult = await _extractWithVisionAi(
       base64Image: base64Image,
       mimeType: mimeType,
@@ -177,26 +179,13 @@ class UpiImageExtractorService {
       models.add(selectedModel);
     }
     if (k.startsWith('gsk_')) {
-      models.addAll(const [
-        'meta-llama/llama-4-scout-17b-16e-instruct',
-        'meta-llama/llama-4-maverick-17b-128e-instruct',
-      ]);
+      models.add('meta-llama/llama-4-scout-17b-16e-instruct');
     } else if (k.startsWith('sk-or-')) {
-      models.addAll(const [
-        'google/gemini-2.0-flash-001',
-        'meta-llama/llama-4-scout',
-        'qwen/qwen2.5-vl-72b-instruct:free',
-      ]);
+      models.add('google/gemini-2.0-flash-001');
     } else if (k.startsWith('xai-')) {
-      models.addAll(const [
-        'grok-2-vision-1212',
-        'grok-vision-beta',
-      ]);
+      models.add('grok-2-vision-1212');
     } else {
-      models.addAll(const [
-        'meta-llama/llama-4-scout-17b-16e-instruct',
-        'google/gemini-2.0-flash-001',
-      ]);
+      models.add('meta-llama/llama-4-scout-17b-16e-instruct');
     }
     final seen = <String>{};
     return models.where((m) => seen.add(m)).toList();
@@ -220,6 +209,8 @@ class UpiImageExtractorService {
     ];
   }
 
+  /// Prompt modeled directly after `upi_extractor`'s GroqService & GeminiService
+  /// with explicit base-amount vs charges separation and category matching.
   static String _buildExtractionPrompt({
     required List<String> availablePurposes,
     required List<String> knownAccounts,
@@ -236,7 +227,7 @@ class UpiImageExtractorService {
         ? '''
 
 IMPORTANT OCR NOTE:
-If the OCR text is missing the ₹ symbol and has a space after a comma (e.g. "5, 987.14"), clean the spacing. Only treat a leading "7" before a number as a misread "₹" if the receipt's own math proves it (for example, "+75, 864" + "+7123.14" = Total "5, 987.14"). NEVER strip "7" from real amounts like 734, 750, or 7,500.
+If the OCR text has a space after a comma (e.g. "5, 987.14"), clean the spacing. Only treat a leading "7" before a number as a misread "₹" if the receipt's own math proves it (for example, "+75, 864" + "+7123.14" = Total "5, 987.14"). NEVER strip "7" from real amounts like 734, 750, or 7,500.
 
 OCR TEXT:
 """
@@ -245,30 +236,27 @@ $ocrText
         : '';
 
     return '''
-Extract the UPI / bill payment receipt details into STRICT JSON only (no markdown, no explanation).
-
-Allowed JSON keys:
+You are an expert Indian UPI receipt data extractor for PhonePe, Google Pay, Paytm, CRED, BHIM, Amazon Pay, etc.
+Extract the transaction details into STRICT JSON only (no markdown, no explanation):
 {
-  "date": "YYYY-MM-DD",
-  "app": "PhonePe | Google Pay | Paytm | CRED | BHIM | Amazon Pay | Navi | UPI",
-  "name": "Payee or Payer name (e.g. merchant/company/person name, without UPI ID or consumer number)",
-  "utr_id": "12-digit UTR / UPI Ref No / Transaction ID or null",
-  "message": "Payment note, bill title, or message (e.g. Electricity bill paid, Dinner, Rent) or null",
-  "base_amount": 0.0,
+  "date": "Date formatted strictly as dd/MMM/yyyy (e.g. 03/Dec/2026)",
+  "app": "UPI app name (PhonePe, Google Pay, Paytm, CRED, BHIM, Amazon Pay, Navi, UPI)",
+  "name": "Full Payee / Recipient or Sender name (without UPI ID or consumer number)",
+  "id": "12-digit UTR or Transaction ID or null",
+  "msg": "Payment message, bill title, or note (e.g. 'Electricity bill paid', 'advance salary') or null",
+  "amount": 0.0,
   "charges": 0.0,
-  "total_amount": 0.0,
-  "direction": "Withdraw | Deposit | Self Transfer",
+  "direction": "OUT" if paid/debited else "IN",
   "mode": "UPI | Credit Card | Wallet | Bank",
-  "account": "Bank/card name or last 4 digits (e.g. 49 or 4821 or HDFC) if visible, else null",
-  "category": "Best match from [$purposeList] based primarily on the message and payee"
+  "account_digits": "last 2 to 4 digits (or bank/card name) of debited/credited account, e.g. 9989 or 49",
+  "category": "Best match from [$purposeList] based primarily on msg and name"
 }
 
 Rules:
-- "base_amount": Pure number ONLY (no ₹, \$, commas). If convenience fee / charges exist (e.g. Bill Amount ₹5,864 + Convenience fee ₹123.14 = Total ₹5,987.14), set base_amount = 5864.0 and charges = 123.14 and total_amount = 5987.14. If there are no separate charges, set base_amount = total_amount and charges = 0.0.
-- "direction": "Withdraw" if paid/sent/debited; "Deposit" if received/credited/refunded; "Self Transfer" if between own accounts.
+- "amount": Pure numeric base purchase/bill/recharge amount ONLY (no ₹, \$, commas). If itemized (e.g. Bill Amount ₹5,864 + Convenience fee ₹123.14 = Total ₹5,987.14), set amount = 5864.0 and charges = 123.14. Otherwise set amount = total debited/credited amount and charges = 0.0.
+- "charges": Numeric sum of all extra fees/charges (Service fee + Convenience fee + GST), or 0.0 if none.
 - "mode": "Credit Card" if paid via Credit Card / RuPay Credit Card / CRED; otherwise "UPI".
-- "category": Choose the closest category from [$purposeList] based primarily on "message" (e.g. "Electricity bill paid" -> Bills) and then "name".
-- "date": Today is ${DateTime.now().toIso8601String().split('T').first}.
+- "date": Today is ${DateFormat('dd/MMM/yyyy').format(DateTime.now())}.
 $accountHint$ocrSection
 ''';
   }
@@ -294,17 +282,15 @@ $accountHint$ocrSection
     );
     final errors = <String>[];
 
-    // Try single fastest Gemini Vision model first if configured.
+    // Try Gemini Vision first if configured.
     if (geminiKey.isNotEmpty) {
       final selectedGemini = await storage.getSelectedGeminiModel();
-      final model = (selectedGemini != null &&
-              selectedGemini.isNotEmpty &&
-              !selectedGemini.contains('3.6'))
+      final primaryModel = (selectedGemini != null && selectedGemini.isNotEmpty)
           ? selectedGemini
           : 'gemini-2.5-flash';
       final res = await _callGeminiVision(
         apiKey: geminiKey,
-        model: model,
+        model: primaryModel,
         prompt: prompt,
         base64Image: base64Image,
         mimeType: mimeType,
@@ -314,9 +300,26 @@ $accountHint$ocrSection
       );
       if (res.data != null) return (data: res.data, error: null);
       if (res.error != null) errors.add(res.error!);
+
+      // If user's selected model returned 404 (e.g. preview model), try gemini-2.5-flash once.
+      if (primaryModel != 'gemini-2.5-flash' &&
+          (res.error?.contains('404') == true || res.error?.contains('400') == true)) {
+        final fallbackRes = await _callGeminiVision(
+          apiKey: geminiKey,
+          model: 'gemini-2.5-flash',
+          prompt: prompt,
+          base64Image: base64Image,
+          mimeType: mimeType,
+          accountMappings: accountMappings,
+          availablePurposes: availablePurposes,
+          knownAccounts: knownAccounts,
+        );
+        if (fallbackRes.data != null) return (data: fallbackRes.data, error: null);
+        if (fallbackRes.error != null) errors.add(fallbackRes.error!);
+      }
     }
 
-    // Try single fastest OpenAI-compatible Vision model (Groq / OpenRouter / xAI).
+    // Try OpenAI-compatible Vision model (Groq / OpenRouter / xAI).
     if (grokKey.isNotEmpty) {
       final selectedGrok = await storage.getSelectedGrokModel();
       final visionModels = _visionModelsForOpenAi(grokKey, selectedGrok);
@@ -567,9 +570,7 @@ $accountHint$ocrSection
 
     if (geminiKey.isNotEmpty) {
       final selectedGemini = await storage.getSelectedGeminiModel();
-      final model = (selectedGemini != null &&
-              selectedGemini.isNotEmpty &&
-              !selectedGemini.contains('3.6'))
+      final model = (selectedGemini != null && selectedGemini.isNotEmpty)
           ? selectedGemini
           : 'gemini-2.5-flash';
       final res = await _callGeminiText(
@@ -714,6 +715,31 @@ $accountHint$ocrSection
     return double.tryParse(cleaned) ?? 0.0;
   }
 
+  static DateTime? _tryParseFlexibleDate(String input) {
+    final s = input.trim();
+    if (s.isEmpty) return null;
+    const formats = [
+      'dd/MMM/yyyy',
+      'd/MMM/yyyy',
+      'dd-MMM-yyyy',
+      'd-MMM-yyyy',
+      'dd MMM yyyy',
+      'd MMM yyyy',
+      'dd-MM-yyyy',
+      'd-M-yyyy',
+      'dd/MM/yyyy',
+      'd/M/yyyy',
+      'yyyy-MM-dd',
+      'yyyy/MM/dd',
+    ];
+    for (final fmt in formats) {
+      try {
+        return DateFormat(fmt).parseLoose(s);
+      } catch (_) {}
+    }
+    return DateTime.tryParse(s);
+  }
+
   static UpiExtractedData? _mapAiJson(
     String rawContent, {
     required String ocrText,
@@ -735,7 +761,7 @@ $accountHint$ocrSection
       cleaned = cleaned.substring(start, end + 1);
 
       final json = jsonDecode(cleaned) as Map<String, dynamic>;
-      var baseAmount = _parseCleanAmount(json['base_amount'] ?? json['amount']);
+      var baseAmount = _parseCleanAmount(json['amount'] ?? json['base_amount']);
       final charges = _parseCleanAmount(json['charges']);
       final totalAmount = _parseCleanAmount(json['total_amount']);
 
@@ -747,17 +773,19 @@ $accountHint$ocrSection
           totalAmount > 0 &&
           (baseAmount - totalAmount).abs() < 0.05 &&
           totalAmount > charges) {
-        // AI put total_amount in base_amount; subtract charges so _applyDraft's
-        // grossAmt = amount + charges stays exact.
         baseAmount = double.parse((totalAmount - charges).toStringAsFixed(2));
       }
 
       if (baseAmount <= 0) return null;
 
-      final parsedDate = DateTime.tryParse(json['date']?.toString() ?? '') ?? _parseDate(ocrText);
+      final parsedDate =
+          _tryParseFlexibleDate(json['date']?.toString() ?? '') ?? _parseDate(ocrText);
 
       final rawDir = (json['direction'] ?? json['flow'] ?? '').toString().toLowerCase();
-      final flow = rawDir.contains('deposit') || rawDir.contains('credit') || rawDir.contains('receiv')
+      final flow = rawDir.contains('in') ||
+              rawDir.contains('deposit') ||
+              rawDir.contains('credit') ||
+              rawDir.contains('receiv')
           ? 'Deposit'
           : (rawDir.contains('self') ? 'Self Transfer' : 'Withdraw');
 
@@ -766,11 +794,12 @@ $accountHint$ocrSection
           ? 'Credit Card'
           : (rawMode.contains('wallet') ? 'Wallet' : (rawMode.contains('bank') ? 'Bank' : 'UPI'));
 
-      final accountHint = json['account']?.toString();
+      final accountHint = json['account_digits']?.toString() ?? json['account']?.toString();
       var resolvedAccount = _resolveAccount(
         '$ocrText ${accountHint ?? ''}',
         accountMappings,
         knownAccounts,
+        extractedDigits: accountHint ?? '',
         onPaymentTypeMatched: (pt) => paymentType = pt,
       );
       if ((resolvedAccount == null || resolvedAccount.isEmpty) &&
@@ -780,16 +809,17 @@ $accountHint$ocrSection
         resolvedAccount = accountHint.trim();
       }
 
-      final msg = _cleanNullable(json['message']?.toString());
+      final msg = _cleanNullable(json['msg']?.toString() ?? json['message']?.toString());
       final name = _cleanNullable(json['name']?.toString());
       final rawPurpose = json['category']?.toString() ?? json['purpose']?.toString();
 
-      // Match purpose prioritizing message first, then AI category, then name.
       final resolvedPurpose = _inferPurpose(msg ?? '', availablePurposes) ??
           _matchAvailablePurpose(rawPurpose, availablePurposes) ??
           _inferPurpose('${name ?? ''} $ocrText', availablePurposes);
 
-      final utr = _cleanNullable(json['utr_id']?.toString() ?? json['transaction_id']?.toString());
+      final utr = _cleanNullable(
+        json['id']?.toString() ?? json['utr_id']?.toString() ?? json['transaction_id']?.toString(),
+      );
       final app = _cleanNullable(json['app']?.toString()) ?? _detectApp(ocrText);
 
       return UpiExtractedData(
@@ -853,7 +883,8 @@ $accountHint$ocrSection
     return null;
   }
 
-  /// Deterministic offline fallback parser (also unit-testable).
+  /// Deterministic offline fallback parser modeled after `upi_extractor`'s
+  /// `UpiExtractorService.parseRecognizedText`.
   static UpiExtractedData parseRecognizedText(
     String rawText, {
     required List<AccountNumberMapping> accountMappings,
@@ -869,12 +900,31 @@ $accountHint$ocrSection
         .toList();
 
     final app = _detectApp(normalized);
-    var charges = _extractCharges(normalized);
-    var billAmt = _extractLabeledAmount(normalized, r'bill\s*amount');
-    var totalAmt = _extractLabeledAmount(normalized, r'total\s*amount') ?? _extractAmount(normalized);
+    final flow = _detectFlow(normalized);
+
+    // Extract masked account digits first (needed for Tier 1 amount extraction & suffix mapping).
+    String extractedAccDigits = '';
+    final maskedMatch = RegExp(r'[xX*]{2,}(\d{2,4})').firstMatch(normalized);
+    if (maskedMatch != null) {
+      extractedAccDigits = maskedMatch.group(1)!;
+    } else {
+      final debitIdx = lines.indexWhere((l) => l.toLowerCase().contains('debited from'));
+      if (debitIdx != -1 && debitIdx + 1 < lines.length) {
+        final numMatch = RegExp(r'(\d{2,4})').firstMatch(lines[debitIdx + 1]);
+        if (numMatch != null) extractedAccDigits = numMatch.group(1)!;
+      }
+    }
+
+    var charges = _extractCharges(normalized, lines);
+    var billAmt = _extractLabeledAmount(
+      normalized,
+      r'(?:recharge\s*amount|bill\s*amount|order\s*amount|base\s*amount)',
+    );
+    var totalAmt = _extractLabeledAmount(normalized, r'total\s*amount') ??
+        _extractAmountMultiTier(lines, normalized, extractedAccDigits);
 
     // Mathematically reconcile OCR ₹->7 artifacts ONLY when Bill + Charges != Total
-    // and stripping a leading '7' makes them sum to Total!
+    // and stripping a leading '7' makes them sum to Total.
     if (billAmt != null && totalAmt > 0 && (billAmt + charges - totalAmt).abs() > 0.05) {
       final initialBill = billAmt;
       final bNo7 = _stripLeadingSevenIfMatches(initialBill);
@@ -911,11 +961,10 @@ $accountHint$ocrSection
       amount = double.parse((totalAmt - charges).toStringAsFixed(2));
     }
 
-    final flow = _detectFlow(normalized);
     final date = _parseDate(normalized);
     final txnId = _extractTransactionId(normalized);
     final message = _extractMessage(lines, normalized);
-    final name = _extractName(lines, app, message);
+    final name = _extractNameMultiPriority(lines, normalized, app, message);
 
     var paymentType = RegExp(r'\b(credit\s*card|rupay)\b', caseSensitive: false).hasMatch(normalized)
         ? 'Credit Card'
@@ -925,6 +974,7 @@ $accountHint$ocrSection
       normalized,
       accountMappings,
       knownAccounts,
+      extractedDigits: extractedAccDigits,
       onPaymentTypeMatched: (pt) => paymentType = pt,
     );
 
@@ -951,14 +1001,14 @@ $accountHint$ocrSection
 
   static String _detectApp(String text) {
     final low = text.toLowerCase();
-    if (low.contains('phonepe')) return 'PhonePe';
+    if (low.contains('phonepe') || low.contains('@ybl') || low.contains('@ibl')) return 'PhonePe';
     if (low.contains('google pay') || low.contains('gpay') || low.contains('@ok')) {
       return 'Google Pay';
     }
     if (low.contains('paytm')) return 'Paytm';
     if (low.contains('cred')) return 'CRED';
     if (low.contains('bhim')) return 'BHIM';
-    if (low.contains('amazon pay')) return 'Amazon Pay';
+    if (low.contains('amazon pay') || low.contains('@apl')) return 'Amazon Pay';
     if (low.contains('navi')) return 'Navi';
     return 'UPI';
   }
@@ -973,29 +1023,84 @@ $accountHint$ocrSection
     return val > 0 ? val : null;
   }
 
-  static double _extractAmount(String text) {
-    final rupeeMatches = RegExp(r'[₹\$]\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)').allMatches(text);
-    final candidates = <double>[];
-    for (final m in rupeeMatches) {
-      final val = _parseCleanAmount(m.group(1));
-      if (val > 0 && val < 10000000) candidates.add(val);
-    }
-    if (candidates.isNotEmpty) return candidates.first;
-
-    final rsMatches = RegExp(
-      r'\b(?:rs\.?|inr)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)',
+  /// Multi-tier resilient amount extractor from `upi_extractor_service.dart`.
+  static double _extractAmountMultiTier(List<String> lines, String rawText, String accDigits) {
+    // Tier 1: Look for currency symbols (including common OCR misreads of ₹: F, ?, *, =, ~)
+    // and pick the most frequent amount across the receipt.
+    final currencyRegex = RegExp(
+      r'(?:[₹\$\u20B9]|INR|Rs\.?|Re\.?|[F\?\*=\~])\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)',
       caseSensitive: false,
-    ).allMatches(text);
-    for (final m in rsMatches) {
-      final val = _parseCleanAmount(m.group(1));
-      if (val > 0 && val < 10000000) return val;
+    );
+    final candidateAmounts = <double>[];
+    for (final line in lines) {
+      if (line.contains('KB/s') ||
+          line.contains('MB/s') ||
+          line.contains('5G') ||
+          line.contains('4G') ||
+          (line.contains('%') && !line.contains('₹')) ||
+          line.contains('VoLTE')) {
+        continue;
+      }
+      for (final m in currencyRegex.allMatches(line)) {
+        final val = _parseCleanAmount(m.group(1));
+        if (val > 0 && val < 10000000) {
+          candidateAmounts.add(val);
+        }
+      }
+    }
+    if (candidateAmounts.isNotEmpty) {
+      final freq = <double, int>{};
+      for (final a in candidateAmounts) {
+        freq[a] = (freq[a] ?? 0) + 1;
+      }
+      final sorted = freq.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+      return sorted.first.key;
+    }
+
+    // Tier 2: Look for amount on the "Debited from" / masked account line.
+    final debitLineIdx = lines.indexWhere((l) =>
+        l.contains('XXXXXX') ||
+        l.contains('xxxxxx') ||
+        (accDigits.isNotEmpty && l.contains(accDigits) && (l.contains('X') || l.contains('x') || l.contains('*'))));
+    if (debitLineIdx != -1) {
+      for (int i = debitLineIdx; i <= debitLineIdx + 1 && i < lines.length; i++) {
+        var cleaned = lines[i];
+        if (accDigits.isNotEmpty) cleaned = cleaned.replaceAll(accDigits, '');
+        cleaned = cleaned.replaceAll(RegExp(r'[xX*]{2,}'), '');
+        for (final m in RegExp(r'([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)').allMatches(cleaned)) {
+          final val = _parseCleanAmount(m.group(1));
+          if (val > 0 && val < 10000000) return val;
+        }
+      }
+    }
+
+    // Tier 3: Standalone numbers on non-status lines.
+    for (final line in lines) {
+      if (line.contains('KB/s') ||
+          line.contains('MB/s') ||
+          line.contains('5G') ||
+          line.contains('4G') ||
+          line.contains('UTR') ||
+          line.contains('ID') ||
+          line.contains('PM') ||
+          line.contains('AM')) {
+        continue;
+      }
+      for (final m in RegExp(r'\b([0-9]{2,6}(?:\.[0-9]{1,2})?)\b').allMatches(line)) {
+        final str = m.group(1)!;
+        if (str == accDigits || str == '2024' || str == '2025' || str == '2026' || str == '2027') {
+          continue;
+        }
+        final val = _parseCleanAmount(str);
+        if (val > 0) return val;
+      }
     }
     return 0.0;
   }
 
-  static double _extractCharges(String text) {
+  static double _extractCharges(String text, List<String> lines) {
     final m = RegExp(
-      r'(?:convenience\s*fee(?:\s*\([^)]*\))?|platform\s*fee|charges?|surcharge|fee)\s*[:\-]?\s*[+₹\$rs.\s]*([0-9][0-9,]*(?:\.[0-9]{1,2})?)',
+      r'(?:convenience\s*fee(?:\s*\([^)]*\))?|platform\s*fee|service\s*(?:fee|charge)|charges?|surcharge|fee)\s*[:\-]?\s*[+₹\$rs.\s]*([0-9][0-9,]*(?:\.[0-9]{1,2})?)',
       caseSensitive: false,
     ).firstMatch(text);
     if (m != null) {
@@ -1008,6 +1113,7 @@ $accountHint$ocrSection
     final low = text.toLowerCase();
     if (low.contains('received from') ||
         low.contains('credited to') ||
+        low.contains('received successfully') ||
         low.contains('payment received') ||
         low.contains('money received') ||
         low.contains('refund')) {
@@ -1045,26 +1151,86 @@ $accountHint$ocrSection
       return billLine.group(1)?.trim();
     }
     for (int i = 0; i < lines.length; i++) {
+      final low = lines[i].toLowerCase();
+      if (low == 'message' || low == 'note' || low == 'remarks') {
+        if (i + 1 < lines.length) {
+          final cand = lines[i + 1];
+          if (!cand.toLowerCase().contains('transaction') &&
+              !cand.toLowerCase().contains('debited') &&
+              !cand.toLowerCase().contains('paid to')) {
+            return cand;
+          }
+        }
+      }
       final m = RegExp(r'^(?:message|note|remarks?)\s*[:\-]\s*(.+)$', caseSensitive: false)
           .firstMatch(lines[i]);
       if (m != null) return m.group(1)?.trim();
     }
+    if (fullText.toLowerCase().contains('recharge')) {
+      return 'Mobile Recharge';
+    }
     return null;
   }
 
-  static String? _extractName(List<String> lines, String app, String? message) {
+  static String _cleanNameCandidate(String line) {
+    var text = line.trim();
+    text = text.replaceAll(RegExp(r'[₹\$\u20B9INRrs\.\s0-9,]+$'), '').trim();
+    final parts = text.split(' ');
+    if (parts.length > 1 && parts.first.length <= 2 && parts.first == parts.first.toUpperCase()) {
+      text = parts.sublist(1).join(' ').trim();
+    }
+    return text;
+  }
+
+  static bool _isValidPersonName(String candidate) {
+    final lower = candidate.toLowerCase().trim();
+    if (lower.length < 3 || lower.length > 100) return false;
+    if (lower.contains('@') || lower.contains('₹') || lower.contains('\$')) return false;
+    if (lower.contains('am') || lower.contains('pm') || lower.contains(':')) return false;
+    if (RegExp(r'\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|202\d|203\d)\b').hasMatch(lower)) {
+      return false;
+    }
+    if (RegExp(
+      r'\b(transaction|successful|failed|transfer|details|paid to|received from|debited|credited|message|view|history|split|share|receipt|bill amount|total amount|convenience fee|bharat connect)\b',
+    ).hasMatch(lower)) {
+      return false;
+    }
+    final digitCount = candidate.replaceAll(RegExp(r'[^0-9]'), '').length;
+    if (digitCount > 3) return false;
+    return true;
+  }
+
+  static String? _extractNameMultiPriority(
+    List<String> lines,
+    String rawText,
+    String app,
+    String? message,
+  ) {
+    // Priority A: Mobile Recharged / Recharge For / Bill Paid To
+    final rechargeIdx = lines.indexWhere((l) =>
+        l.toLowerCase().contains('mobile recharged') ||
+        l.toLowerCase().contains('recharge for') ||
+        l.toLowerCase().contains('bill paid to'));
+    if (rechargeIdx != -1 && rechargeIdx + 1 < lines.length) {
+      final cand = _cleanNameCandidate(lines[rechargeIdx + 1]);
+      if (cand.isNotEmpty && _isValidPersonName(cand)) return cand;
+    }
+
+    // Priority B: Official Banking Name
+    final bnMatch = RegExp(r'Banking Name\s*[:\-]?\s*([A-Za-z\s\.\-_]+)', caseSensitive: false)
+        .firstMatch(rawText);
+    if (bnMatch != null) {
+      final bn = bnMatch.group(1)!.trim();
+      if (_isValidPersonName(bn)) return bn;
+    }
+
+    // Priority C: Paid to / Sent to / Received from
     for (int i = 0; i < lines.length; i++) {
       final low = lines[i].toLowerCase();
-      if (low == 'paid to' ||
-          low == 'sent to' ||
-          low == 'received from' ||
-          low == 'from' ||
-          low == 'to') {
-        if (i + 1 < lines.length) {
-          final next = lines[i + 1];
-          if (!next.contains('@') && !RegExp(r'^[₹\$0-9]').hasMatch(next)) {
-            return next;
-          }
+      if (low == 'paid to' || low == 'sent to' || low == 'received from' || low == 'transfer to') {
+        for (int j = i + 1; j < lines.length && j <= i + 3; j++) {
+          final cand = _cleanNameCandidate(lines[j]);
+          if (_isValidPersonName(cand)) return cand;
         }
       }
       final inline = RegExp(
@@ -1072,24 +1238,23 @@ $accountHint$ocrSection
         caseSensitive: false,
       ).firstMatch(lines[i]);
       if (inline != null) {
-        final candidate = inline.group(1)?.trim();
-        if (candidate != null && candidate.isNotEmpty && !candidate.contains('@')) {
-          return candidate;
-        }
+        final cand = _cleanNameCandidate(inline.group(1) ?? '');
+        if (_isValidPersonName(cand)) return cand;
       }
     }
 
+    // Priority D: Line right above UPI ID (@)
+    final upiIdx = lines.indexWhere((l) => l.contains('@'));
+    if (upiIdx > 0) {
+      final cand = _cleanNameCandidate(lines[upiIdx - 1]);
+      if (_isValidPersonName(cand)) return cand;
+    }
+
+    // Priority E: First clean descriptive line
     for (final line in lines) {
-      if (line.contains('@') || line.contains('₹') || line.contains('\$')) continue;
       if (line.toLowerCase().contains(app.toLowerCase())) continue;
       if (message != null && line.toLowerCase() == message.toLowerCase()) continue;
-      if (RegExp(
-        r'^(transaction|payment|bill\s*(?:payment|amount|details)|total\s*amount|convenience\s*fee|bharat\s*connect|completed|successful|debited|credited|utr|upi|[+₹\$0-9])',
-        caseSensitive: false,
-      ).hasMatch(line)) {
-        continue;
-      }
-      if (line.length >= 3 && line.length <= 100) return line;
+      if (_isValidPersonName(line)) return line;
     }
     return null;
   }
@@ -1128,16 +1293,30 @@ $accountHint$ocrSection
     return now;
   }
 
+  /// Suffix-first account resolution modeled after `MappingService.matchAccount`.
   static String? _resolveAccount(
     String text,
     List<AccountNumberMapping> mappings,
     List<String> knownAccounts, {
+    String extractedDigits = '',
     required void Function(String paymentType) onPaymentTypeMatched,
   }) {
     final low = text.toLowerCase();
-    for (final m in mappings) {
+    final cleanDigits = extractedDigits.replaceAll(RegExp(r'[^0-9]'), '');
+
+    // 1. Exact pattern match or suffix match on extracted digits (longest first)
+    final sortedMappings = List<AccountNumberMapping>.from(mappings)
+      ..sort((a, b) => b.pattern.trim().length.compareTo(a.pattern.trim().length));
+
+    for (final m in sortedMappings) {
       final pattern = m.pattern.trim().toLowerCase();
       if (pattern.isEmpty) continue;
+      if (cleanDigits.isNotEmpty && (cleanDigits == pattern || cleanDigits.endsWith(pattern))) {
+        if (m.paymentType != null && m.paymentType!.isNotEmpty) {
+          onPaymentTypeMatched(m.paymentType!);
+        }
+        return m.accountName;
+      }
       if (low.contains(pattern)) {
         if (m.paymentType != null && m.paymentType!.isNotEmpty) {
           onPaymentTypeMatched(m.paymentType!);
@@ -1152,6 +1331,8 @@ $accountHint$ocrSection
     return null;
   }
 
+  /// Categorizes based on `upi_extractor`'s `CategoryMappingService` English + Telugu
+  /// keyword dictionary and maps to the closest entry in `availablePurposes`.
   static String? _inferPurpose(String text, List<String> availablePurposes) {
     if (availablePurposes.isEmpty || text.trim().isEmpty) return null;
     final low = text.toLowerCase();
@@ -1164,26 +1345,49 @@ $accountHint$ocrSection
       }
     }
 
-    const keywordMap = <String, List<String>>{
-      'Bills': [
-        'electricity', 'power', 'apcpdcl', 'bescom', 'tsspdcl', 'water', 'gas',
-        'recharge', 'airtel', 'jio', 'vi ', 'broadband', 'dth', 'bill', 'utility', 'utilities',
+    const keywordGroups = <List<String>, List<String>>{
+      ['Bills', 'Bills & Utilities', 'Utilities', 'Electricity', 'Recharge']: [
+        'electricity', 'power', 'apcpdcl', 'apspdcl', 'bescom', 'tsspdcl', 'tneb',
+        'water', 'gas', 'cylinder', 'recharge', 'prepaid', 'postpaid', 'airtel',
+        'jio', 'vi ', 'bsnl', 'broadband', 'wifi', 'dth', 'mobile', 'bill',
       ],
-      'Electricity': ['electricity', 'power', 'apcpdcl', 'bescom', 'tsspdcl'],
-      'Food': ['swiggy', 'zomato', 'restaurant', 'cafe', 'tea', 'coffee', 'food', 'bakery', 'hotel', 'dinner', 'lunch', 'breakfast'],
-      'Travel': ['uber', 'ola', 'rapido', 'irctc', 'metro', 'fuel', 'petrol', 'diesel', 'flight', 'bus', 'cab', 'auto'],
-      'Shopping': ['amazon', 'flipkart', 'myntra', 'meesho', 'mart', 'store', 'retail', 'grocery', 'groceries'],
-      'Health': ['pharmacy', 'medical', 'hospital', 'clinic', 'apollo', 'medplus', 'medicine'],
-      'Entertainment': ['netflix', 'spotify', 'bookmyshow', 'prime', 'hotstar', 'movie'],
-      'Rent': ['rent', 'house rent', 'flat'],
+      ['Food', 'Food & Dining', 'Dining', 'Vegetables', 'Fruits', 'Dairy', 'Groceries']: [
+        'swiggy', 'zomato', 'restaurant', 'restuarant', 'cafe', 'hotel', 'bakery',
+        'sweets', 'mithai', 'biryani', 'tiffin', 'mess', 'canteen', 'pizza', 'burger',
+        'dhaba', 'tea', 'chai', 'coffee', 'juice', 'shawarma', 'food', 'dinner', 'lunch',
+        'milk', 'paalu', 'curd', 'perugu', 'paneer', 'ghee', 'neyyi', 'dairy', 'amul',
+        'heritage', 'vijaya', 'nandini', 'tomato', 'tamata', 'onion', 'ullipaya',
+        'potato', 'aloo', 'brinjal', 'vankaya', 'palak', 'mirchi', 'vegetable', 'sabzi',
+        'rythu bazar', 'fruit', 'banana', 'ariti', 'mango', 'mamidi', 'apple', 'lemon',
+      ],
+      ['Travel', 'Fuel & Transportation', 'Fuel', 'Transport']: [
+        'petrol', 'diesel', 'fuel', 'cng', 'hpcl', 'bpcl', 'iocl', 'indian oil',
+        'bharat petroleum', 'hindustan petroleum', 'shell', 'uber', 'ola', 'rapido',
+        'metro', 'fastag', 'toll', 'parking', 'auto', 'irctc', 'redbus', 'flight', 'bus', 'cab',
+      ],
+      ['Shopping', 'Groceries']: [
+        'amazon', 'flipkart', 'myntra', 'meesho', 'mart', 'store', 'retail', 'grocery', 'groceries',
+      ],
+      ['Health', 'Health & Medical', 'Medical']: [
+        'pharmacy', 'medical', 'hospital', 'clinic', 'apollo', 'medplus', 'medicine', 'doctor',
+      ],
+      ['Entertainment']: [
+        'netflix', 'prime', 'hotstar', 'spotify', 'youtube', 'cinema', 'movies', 'theatre',
+        'pvr', 'inox', 'bookmyshow', 'game',
+      ],
+      ['Rent']: ['rent', 'house rent', 'flat'],
     };
-    for (final entry in keywordMap.entries) {
+
+    for (final entry in keywordGroups.entries) {
       if (entry.value.any((k) => low.contains(k))) {
-        final match = availablePurposes.firstWhere(
-          (p) => p.toLowerCase() == entry.key.toLowerCase(),
-          orElse: () => '',
-        );
-        if (match.isNotEmpty) return match;
+        for (final targetName in entry.key) {
+          final match = availablePurposes.firstWhere(
+            (p) => p.toLowerCase() == targetName.toLowerCase() ||
+                p.toLowerCase().contains(targetName.toLowerCase()),
+            orElse: () => '',
+          );
+          if (match.isNotEmpty) return match;
+        }
       }
     }
     return null;
