@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
@@ -5054,8 +5055,10 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     return GlassBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        body: SafeArea(
-          child: Center(
+        body: Stack(
+          children: [
+            SafeArea(
+              child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 480),
                 child: Column(
@@ -6979,7 +6982,111 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
               ),
             ),
           ),
+            if (_isAiProcessing) _buildImageExtractionOverlay(isDark, colors),
+          ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildImageExtractionOverlay(bool isDark, AppThemeColors colors) {
+    return Positioned.fill(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: Container(
+          color: Colors.black.withValues(alpha: isDark ? 0.52 : 0.32),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: GlassContainer(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+            borderRadius: BorderRadius.circular(24),
+            blurSigma: 20,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0.92, end: 1.08),
+                    duration: const Duration(milliseconds: 900),
+                    curve: Curves.easeInOut,
+                    builder: (context, scale, child) {
+                      return Transform.scale(scale: scale, child: child);
+                    },
+                    onEnd: () {},
+                    child: Container(
+                      width: 64,
+                      height: 64,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          colors: [
+                            colors.purpleAccent.withValues(alpha: 0.25),
+                            const Color(0xFF10B981).withValues(alpha: 0.20),
+                          ],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        border: Border.all(
+                          color: colors.purpleAccent.withValues(alpha: 0.5),
+                          width: 1.5,
+                        ),
+                      ),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          SizedBox(
+                            width: 56,
+                            height: 56,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              valueColor: AlwaysStoppedAnimation<Color>(colors.purpleAccent),
+                            ),
+                          ),
+                          Icon(
+                            Icons.document_scanner_rounded,
+                            size: 28,
+                            color: colors.purpleAccent,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Extracting Receipt Details...',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Analyzing screenshot & filling the form automatically',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: colors.textSecondary,
+                      height: 1.35,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      minHeight: 5,
+                      backgroundColor: colors.purpleAccent.withValues(alpha: 0.15),
+                      valueColor: AlwaysStoppedAnimation<Color>(colors.purpleAccent),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
