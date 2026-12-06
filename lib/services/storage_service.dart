@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/account_balance_model.dart';
 import '../models/account_mapping_model.dart';
+import '../models/purpose_mapping_model.dart';
 import '../models/emi_plan_model.dart';
 import '../models/invoice_model.dart';
 import '../models/jar_model.dart';
@@ -49,6 +50,7 @@ class StorageService {
   final ValueNotifier<int> jarsNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> vaultNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> accountMappingsNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> purposeMappingsNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> pendingSyncNotifier = ValueNotifier<int>(0);
   final ValueNotifier<Set<String>> pendingSyncSetNotifier = ValueNotifier<Set<String>>({});
   final ValueNotifier<AccountBalanceConfig?> balanceConfigNotifier = ValueNotifier<AccountBalanceConfig?>(null);
@@ -1844,6 +1846,7 @@ class StorageService {
   static const String _keyVaultTemplates = 'vault_templates_v1';
   static const String _keyVaultRecords = 'vault_records_v1';
   static const String _keyAccountMappings = 'account_number_mappings_v1';
+  static const String _keyPurposeMappings = 'purpose_mappings_v1';
 
   Future<List<AccountNumberMapping>> getAccountMappings() async {
     final prefs = await SharedPreferences.getInstance();
@@ -1877,6 +1880,45 @@ class StorageService {
     final list = await getAccountMappings();
     list.removeWhere((m) => m.id == id);
     await saveAllAccountMappings(list);
+  }
+
+  Future<List<PurposeMapping>> getPurposeMappings() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!prefs.containsKey(_keyPurposeMappings)) {
+      final defaults = PurposeMapping.defaultMappings();
+      await saveAllPurposeMappings(defaults, triggerBackup: false);
+      return List.from(defaults);
+    }
+    final raw = prefs.getString(_keyPurposeMappings);
+    if (raw == null || raw.isEmpty) return [];
+    return PurposeMapping.decodeList(raw);
+  }
+
+  Future<void> saveAllPurposeMappings(
+    List<PurposeMapping> mappings, {
+    bool triggerBackup = true,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyPurposeMappings, PurposeMapping.encodeList(mappings));
+    purposeMappingsNotifier.value++;
+    if (triggerBackup) triggerConfigBackup();
+  }
+
+  Future<void> savePurposeMapping(PurposeMapping mapping) async {
+    final list = await getPurposeMappings();
+    final idx = list.indexWhere((m) => m.id == mapping.id);
+    if (idx >= 0) {
+      list[idx] = mapping;
+    } else {
+      list.insert(0, mapping);
+    }
+    await saveAllPurposeMappings(list);
+  }
+
+  Future<void> deletePurposeMapping(String id) async {
+    final list = await getPurposeMappings();
+    list.removeWhere((m) => m.id == id);
+    await saveAllPurposeMappings(list);
   }
 
   Future<List<JarDefinition>> getJars({bool includeArchived = false}) async {

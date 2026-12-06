@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/quick_nav_controller.dart';
 import '../services/storage_service.dart';
 import '../models/account_mapping_model.dart';
+import '../models/purpose_mapping_model.dart';
 import '../models/transaction_model.dart';
 import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
@@ -43,6 +44,7 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
   List<TransactionTemplate> _templates = [];
   List<RecurringTransaction> _recurring = [];
   List<AccountNumberMapping> _accountMappings = [];
+  List<PurposeMapping> _purposeMappings = [];
   bool _isLoading = true;
   bool _isEditMode = false;
 
@@ -56,6 +58,7 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
     'Rewards',
     'Templates',
     'A/c Mappings',
+    'Purpose Mappings',
   ];
 
   @override
@@ -104,6 +107,7 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
     final templates = await _storage.getTemplates();
     final recurring = await _storage.getRecurringTransactions();
     final accountMappings = await _storage.getAccountMappings();
+    final purposeMappings = await _storage.getPurposeMappings();
 
     if (mounted) {
       setState(() {
@@ -113,6 +117,7 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
         _templates = templates;
         _recurring = recurring;
         _accountMappings = accountMappings;
+        _purposeMappings = purposeMappings;
         _isLoading = false;
       });
     }
@@ -127,6 +132,11 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
 
     if (category == 'A/c Mappings') {
       _showAddOrEditAccountMappingDialog();
+      return;
+    }
+
+    if (category == 'Purpose Mappings') {
+      _showAddOrEditPurposeMappingDialog();
       return;
     }
 
@@ -476,6 +486,13 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
         return direction == 'asc' ? res : -res;
       });
       await _storage.saveAllAccountMappings(_accountMappings);
+    } else if (currentCat == 'Purpose Mappings') {
+      _purposeMappings.sort((a, b) {
+        final cmp = a.purpose.toLowerCase().compareTo(b.purpose.toLowerCase());
+        final res = cmp != 0 ? cmp : a.pattern.toLowerCase().compareTo(b.pattern.toLowerCase());
+        return direction == 'asc' ? res : -res;
+      });
+      await _storage.saveAllPurposeMappings(_purposeMappings);
     } else {
       List<String> list;
       if (currentCat == 'Purpose') {
@@ -1155,6 +1172,258 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
     );
   }
 
+  Future<void> _showAddOrEditPurposeMappingDialog({PurposeMapping? existing}) async {
+    final availablePurposes = _purposes.where((p) => p != 'Other' && p != 'Split').toList();
+    if (availablePurposes.isEmpty) {
+      availablePurposes.add('Others');
+    }
+
+    String selectedPurpose = existing != null && availablePurposes.contains(existing.purpose)
+        ? existing.purpose
+        : (existing?.purpose.isNotEmpty == true ? existing!.purpose : availablePurposes.first);
+    if (!availablePurposes.contains(selectedPurpose)) {
+      availablePurposes.insert(0, selectedPurpose);
+    }
+
+    String matchType = existing?.matchType ?? 'contains';
+    final patternCtrl = TextEditingController(text: existing?.pattern ?? '');
+
+    final saved = await showDialog<PurposeMapping>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final colors = AppThemeColors.of(ctx);
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final matchLabels = <String, String>{
+            for (final t in PurposeMapping.supportedMatchTypes)
+              PurposeMapping.labelForMatchType(t): t,
+          };
+
+          return AlertDialog(
+            backgroundColor: isDark ? const Color(0xFF151932) : Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: BorderSide(color: colors.inputBorder),
+            ),
+            title: Text(
+              existing == null ? 'Map Message to Purpose' : 'Edit Purpose Mapping',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: colors.textPrimary),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Auto-assign a Purpose whenever a UPI message or merchant name matches your keywords.',
+                    style: TextStyle(fontSize: 12, color: colors.textSecondary),
+                  ),
+                  const SizedBox(height: 12),
+                  PopupSelectField(
+                    label: 'Target Purpose',
+                    selectedValue: selectedPurpose,
+                    items: availablePurposes,
+                    onSelected: (val) => setLocal(() => selectedPurpose = val),
+                  ),
+                  const SizedBox(height: 12),
+                  PopupSelectField(
+                    label: 'Match Rule',
+                    selectedValue: PurposeMapping.labelForMatchType(matchType),
+                    items: matchLabels.keys.toList(),
+                    onSelected: (label) => setLocal(() {
+                      matchType = matchLabels[label] ?? 'contains';
+                    }),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: patternCtrl,
+                    maxLines: 3,
+                    minLines: 1,
+                    decoration: InputDecoration(
+                      labelText: matchType == 'contains'
+                          ? 'Keywords (comma-separated)'
+                          : 'Exact / Prefix Text',
+                      hintText: matchType == 'contains'
+                          ? 'e.g. tomato, onion, rythu bazar'
+                          : 'e.g. Swiggy',
+                      prefixIcon: const Icon(Icons.tag_rounded, size: 18),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final pat = patternCtrl.text.trim();
+                  if (pat.isEmpty) {
+                    TopIslandToast.show(
+                      ctx,
+                      message: 'Enter at least one keyword or pattern',
+                      backgroundColor: const Color(0xFFF59E0B),
+                      icon: Icons.warning_amber_rounded,
+                    );
+                    return;
+                  }
+                  Navigator.pop(
+                    ctx,
+                    PurposeMapping(
+                      id: existing?.id ?? 'pm_${DateTime.now().millisecondsSinceEpoch}',
+                      purpose: selectedPurpose,
+                      matchType: matchType,
+                      pattern: pat,
+                    ),
+                  );
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (saved != null) {
+      await _storage.savePurposeMapping(saved);
+      await _loadData();
+      if (mounted) {
+        TopIslandToast.show(
+          context,
+          message: existing == null
+              ? 'Saved mapping → ${saved.purpose}'
+              : 'Updated mapping → ${saved.purpose}',
+          backgroundColor: const Color(0xFF10B981),
+          icon: Icons.check_circle_rounded,
+        );
+      }
+    }
+  }
+
+  Widget _buildPurposeMappingsList() {
+    if (_purposeMappings.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.category_outlined, size: 54, color: Colors.grey.shade400),
+              const SizedBox(height: 12),
+              Text(
+                'No Purpose Mappings yet',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.grey.shade700),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Map message keywords (e.g. tomato, milk, recharge) to your Purpose categories for automatic selection.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
+              ),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: () => _showAddOrEditPurposeMappingDialog(),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Add Purpose Mapping'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ReorderableListView.builder(
+      buildDefaultDragHandles: false,
+      proxyDecorator: _roundedProxyDecorator,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      itemCount: _purposeMappings.length,
+      onReorderItem: (int oldIndex, int newIndex) async {
+        final moved = _purposeMappings.removeAt(oldIndex);
+        _purposeMappings.insert(newIndex, moved);
+        await _storage.saveAllPurposeMappings(_purposeMappings);
+        await _loadData();
+      },
+      itemBuilder: (context, index) {
+        final m = _purposeMappings[index];
+        return SwipeToDeleteWrapper(
+          key: ValueKey('purpose_map_${m.id}'),
+          enabled: _isEditMode,
+          borderRadius: BorderRadius.circular(14),
+          margin: const EdgeInsets.only(bottom: 8),
+          onDelete: () async {
+            await _storage.deletePurposeMapping(m.id);
+            await _loadData();
+          },
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: _isEditMode ? () => _showAddOrEditPurposeMappingDialog(existing: m) : null,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: Theme.of(context).cardColor,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.grey.withValues(alpha: 0.22)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      m.purpose,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12.5,
+                        color: Color(0xFF059669),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          m.pattern,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${PurposeMapping.labelForMatchType(m.matchType)} · ${m.keywordsList.length} keyword(s)',
+                          style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_isEditMode)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Icon(Icons.edit_outlined, size: 17, color: Colors.grey.shade500),
+                    ),
+                  ReorderableDragStartListener(
+                    index: index,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 4),
+                      child: Icon(Icons.drag_handle, color: Color(0xFF94A3B8), size: 20),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildListForCategory(String category) {
     if (category == 'Templates') {
       return _buildTemplatesList();
@@ -1164,6 +1433,9 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
     }
     if (category == 'A/c Mappings') {
       return _buildAccountMappingsList();
+    }
+    if (category == 'Purpose Mappings') {
+      return _buildPurposeMappingsList();
     }
 
     List<String> items = [];

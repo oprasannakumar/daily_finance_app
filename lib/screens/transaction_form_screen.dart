@@ -140,7 +140,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
   bool _speechAvailable = false;
   bool _isListening = false;
   bool _isAiProcessing = false;
-  String _aiExtractionStatusLabel = 'Preparing extraction...';
+  String _aiExtractionModelName = '';
 
   @override
   void initState() {
@@ -232,7 +232,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     setState(() {
       _resetEntireForm();
       _isAiProcessing = true;
-      _aiExtractionStatusLabel = '🔍 Initializing extraction...';
+      _aiExtractionModelName = '';
     });
     TopIslandToast.show(
       context,
@@ -244,12 +244,9 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     );
 
     try {
-      final prep = await Future.wait([
-        _storage.getAccountMappings(),
-        _storage.getCategoryAccounts(),
-      ]);
-      final mappings = prep[0] as List<AccountNumberMapping>;
-      final catAccounts = prep[1] as Map<String, List<String>>;
+      final mappings = await _storage.getAccountMappings();
+      final purposeMappings = await _storage.getPurposeMappings();
+      final catAccounts = await _storage.getCategoryAccounts();
       final knownAccounts = catAccounts.values.expand((e) => e).toSet().toList();
       final drafts = <ParsedTransactionDraft>[];
       String lastEngine = 'On-Device OCR';
@@ -260,10 +257,11 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
           path,
           accountMappings: mappings,
           availablePurposes: _purposes,
+          purposeMappings: purposeMappings,
           knownAccounts: knownAccounts,
-          onModelChanged: (modelLabel) {
+          onModelChange: (modelName) {
             if (mounted) {
-              setState(() => _aiExtractionStatusLabel = modelLabel);
+              setState(() => _aiExtractionModelName = modelName);
             }
           },
         );
@@ -7074,34 +7072,48 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                       color: colors.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: colors.purpleAccent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: colors.purpleAccent.withValues(alpha: 0.3),
+                  if (_aiExtractionModelName.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: colors.purpleAccent.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: colors.purpleAccent.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.auto_awesome,
+                            size: 13,
+                            color: colors.purpleAccent,
+                          ),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              _aiExtractionModelName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: colors.purpleAccent,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    child: Text(
-                      _aiExtractionStatusLabel,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: colors.purpleAccent,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
+                  ],
+                  const SizedBox(height: 6),
                   Text(
                     'Analyzing screenshot & filling the form automatically',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 12.5,
                       color: colors.textSecondary,
                       height: 1.35,
                     ),

@@ -3,8 +3,6 @@ package com.example.finance.daily_finance_app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -238,54 +236,11 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun copyUriToCacheFile(uri: Uri, index: Int): String? {
         return try {
-            // Downscale & compress shared screenshots to <= 1080px JPEG (~120-200KB)
-            // so Vision AI uploads finish in ~1-2s instead of uploading multi-MB PNGs.
-            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            contentResolver.openInputStream(uri)?.use { input ->
-                BitmapFactory.decodeStream(input, null, boundsOpts)
-            }
-            val maxDim = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
-            if (maxDim > 0) {
-                var sampleSize = 1
-                while (maxDim / sampleSize > 1400) {
-                    sampleSize *= 2
-                }
-                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                val decoded = contentResolver.openInputStream(uri)?.use { input ->
-                    BitmapFactory.decodeStream(input, null, decodeOpts)
-                }
-                if (decoded != null) {
-                    val w = decoded.width
-                    val h = decoded.height
-                    val curMax = maxOf(w, h)
-                    val finalBmp = if (curMax > 1080) {
-                        val scale = 1080f / curMax.toFloat()
-                        Bitmap.createScaledBitmap(
-                            decoded,
-                            (w * scale).toInt().coerceAtLeast(1),
-                            (h * scale).toInt().coerceAtLeast(1),
-                            true
-                        )
-                    } else {
-                        decoded
-                    }
-                    val outFile = File(
-                        cacheDir,
-                        "shared_upi_${System.currentTimeMillis()}_$index.jpg"
-                    )
-                    FileOutputStream(outFile).use { output ->
-                        finalBmp.compress(Bitmap.CompressFormat.JPEG, 82, output)
-                    }
-                    if (finalBmp !== decoded) finalBmp.recycle()
-                    decoded.recycle()
-                    if (outFile.exists() && outFile.length() > 0L) return outFile.absolutePath
-                }
-            }
-
-            // Fallback to raw copy if bitmap decoding failed
+            // Copy full-resolution shared screenshot directly (matching upi_extractor)
+            // so ML Kit OCR and Vision AI see crisp '₹' glyphs without downscale blur.
             val ext = contentResolver.getType(uri)?.substringAfterLast('/')?.takeIf {
                 it.isNotBlank() && it.length <= 5
-            } ?: "jpg"
+            } ?: "png"
             val outFile = File(
                 cacheDir,
                 "shared_upi_${System.currentTimeMillis()}_$index.$ext"

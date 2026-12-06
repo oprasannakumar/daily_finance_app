@@ -5,6 +5,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import '../models/account_mapping_model.dart';
+import '../models/purpose_mapping_model.dart';
 import 'ai_transaction_service.dart';
 import 'storage_service.dart';
 
@@ -75,50 +76,76 @@ class UpiExtractedData {
 class UpiImageExtractorService {
   UpiImageExtractorService._();
 
+  static UpiExtractedData _applyPurposeMapping(
+    UpiExtractedData data,
+    List<PurposeMapping> purposeMappings,
+    List<String> availablePurposes,
+  ) {
+    if (purposeMappings.isEmpty) return data;
+    final matched = PurposeMapping.resolve(
+      data.message ?? '',
+      purposeMappings,
+      name: data.name ?? '',
+    );
+    if (matched == null || matched.trim().isEmpty) return data;
+    final resolved = _matchAvailablePurpose(matched, availablePurposes) ?? matched;
+    return UpiExtractedData(
+      date: data.date,
+      app: data.app,
+      name: data.name,
+      transactionId: data.transactionId,
+      message: data.message,
+      amount: data.amount,
+      charges: data.charges,
+      flow: data.flow,
+      paymentType: data.paymentType,
+      account: data.account,
+      purpose: resolved,
+      reference: data.reference,
+      sourceEngine: data.sourceEngine,
+      aiError: data.aiError,
+      rawText: data.rawText,
+    );
+  }
+
   static Future<UpiExtractedData> extractFromImage(
     String imagePath, {
     required List<AccountNumberMapping> accountMappings,
     required List<String> availablePurposes,
+    List<PurposeMapping> purposeMappings = const [],
     List<String> knownAccounts = const [],
-    void Function(String modelLabel)? onModelChanged,
+    void Function(String modelName)? onModelChange,
   }) async {
     final file = File(imagePath);
     if (!await file.exists()) {
       throw Exception('Shared image file not found');
     }
 
-    onModelChanged?.call('🔍 Reading image & OCR...');
+    final bytes = await file.readAsBytes();
+    final mimeType = _detectImageMimeType(bytes, imagePath);
+    final base64Image = base64Encode(bytes);
 
-    // Run ML Kit OCR in parallel with reading bytes & storage preferences.
+    // Run ML Kit OCR in parallel so text-model / fallback has zero extra delay.
     final ocrFuture = _recognizeSpatialText(imagePath).catchError((_) => '');
+
     final storage = StorageService.instance;
-
-    final prep = await Future.wait([
-      file.readAsBytes(),
-      storage.getGrokApiKey(),
-      storage.getGeminiApiKey(),
-      storage.getSelectedGrokModel(),
-      storage.getSelectedGeminiModel(),
-    ]);
-
-    final bytes = prep[0] as Uint8List;
-    final grokKey = (prep[1] as String?)?.trim() ?? '';
-    final geminiKey = (prep[2] as String?)?.trim() ?? '';
-    final selectedGrok = (prep[3] as String?)?.trim();
-    final selectedGemini = (prep[4] as String?)?.trim();
+    final activePurposeMappings =
+        purposeMappings.isNotEmpty ? purposeMappings : await storage.getPurposeMappings();
+    final grokKey = (await storage.getGrokApiKey())?.trim() ?? '';
+    final geminiKey = (await storage.getGeminiApiKey())?.trim() ?? '';
+    final savedGrokModel = (await storage.getSelectedGrokModel())?.trim() ?? '';
+    final savedGeminiModel = (await storage.getSelectedGeminiModel())?.trim() ?? '';
 
     String? lastError;
 
-    // 1. Use ONLY the user's selected Grok/Groq model
+    // 1. Primary: User-selected Grok/Groq/OpenAI-compatible model ONLY.
     if (grokKey.isNotEmpty) {
-      final grokModel = (selectedGrok != null && selectedGrok.isNotEmpty)
-          ? selectedGrok
+      final grokModel = savedGrokModel.isNotEmpty
+          ? savedGrokModel
           : AiTransactionService.grokModelName;
+      onModelChange?.call(grokModel);
 
       if (_isLikelyVisionModel(grokModel)) {
-        final mimeType = _detectImageMimeType(bytes, imagePath);
-        final base64Image = base64Encode(bytes);
-        onModelChanged?.call('👁️ $grokModel');
         final prompt = _buildExtractionPrompt(
           availablePurposes: availablePurposes,
           knownAccounts: knownAccounts,
@@ -133,40 +160,44 @@ class UpiImageExtractorService {
           availablePurposes: availablePurposes,
           knownAccounts: knownAccounts,
         );
-        if (res.data != null && res.data!.amount > 0) return res.data!;
-        lastError = res.error;
-      } else {
-        final ocrText = await ocrFuture;
-        if (ocrText.trim().isNotEmpty) {
-          onModelChanged?.call('⚡ $grokModel');
-          final prompt = _buildExtractionPrompt(
-            availablePurposes: availablePurposes,
-            knownAccounts: knownAccounts,
-            ocrText: ocrText,
-          );
-          final res = await _callOpenAiText(
-            apiKey: grokKey,
-            model: grokModel,
-            prompt: prompt,
-            ocrText: ocrText,
-            accountMappings: accountMappings,
-            availablePurposes: availablePurposes,
-            knownAccounts: knownAccounts,
-          );
-          if (res.data != null && res.data!.amount > 0) return res.data!;
-          lastError = res.error;
+        if (res.data != null && res.data!.amount > 0) {
+          return _applyPurposeMapping(res.data!, activePurposeMappings, availablePurposes);
         }
+        lastError = res.error;
+      }
+
+      // If selected model is text-only (e.g. qwen/qwen3-32b) or vision didn't succeed,
+      // feed the parallel OCR text to the exact user-selected model.
+      final ocrText = await ocrFuture;
+      if (ocrText.trim().isNotEmpty) {
+        final prompt = _buildExtractionPrompt(
+          availablePurposes: availablePurposes,
+          knownAccounts: knownAccounts,
+          ocrText: ocrText,
+        );
+        final res = await _callOpenAiText(
+          apiKey: grokKey,
+          model: grokModel,
+          prompt: prompt,
+          ocrText: ocrText,
+          accountMappings: accountMappings,
+          availablePurposes: availablePurposes,
+          knownAccounts: knownAccounts,
+        );
+        if (res.data != null && res.data!.amount > 0) {
+          return _applyPurposeMapping(res.data!, activePurposeMappings, availablePurposes);
+        }
+        lastError = res.error ?? lastError;
       }
     }
 
-    // 2. Fallback: Use ONLY the user's selected Gemini model
+    // 2. Fallback 1: User-selected Gemini model ONLY (no hardcoded override).
     if (geminiKey.isNotEmpty) {
-      final geminiModel = (selectedGemini != null && selectedGemini.isNotEmpty)
-          ? selectedGemini
+      final geminiModel = savedGeminiModel.isNotEmpty
+          ? savedGeminiModel
           : AiTransactionService.geminiModelName;
-      final mimeType = _detectImageMimeType(bytes, imagePath);
-      final base64Image = base64Encode(bytes);
-      onModelChanged?.call('✨ $geminiModel');
+      onModelChange?.call(geminiModel);
+
       final prompt = _buildExtractionPrompt(
         availablePurposes: availablePurposes,
         knownAccounts: knownAccounts,
@@ -181,17 +212,20 @@ class UpiImageExtractorService {
         availablePurposes: availablePurposes,
         knownAccounts: knownAccounts,
       );
-      if (res.data != null && res.data!.amount > 0) return res.data!;
+      if (res.data != null && res.data!.amount > 0) {
+        return _applyPurposeMapping(res.data!, activePurposeMappings, availablePurposes);
+      }
       lastError ??= res.error;
     }
 
-    // Final Offline Fallback: Deterministic ML Kit OCR Parser
-    onModelChanged?.call('📱 On-Device ML Kit OCR');
+    // 3. Fallback 2: Deterministic on-device OCR parser.
+    onModelChange?.call('On-Device OCR');
     final ocrText = await ocrFuture;
     return parseRecognizedText(
       ocrText,
       accountMappings: accountMappings,
       availablePurposes: availablePurposes,
+      purposeMappings: activePurposeMappings,
       knownAccounts: knownAccounts,
       aiError: lastError ?? (grokKey.isEmpty && geminiKey.isEmpty ? 'No AI API key configured' : null),
     );
@@ -241,7 +275,6 @@ class UpiImageExtractorService {
     }
     if (k.startsWith('gsk_')) {
       models.add('meta-llama/llama-4-scout-17b-16e-instruct');
-      models.add('meta-llama/llama-4-maverick-17b-128e-instruct');
     } else if (k.startsWith('sk-or-')) {
       models.add('google/gemini-2.0-flash-001');
     } else if (k.startsWith('xai-')) {
@@ -287,6 +320,10 @@ class UpiImageExtractorService {
 
     final ocrSection = ocrText != null
         ? '''
+
+IMPORTANT OCR RULE:
+On-device OCR frequently misreads the Indian Rupee symbol '₹' as a leading digit '7' (for example, '₹50' becomes '750', '₹200' becomes '7200', '₹63.70' becomes '763.70').
+Never treat a misread '₹' as the digit 7! Cross-check the header amount, itemized breakdown (Base + Fees = Total), and debited account line; if one line shows '₹50' or '50' and another shows '750', the true amount is 50.
 
 OCR TEXT:
 """
@@ -442,7 +479,7 @@ $accountHint$ocrSection
               },
             }),
           )
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 18));
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
@@ -506,7 +543,7 @@ $accountHint$ocrSection
                 if (!endpoint.contains('openrouter.ai')) 'response_format': {'type': 'json_object'},
               }),
             )
-            .timeout(const Duration(seconds: 12));
+            .timeout(const Duration(seconds: 18));
 
         if (res.statusCode == 200) {
           final data = jsonDecode(res.body);
@@ -575,7 +612,7 @@ $accountHint$ocrSection
         final joined = row
             .map((l) => l.text.trim())
             .where((t) => t.isNotEmpty)
-            .join(' | ');
+            .join(' ');
         if (joined.isNotEmpty) {
           buffer.writeln(joined);
         }
@@ -685,7 +722,7 @@ $accountHint$ocrSection
                 if (!endpoint.contains('openrouter.ai')) 'response_format': {'type': 'json_object'},
               }),
             )
-            .timeout(const Duration(seconds: 12));
+            .timeout(const Duration(seconds: 18));
 
         if (res.statusCode == 200) {
           final data = jsonDecode(res.body);
@@ -741,7 +778,7 @@ $accountHint$ocrSection
               },
             }),
           )
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 18));
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
@@ -836,6 +873,18 @@ $accountHint$ocrSection
       }
 
       if (baseAmount <= 0) return null;
+
+      if (ocrText.isNotEmpty) {
+        baseAmount = _reconcileLeadingSevenWithOcr(baseAmount, ocrText);
+        if (charges > 0 &&
+            totalAmount > 0 &&
+            (baseAmount + charges - totalAmount).abs() > 0.05) {
+          final strippedBase = _stripLeadingSevenIfMatches(baseAmount);
+          if (strippedBase != null && (strippedBase + charges - totalAmount).abs() <= 0.05) {
+            baseAmount = strippedBase;
+          }
+        }
+      }
 
       final parsedDate =
           _tryParseFlexibleDate(json['date']?.toString() ?? '') ?? _parseDate(ocrText);
@@ -942,12 +991,33 @@ $accountHint$ocrSection
     return null;
   }
 
+  /// If [value] starts with '7' (e.g. 750) AND [ocrText] contains the stripped
+  /// value (e.g. 50) preceded by a currency symbol (₹, INR, Rs, F, ?, *, =, ~),
+  /// return the stripped value because OCR misread '₹' as '7' on another line.
+  static double _reconcileLeadingSevenWithOcr(double value, String ocrText) {
+    final stripped = _stripLeadingSevenIfMatches(value);
+    if (stripped == null || stripped <= 0) return value;
+
+    final currencyRegex = RegExp(
+      r'(?:[₹\$\u20B9]|INR|Rs\.?|Re\.?|[F\?\*=\~])\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)',
+      caseSensitive: false,
+    );
+    for (final m in currencyRegex.allMatches(ocrText)) {
+      final candidate = _parseCleanAmount(m.group(1));
+      if ((candidate - stripped).abs() < 0.01) {
+        return stripped;
+      }
+    }
+    return value;
+  }
+
   /// Deterministic offline fallback parser modeled after `upi_extractor`'s
   /// `UpiExtractorService.parseRecognizedText`.
   static UpiExtractedData parseRecognizedText(
     String rawText, {
     required List<AccountNumberMapping> accountMappings,
     required List<String> availablePurposes,
+    List<PurposeMapping> purposeMappings = const [],
     List<String> knownAccounts = const [],
     String? aiError,
   }) {
@@ -982,6 +1052,21 @@ $accountHint$ocrSection
     var totalAmt = _extractLabeledAmount(normalized, r'total\s*amount') ??
         _extractAmountMultiTier(lines, normalized, extractedAccDigits);
 
+    // Reconcile OCR '₹'-as-'7' misreads using itemized math: Bill + Charges == Total
+    if (billAmt != null && totalAmt > 0 && (billAmt + charges - totalAmt).abs() > 0.05) {
+      final sBill = _stripLeadingSevenIfMatches(billAmt);
+      final sTotal = _stripLeadingSevenIfMatches(totalAmt);
+      final sCharges = charges > 0 ? _stripLeadingSevenIfMatches(charges) : null;
+
+      if (sBill != null && (sBill + charges - totalAmt).abs() <= 0.05) {
+        billAmt = sBill;
+      } else if (sTotal != null && (billAmt + charges - sTotal).abs() <= 0.05) {
+        totalAmt = sTotal;
+      } else if (sCharges != null && (billAmt + sCharges - totalAmt).abs() <= 0.05) {
+        charges = sCharges;
+      }
+    }
+
     var amount = billAmt ?? totalAmt;
     if (billAmt == null && charges > 0 && totalAmt > charges) {
       amount = double.parse((totalAmt - charges).toStringAsFixed(2));
@@ -1004,7 +1089,15 @@ $accountHint$ocrSection
       onPaymentTypeMatched: (pt) => paymentType = pt,
     );
 
-    final purpose = _inferPurpose(message ?? '', availablePurposes) ??
+    final mappedPurpose = PurposeMapping.resolve(
+      message ?? '',
+      purposeMappings,
+      name: name ?? '',
+    );
+    final purpose = (mappedPurpose != null
+            ? (_matchAvailablePurpose(mappedPurpose, availablePurposes) ?? mappedPurpose)
+            : null) ??
+        _inferPurpose(message ?? '', availablePurposes) ??
         _inferPurpose('${name ?? ''} $normalized', availablePurposes);
 
     return UpiExtractedData(

@@ -1,5 +1,6 @@
 import 'package:daily_finance_app/models/account_balance_model.dart';
 import 'package:daily_finance_app/models/account_mapping_model.dart';
+import 'package:daily_finance_app/models/purpose_mapping_model.dart';
 import 'package:daily_finance_app/models/jar_model.dart';
 import 'package:daily_finance_app/models/transaction_model.dart';
 import 'package:daily_finance_app/screens/account_balances_screen.dart';
@@ -906,5 +907,94 @@ SUPER MARKET
       availablePurposes: const ['Shopping', 'Others'],
     );
     expect(res763.amount, 763.70);
+
+    // Ensure ₹50 misread as 750 on header reconciles to 50 when ₹50 appears on debited line
+    const misread50 = '''
+PhonePe
+Paid to
+LOCAL SHOP 750
+Debited from
+XXXXXX9989 ₹50
+06 Dec 2026
+''';
+    final res50 = UpiImageExtractorService.parseRecognizedText(
+      misread50,
+      accountMappings: mappings,
+      availablePurposes: const ['Shopping', 'Others'],
+    );
+    expect(res50.amount, 50.0);
+
+    // Ensure itemized math reconciles ₹548 misread as 7548 when 548 + 11.46 == 559.46
+    const misreadItemized = '''
+PhonePe
+Recharge successful
+Mobile recharged
+Airtel Prepaid
+Recharge Amount 7548
+Convenience fee ₹11.46
+Total Amount ₹559.46
+06 Dec 2026
+''';
+    final resItemized = UpiImageExtractorService.parseRecognizedText(
+      misreadItemized,
+      accountMappings: mappings,
+      availablePurposes: const ['Bills', 'Others'],
+    );
+    expect(resItemized.amount, 548.0);
+    expect(resItemized.charges, 11.46);
+
+    // Ensure custom PurposeMapping overrides default category based on message
+    final customPurposeMappings = [
+      const PurposeMapping(
+        id: 'pm_custom_pet',
+        purpose: 'Pet Care',
+        matchType: 'contains',
+        pattern: 'pedigree, dog food, vet',
+      ),
+    ];
+    const petOcr = '''
+PhonePe
+Paid to
+PAWS STORE
+Message
+bought pedigree 3kg
+₹650
+06 Dec 2026
+''';
+    final resPet = UpiImageExtractorService.parseRecognizedText(
+      petOcr,
+      accountMappings: mappings,
+      availablePurposes: const ['Pet Care', 'Shopping', 'Others'],
+      purposeMappings: customPurposeMappings,
+    );
+    expect(resPet.purpose, 'Pet Care');
+    expect(resPet.amount, 650.0);
+  });
+
+  testWidgets('ManageDetailsScreen Purpose Mappings tab allows adding a purpose mapping rule', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await StorageService.instance.savePurposes(['Food', 'Bills', 'Pet Care', 'Others']);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ManageDetailsScreen(initialCategory: 'Purpose Mappings'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Purpose Mappings'), findsOneWidget);
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Map Message to Purpose'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'pedigree, dog food');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    final saved = await StorageService.instance.getPurposeMappings();
+    expect(saved.any((m) => m.pattern.contains('pedigree')), isTrue);
   });
 }
