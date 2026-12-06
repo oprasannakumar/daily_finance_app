@@ -5,6 +5,7 @@ import '../models/account_balance_model.dart';
 import '../models/emi_plan_model.dart';
 import '../models/financial_health_model.dart';
 import '../models/transaction_model.dart';
+import '../services/google_auth_service.dart';
 import '../services/quick_nav_controller.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
@@ -43,7 +44,26 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
   @override
   void initState() {
     super.initState();
+    StorageService.instance.transactionsNotifier.addListener(_onExternalDataChanged);
+    StorageService.instance.balanceConfigNotifier.addListener(_onExternalDataChanged);
+    StorageService.instance.emiPlansNotifier.addListener(_onExternalDataChanged);
+    StorageService.instance.recurringNotifier.addListener(_onExternalDataChanged);
+    GoogleAuthService.instance.currentUserNotifier.addListener(_onExternalDataChanged);
     _loadHealthData();
+  }
+
+  @override
+  void dispose() {
+    StorageService.instance.transactionsNotifier.removeListener(_onExternalDataChanged);
+    StorageService.instance.balanceConfigNotifier.removeListener(_onExternalDataChanged);
+    StorageService.instance.emiPlansNotifier.removeListener(_onExternalDataChanged);
+    StorageService.instance.recurringNotifier.removeListener(_onExternalDataChanged);
+    GoogleAuthService.instance.currentUserNotifier.removeListener(_onExternalDataChanged);
+    super.dispose();
+  }
+
+  void _onExternalDataChanged() {
+    if (mounted) _loadHealthData();
   }
 
   Future<void> _loadHealthData() async {
@@ -206,53 +226,60 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
             ? const Center(child: CircularProgressIndicator())
             : Stack(
                 children: [
-                  RefreshIndicator(
-                    onRefresh: _loadHealthData,
-                    child: SingleChildScrollView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 0. Merged Net Liquidity & Liquid Asset Allocation Hero Card (Items #18, #23)
-                    _buildMergedLiquidityCard(isDark),
-                    const SizedBox(height: 16),
+                  Column(
+                    children: [
+                      // 0. Pinned Net Liquidity & Liquid Asset Allocation Hero Card (Items #18, #23)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                        child: _buildMergedLiquidityCard(isDark),
+                      ),
+                      Expanded(
+                        child: RefreshIndicator(
+                          onRefresh: _loadHealthData,
+                          child: SingleChildScrollView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // 1. Dual Radial Savings & Credit Telemetry Gauges (with Month Switcher - Item #30)
+                                _buildRadialTelemetryCard(isDark),
+                                const SizedBox(height: 16),
 
-                    // 1. Dual Radial Savings & Credit Telemetry Gauges (with Month Switcher - Item #30)
-                    _buildRadialTelemetryCard(isDark),
-                    const SizedBox(height: 16),
+                                // 2. Month Cash Flow & Velocity Grid (with MoM deltas)
+                                _buildCashFlowGrid(isDark),
+                                const SizedBox(height: 16),
 
-                    // 2. Month Cash Flow & Velocity Grid (with MoM deltas)
-                    _buildCashFlowGrid(isDark),
-                    const SizedBox(height: 16),
+                                // 3. Swipeable Month/Year Line Graph Cash Flow Trend (Items #16, #17)
+                                _buildMonthlyTrendCard(isDark),
+                                const SizedBox(height: 16),
 
-                    // 3. Swipeable Month/Year Line Graph Cash Flow Trend (Items #16, #17)
-                    _buildMonthlyTrendCard(isDark),
-                    const SizedBox(height: 16),
+                                // 4. Selected Month Top Spending Categories, Budgets & Payment Modes
+                                _buildTopSpendingPurposesCard(isDark),
+                                const SizedBox(height: 16),
+                                _buildMonthlyBudgetsCard(isDark),
+                                const SizedBox(height: 16),
+                                _buildMonthlyPaymentModesCard(isDark),
+                                const SizedBox(height: 16),
 
-                    // 4. Selected Month Top Spending Categories, Budgets & Payment Modes
-                    _buildTopSpendingPurposesCard(isDark),
-                    const SizedBox(height: 16),
-                    _buildMonthlyBudgetsCard(isDark),
-                    const SizedBox(height: 16),
-                    _buildMonthlyPaymentModesCard(isDark),
-                    const SizedBox(height: 16),
+                                // 5. 30-Day Upcoming Obligations Timeline
+                                _buildUpcomingObligationsCard(isDark),
+                                const SizedBox(height: 16),
 
-                    // 5. 30-Day Upcoming Obligations Timeline
-                    _buildUpcomingObligationsCard(isDark),
-                    const SizedBox(height: 16),
+                                // 6. Credit Cards & Dues Status Matrix
+                                _buildCreditCardsStatusCard(isDark),
+                                const SizedBox(height: 24),
 
-                    // 6. Credit Cards & Dues Status Matrix
-                    _buildCreditCardsStatusCard(isDark),
-                    const SizedBox(height: 24),
-
-                    // 7. Statement Export Action Bar
-                    _buildExportBanner(isDark),
-                    const SizedBox(height: 24),
-                  ],
-                ),
-              ),
-            ),
+                                // 7. Statement Export Action Bar
+                                _buildExportBanner(isDark),
+                                const SizedBox(height: 24),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                   if (_isFabExpanded)
                     Positioned.fill(
                       child: GestureDetector(
@@ -399,19 +426,11 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
       children: [
         if (_isFabExpanded) ...[
           _SpeedDialItem(
-            label: 'Recurring',
-            icon: Icons.autorenew_rounded,
-            color: const Color(0xFF10B981),
+            label: 'Direct Form',
+            icon: Icons.receipt_long_rounded,
+            color: colors.primaryGradStart,
             isDark: isDark,
-            onTap: () => _launchFormFromFab(const EntryDraft(enableRecurring: true)),
-          ),
-          const SizedBox(height: 10),
-          _SpeedDialItem(
-            label: 'Self Transfer',
-            icon: Icons.swap_horiz_rounded,
-            color: const Color(0xFF3B82F6),
-            isDark: isDark,
-            onTap: () => _launchFormFromFab(const EntryDraft(isSelfTransfer: true)),
+            onTap: () => _launchFormFromFab(const EntryDraft()),
           ),
           const SizedBox(height: 10),
           _SpeedDialItem(
@@ -420,6 +439,14 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
             color: const Color(0xFF8B5CF6),
             isDark: isDark,
             onTap: () => _launchFormFromFab(const EntryDraft(enableSplit: true)),
+          ),
+          const SizedBox(height: 10),
+          _SpeedDialItem(
+            label: 'Self Transfer',
+            icon: Icons.swap_horiz_rounded,
+            color: const Color(0xFF3B82F6),
+            isDark: isDark,
+            onTap: () => _launchFormFromFab(const EntryDraft(isSelfTransfer: true)),
           ),
           const SizedBox(height: 10),
           _SpeedDialItem(
@@ -434,11 +461,11 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
           ),
           const SizedBox(height: 10),
           _SpeedDialItem(
-            label: 'Direct Form',
-            icon: Icons.receipt_long_rounded,
-            color: colors.primaryGradStart,
+            label: 'Recurring',
+            icon: Icons.autorenew_rounded,
+            color: const Color(0xFF10B981),
             isDark: isDark,
-            onTap: () => _launchFormFromFab(const EntryDraft()),
+            onTap: () => _launchFormFromFab(const EntryDraft(enableRecurring: true)),
           ),
           const SizedBox(height: 12),
         ],
@@ -871,6 +898,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
                 subtitle: 'Total Deposits',
                 deltaText: _momDeltaText(h.currentMonthInflow, h.prevMonthInflow),
                 deltaColor: _momDeltaColor(h.currentMonthInflow, h.prevMonthInflow),
+                onTap: () => _openMonthlyHistoryFiltered(flow: 'Deposit'),
               ),
             ),
             const SizedBox(width: 12),
@@ -884,39 +912,43 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
                 subtitle: 'Total Expenses',
                 deltaText: _momDeltaText(h.currentMonthOutflow, h.prevMonthOutflow),
                 deltaColor: _momDeltaColor(h.currentMonthOutflow, h.prevMonthOutflow, invertGood: true),
+                onTap: () => _openMonthlyHistoryFiltered(flow: 'Withdraw'),
               ),
             ),
           ],
         ),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: _buildMetricTile(
-                isDark: isDark,
-                icon: Icons.savings_outlined,
-                iconColor: const Color(0xFF6366F1),
-                title: 'NET SAVINGS',
-                amount: '₹${IndianCurrency.format(h.netMonthlySavings)}',
-                subtitle: '${h.monthlySavingsRatePercent.toStringAsFixed(1)}% savings rate',
-                deltaText: _momDeltaText(h.netMonthlySavings, h.prevMonthSavings),
-                deltaColor: _momDeltaColor(h.netMonthlySavings, h.prevMonthSavings),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: _buildMetricTile(
+                  isDark: isDark,
+                  icon: Icons.savings_outlined,
+                  iconColor: const Color(0xFF6366F1),
+                  title: 'NET SAVINGS',
+                  amount: '₹${IndianCurrency.format(h.netMonthlySavings)}',
+                  subtitle: '${h.monthlySavingsRatePercent.toStringAsFixed(1)}% savings rate',
+                  deltaText: _momDeltaText(h.netMonthlySavings, h.prevMonthSavings),
+                  deltaColor: _momDeltaColor(h.netMonthlySavings, h.prevMonthSavings),
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _buildMetricTile(
-                isDark: isDark,
-                icon: Icons.speed_rounded,
-                iconColor: const Color(0xFFF59E0B),
-                title: 'DAILY BURN RATE',
-                amount: '₹${IndianCurrency.format(h.averageDailySpend)}/day',
-                subtitle: h.isCurrentMonth
-                    ? 'Proj: ₹${IndianCurrency.format(h.projectedMonthlySpend)}'
-                    : 'Actual: ₹${IndianCurrency.format(h.currentMonthOutflow)}',
+              const SizedBox(width: 12),
+              Expanded(
+                child: _buildMetricTile(
+                  isDark: isDark,
+                  icon: Icons.speed_rounded,
+                  iconColor: const Color(0xFFF59E0B),
+                  title: 'DAILY BURN RATE',
+                  amount: '₹${IndianCurrency.format(h.averageDailySpend)}/day',
+                  subtitle: h.isCurrentMonth
+                      ? 'Proj: ₹${IndianCurrency.format(h.projectedMonthlySpend)}'
+                      : 'Actual: ₹${IndianCurrency.format(h.currentMonthOutflow)}',
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );
@@ -1285,7 +1317,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
         toAccount: cardName,
         toPaymentType: 'Credit',
         amount: amount,
-        narration: 'Credit Card Bill Payment: $cardName',
+        narration: 'Cleared Card Bill',
       ),
     );
   }
@@ -1363,21 +1395,27 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
   }
 
   Future<void> _openBudgetEditorDialog(bool isDark) async {
-    bool isIncomePurpose(String p) {
+    bool isExcludedBudgetPurpose(String p) {
       final l = p.toLowerCase();
       return l.contains('salary') ||
           l.contains('income') ||
           l.contains('repayment') ||
           l.contains('refund') ||
           l.contains('cashback') ||
-          l.contains('interest');
+          l.contains('interest') ||
+          l.contains('loan given') ||
+          l.contains('loan received') ||
+          l.contains('loan settlement') ||
+          l.contains('hospital') ||
+          l.contains('medical') ||
+          l.contains('self transfer');
     }
 
     final allPurposes = <String>{
       ..._purposes,
       ..._budgets.keys,
       ...(_healthSummary?.topExpensePurposes.keys ?? const <String>[]),
-    }.where((p) => p.trim().isNotEmpty && !isIncomePurpose(p)).toList()
+    }.where((p) => p.trim().isNotEmpty && !isExcludedBudgetPurpose(p)).toList()
       ..sort();
 
     final controllers = <String, TextEditingController>{
@@ -1715,6 +1753,22 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
     );
   }
 
+  void _openMonthlyHistoryFiltered({required String flow}) {
+    final start = DateTime(_selectedMonth.year, _selectedMonth.month, 1);
+    final end = DateTime(_selectedMonth.year, _selectedMonth.month + 1, 0);
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        settings: const RouteSettings(name: 'History'),
+        builder: (_) => TransactionHistoryScreen(
+          initialTabIndex: 1,
+          initialFlowFilter: flow,
+          initialStartDate: start,
+          initialEndDate: end,
+        ),
+      ),
+    );
+  }
+
   Widget _buildMetricTile({
     required bool isDark,
     required IconData icon,
@@ -1724,8 +1778,9 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
     required String subtitle,
     String? deltaText,
     Color? deltaColor,
+    VoidCallback? onTap,
   }) {
-    return Container(
+    final tile = Container(
       padding: const EdgeInsets.all(14),
       decoration: glassTileDecoration(
         context,
@@ -1779,6 +1834,12 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
           ],
         ],
       ),
+    );
+    if (onTap == null) return tile;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: tile,
     );
   }
 

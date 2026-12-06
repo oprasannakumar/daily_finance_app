@@ -118,6 +118,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
   String? _executingRecurringId;
   String? _editingTemplateId;
   String? _editingTemplateName;
+  String? _returnToScreen;
+  int? _returnToTabIndex;
   List<RecurringTransaction> _recurringTransactions = [];
   List<RecurringTransaction> _matchingRecurrings = [];
   List<JarDefinition> _availableJars = [];
@@ -220,6 +222,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
 
     setState(() {
       _resetEntireForm();
+      _returnToScreen = draft.returnToScreen;
+      _returnToTabIndex = draft.returnToTabIndex;
       _isSelfTransferMode = draft.isSelfTransfer;
       if (draft.flow != null) _flow = draft.flow;
       if (draft.purpose != null && draft.purpose!.isNotEmpty) {
@@ -3306,9 +3310,20 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
           ),
         );
 
+        final returnScreen = _returnToScreen;
+        final returnTab = _returnToTabIndex;
+        _returnToScreen = null;
+        _returnToTabIndex = null;
         _resetEntireForm();
         _refreshFloatingStats();
         widget.onTransactionSaved?.call();
+        if (returnScreen == 'Balances') {
+          QuickNavController.instance.pendingBalancesTabIndex.value = returnTab ?? 1;
+          Navigator.of(context).popUntil((r) => r.settings.name == 'Balances' || r.isFirst);
+          if (QuickNavController.instance.currentScreen != 'Balances') {
+            QuickNavController.instance.navigateTo('Balances');
+          }
+        }
       }
       return;
     }
@@ -3519,7 +3534,18 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
           _resetEntireForm();
         }
       } else {
+        final returnScreen = _returnToScreen;
+        final returnTab = _returnToTabIndex;
+        _returnToScreen = null;
+        _returnToTabIndex = null;
         _resetEntireForm();
+        if (returnScreen == 'Balances') {
+          QuickNavController.instance.pendingBalancesTabIndex.value = returnTab ?? 1;
+          Navigator.of(context).popUntil((r) => r.settings.name == 'Balances' || r.isFirst);
+          if (QuickNavController.instance.currentScreen != 'Balances') {
+            QuickNavController.instance.navigateTo('Balances');
+          }
+        }
       }
       _refreshFloatingStats();
       widget.onTransactionSaved?.call();
@@ -4031,7 +4057,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                                   _isSplitModeEnabled = false;
                                                   _flow = 'Transfer';
                                                   _selectedPurpose = 'Self Transfer';
-                                                  _narrationController.text = 'Cleared card bill';
+                                                  _narrationController.text = 'Cleared Card Bill';
                                                   _userEditedToAmount = true;
 
                                                   if (_breakdowns.isEmpty) {
@@ -4849,16 +4875,30 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     );
   }
 
-  Widget _buildFieldLabel(String label, {Color? color}) {
+  Widget _buildFieldLabel(String label, {Color? color, bool isOtherSelected = false}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.bold,
-          color: color,
-          letterSpacing: 0.5,
+      child: Text.rich(
+        TextSpan(
+          text: label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+            color: color,
+            letterSpacing: 0.5,
+          ),
+          children: [
+            if (isOtherSelected)
+              TextSpan(
+                text: ' (other)',
+                style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.normal,
+                  color: color,
+                  letterSpacing: 0.2,
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -5016,7 +5056,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                   _isSplitModeEnabled = false;
                                   _flow = 'Transfer';
                                   _selectedPurpose = 'Self Transfer';
-                                  _narrationController.text = 'Cleared card bill';
+                                  _narrationController.text = 'Cleared Card Bill';
                                   _userEditedToAmount = true;
 
                                   if (_breakdowns.isEmpty) {
@@ -5968,7 +6008,11 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        _buildFieldLabel('🎯 PURPOSE', color: textSecondary),
+                                        _buildFieldLabel(
+                                          '🎯 PURPOSE',
+                                          color: textSecondary,
+                                          isOtherSelected: isOtherPurpose,
+                                        ),
                                         SizedBox(
                                           height: 46,
                                           child: PopupSelectField(
@@ -6018,7 +6062,11 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        _buildFieldLabel('👤 SPENT FOR', color: textSecondary),
+                                        _buildFieldLabel(
+                                          '👤 SPENT FOR',
+                                          color: textSecondary,
+                                          isOtherSelected: isOtherSpentFor,
+                                        ),
                                         SizedBox(
                                           height: 46,
                                           child: PopupSelectField(

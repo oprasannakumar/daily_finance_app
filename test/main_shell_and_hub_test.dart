@@ -47,7 +47,7 @@ void main() {
     expect(find.text('Borrowers History'), findsOneWidget);
     expect(find.text('Balances & Limits'), findsOneWidget);
     expect(find.text('History'), findsOneWidget);
-    expect(find.text('Parameters'), findsOneWidget);
+    expect(find.text('AI Engine & API Keys'), findsOneWidget);
     expect(find.text('EMIs & Recurring'), findsOneWidget);
     expect(find.text('Vault'), findsOneWidget);
   });

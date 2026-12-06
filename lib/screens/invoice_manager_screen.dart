@@ -578,9 +578,14 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
       setState(() {
         _cachedExtractedInvoice = extracted;
         _cachedMappedDealer = mappedDealer;
-        _cachedMappedBillNo = extracted.invoiceNumber.isNotEmpty
-            ? extracted.invoiceNumber
-            : _billNoController.text.trim();
+        if (extracted.invoiceNumber.isNotEmpty) {
+          _cachedMappedBillNo = extracted.invoiceNumber;
+        } else {
+          if (_billNoController.text.trim().isEmpty) {
+            _generateDefaultBillNo();
+          }
+          _cachedMappedBillNo = _billNoController.text.trim();
+        }
         _cachedMappedBillingDate = extracted.billingDate ?? _selectedDate;
       });
 
@@ -974,6 +979,7 @@ class _InvoiceManagerScreenState extends State<InvoiceManagerScreen> with Single
         _billNoController.clear();
         _dealerController.clear();
         _selectedDate = DateTime.now();
+        _generateDefaultBillNo();
         for (final r in _draftRecipients) {
           for (final item in r.items) {
             item.dispose();

@@ -315,7 +315,7 @@ void main() {
       'Borrowers History',
       'Invoice Studio',
       'EMIs & Recurring',
-      'Parameters',
+      'AI Engine & API Keys',
       'Saved Templates',
       'Jars & Funds',
       'Vault',
@@ -647,7 +647,10 @@ void main() {
     await tester.tap(find.text('Add Mapping Rule'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.widgetWithText(TextField, 'Account Number / Pattern'), '4821');
+    await tester.enterText(
+      find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
+      '4821',
+    );
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.pumpAndSettle();
 
@@ -740,5 +743,51 @@ void main() {
       toDenomsAlreadySet: false,
     );
     expect(assignDepositToTo, isFalse);
+  });
+
+  testWidgets('Cash-Denomination Audit shows Matched when physical counts match Exp counts even if a cash log lacks denominations', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await StorageService.instance.saveCategoryAccounts({
+      'Bank Accounts': [],
+      'Credit Cards': [],
+      'Wallets': [],
+      'Rewards': [],
+    });
+    await StorageService.instance.saveAccountBalanceConfig(
+      AccountBalanceConfig(
+        isConfigured: true,
+        cashOpeningDenominations: const {500: 10, 100: 5}, // ₹5,500
+      ),
+    );
+    // Cash log of ₹140 without denominations (causes ledger total ₹5,360 vs denom sum ₹5,500)
+    await StorageService.instance.saveTransaction(
+      FinanceTransaction(
+        date: DateTime.now(),
+        referenceId: 'REF-CASH-NODENOM',
+        narration: 'Auto-filled cash snack',
+        flow: 'Withdraw',
+        invoice: '',
+        purpose: 'Food',
+        spentFor: 'Self',
+        breakdowns: [PaymentBreakdown(paymentType: 'Cash', account: 'Cash', amount: 140)],
+        totalAmount: 140,
+      ),
+    );
+
+    await tester.pumpWidget(const MaterialApp(home: AccountBalancesScreen()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Cash In Hand'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Run Cash-Denomination Audit'));
+    await tester.tap(find.text('Run Cash-Denomination Audit'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Matched ✓'), findsOneWidget);
+    expect(find.textContaining('differs from denomination sum'), findsOneWidget);
   });
 }

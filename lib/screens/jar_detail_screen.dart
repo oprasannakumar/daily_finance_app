@@ -250,92 +250,101 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
             ),
           ],
         ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+        body: Column(
           children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: colors.inputBorder),
-              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Current Jar Balance',
-                    style: TextStyle(fontSize: 12, color: colors.textSecondary, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '₹${IndianCurrency.formatSmart(_summary.currentBalance)}',
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                      color: _summary.currentBalance >= 0 ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: colors.inputBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Current Jar Balance',
+                          style: TextStyle(fontSize: 12, color: colors.textSecondary, fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '₹${IndianCurrency.formatSmart(_summary.currentBalance)}',
+                          style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            color: _summary.currentBalance >= 0 ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+                          ),
+                        ),
+                        if (_summary.jar.note.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(_summary.jar.note, style: TextStyle(fontSize: 12, color: colors.textSecondary)),
+                        ],
+                        if (_summary.progress != null) ...[
+                          const SizedBox(height: 10),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: _summary.progress!,
+                              minHeight: 7,
+                              backgroundColor: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF6366F1)),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Target: ₹${IndianCurrency.formatSmart(_summary.jar.targetAmount!)} (${(_summary.progress! * 100).toStringAsFixed(0)}%)',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colors.textSecondary),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            _statPill('Opening', _summary.jar.openingBalance, const Color(0xFF64748B)),
+                            const SizedBox(width: 8),
+                            _statPill('Collected (+)', _summary.totalIn, const Color(0xFF10B981)),
+                            const SizedBox(width: 8),
+                            _statPill('Spent (-)', _summary.totalOut, const Color(0xFFEF4444)),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                  if (_summary.jar.note.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(_summary.jar.note, style: TextStyle(fontSize: 12, color: colors.textSecondary)),
-                  ],
-                  if (_summary.progress != null) ...[
-                    const SizedBox(height: 10),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        value: _summary.progress!,
-                        minHeight: 7,
-                        backgroundColor: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                        valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF6366F1)),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Target: ₹${IndianCurrency.formatSmart(_summary.jar.targetAmount!)} (${(_summary.progress! * 100).toStringAsFixed(0)}%)',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colors.textSecondary),
-                    ),
-                  ],
                   const SizedBox(height: 12),
+                  TextField(
+                    onChanged: (v) => setState(() => _searchQuery = v),
+                    decoration: InputDecoration(
+                      hintText: 'Search jar transactions...',
+                      prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                      isDense: true,
+                      filled: true,
+                      fillColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   Row(
                     children: [
-                      _statPill('Opening', _summary.jar.openingBalance, const Color(0xFF64748B)),
-                      const SizedBox(width: 8),
-                      _statPill('Collected (+)', _summary.totalIn, const Color(0xFF10B981)),
-                      const SizedBox(width: 8),
-                      _statPill('Spent (-)', _summary.totalOut, const Color(0xFFEF4444)),
+                      for (final f in const ['All', 'In', 'Out']) ...[
+                        ChoiceChip(
+                          label: Text(f == 'All' ? 'All (${_summary.entries.length})' : (f == 'In' ? 'Deposits (+)' : 'Withdraws (-)')),
+                          selected: _flowFilter == f,
+                          onSelected: (_) => setState(() => _flowFilter = f),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                     ],
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              onChanged: (v) => setState(() => _searchQuery = v),
-              decoration: InputDecoration(
-                hintText: 'Search jar transactions...',
-                prefixIcon: const Icon(Icons.search_rounded, size: 19),
-                isDense: true,
-                filled: true,
-                fillColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                for (final f in const ['All', 'In', 'Out']) ...[
-                  ChoiceChip(
-                    label: Text(f == 'All' ? 'All (${_summary.entries.length})' : (f == 'In' ? 'Deposits (+)' : 'Withdraws (-)')),
-                    selected: _flowFilter == f,
-                    onSelected: (_) => setState(() => _flowFilter = f),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-              ],
-            ),
-            const SizedBox(height: 10),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                children: [
             if (filtered.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 32),
@@ -409,6 +418,9 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
                 ),
                 );
               }),
+          ],
+        ),
+            ),
           ],
         ),
       ),

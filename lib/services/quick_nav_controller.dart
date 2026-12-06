@@ -15,6 +15,8 @@ class EntryDraft {
   final String? toAccount;
   final String? toPaymentType;
   final String? splitBorrower;
+  final String? returnToScreen;
+  final int? returnToTabIndex;
 
   const EntryDraft({
     this.flow,
@@ -28,6 +30,8 @@ class EntryDraft {
     this.toAccount,
     this.toPaymentType,
     this.splitBorrower,
+    this.returnToScreen,
+    this.returnToTabIndex,
   });
 }
 
@@ -80,6 +84,7 @@ class QuickNavController extends ChangeNotifier {
       ValueNotifier<({TransactionTemplate template, bool isForEdit})?>(null);
   final ValueNotifier<({RecurringTransaction recurring, bool isForEdit})?> pendingRecurring =
       ValueNotifier<({RecurringTransaction recurring, bool isForEdit})?>(null);
+  final ValueNotifier<int?> pendingBalancesTabIndex = ValueNotifier<int?>(null);
 
   void openEntryWithDraft(EntryDraft draft) {
     pendingEntryDraft.value = draft;

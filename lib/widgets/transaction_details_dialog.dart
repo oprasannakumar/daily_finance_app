@@ -1,46 +1,118 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../models/emi_plan_model.dart';
 import '../models/transaction_model.dart';
+import '../services/quick_nav_controller.dart';
+import '../services/storage_service.dart';
 import '../utils/currency_formatter.dart';
 import 'emi_conversion_sheet.dart';
 import 'jar_link_section.dart';
+import 'top_island_toast.dart';
 
-/// Modal dialog displaying full Transaction Details matching media_1794925377895_6e40cb46.png
-class TransactionDetailsDialog extends StatelessWidget {
+/// Unified modal bottom sheet displaying full Transaction Details across
+/// History, Borrowers Ledger, and Jars.
+class TransactionDetailsDialog extends StatefulWidget {
   final FinanceTransaction tx;
+  final EmiPlan? linkedPlan;
+  final Set<String>? knownCreditCards;
+  final VoidCallback? onUpdated;
+  final VoidCallback? onEdit;
 
-  const TransactionDetailsDialog({super.key, required this.tx});
+  const TransactionDetailsDialog({
+    super.key,
+    required this.tx,
+    this.linkedPlan,
+    this.knownCreditCards,
+    this.onUpdated,
+    this.onEdit,
+  });
 
-  static Future<void> show(BuildContext context, FinanceTransaction tx) {
-    return showDialog(
+  static Future<void> show(
+    BuildContext context,
+    FinanceTransaction tx, {
+    EmiPlan? linkedPlan,
+    Set<String>? knownCreditCards,
+    VoidCallback? onUpdated,
+    VoidCallback? onEdit,
+  }) {
+    return showModalBottomSheet<void>(
       context: context,
-      barrierDismissible: true,
-      builder: (ctx) => TransactionDetailsDialog(tx: tx),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => TransactionDetailsDialog(
+        tx: tx,
+        linkedPlan: linkedPlan,
+        knownCreditCards: knownCreditCards,
+        onUpdated: onUpdated,
+        onEdit: onEdit,
+      ),
     );
   }
 
-  Widget _buildRow(String label, String value, Color textPrimary, Color textSecondary) {
+  @override
+  State<TransactionDetailsDialog> createState() => _TransactionDetailsDialogState();
+}
+
+class _TransactionDetailsDialogState extends State<TransactionDetailsDialog> {
+  final StorageService _storage = StorageService.instance;
+  EmiPlan? _linkedPlan;
+  Set<String> _knownCreditCards = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _linkedPlan = widget.linkedPlan;
+    _knownCreditCards = widget.knownCreditCards ?? {};
+    if (_linkedPlan == null || widget.knownCreditCards == null) {
+      _loadMetadata();
+    }
+  }
+
+  Future<void> _loadMetadata() async {
+    final plans = await _storage.getCachedEmiPlans();
+    final categories = await _storage.getCategoryAccounts();
+    final ccFromCats = categories['Credit Cards'] ?? [];
+    final balanceConfig = await _storage.getAccountBalanceConfig();
+    final ccFromConfig = balanceConfig.creditCardLimits.keys.toList();
+    final cc = <String>{
+      ...ccFromCats.map((c) => c.trim()).where((c) => c.isNotEmpty && c != 'Other'),
+      ...ccFromConfig.map((c) => c.trim()).where((c) => c.isNotEmpty),
+    };
+    EmiPlan? found;
+    for (final p in plans) {
+      if (p.linkedTransactionId == widget.tx.id || p.linkedTransactionRef == widget.tx.referenceId) {
+        found = p;
+        break;
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _linkedPlan ??= found;
+        if (widget.knownCreditCards == null) {
+          _knownCreditCards = cc;
+        }
+      });
+    }
+  }
+
+  Widget _buildDetailRow(IconData icon, String label, String value) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5.5),
+      padding: const EdgeInsets.symmetric(vertical: 4.0),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: TextStyle(fontSize: 13, color: textSecondary),
+          Icon(icon, size: 16, color: Colors.grey.shade600),
+          const SizedBox(width: 6),
+          SizedBox(
+            width: 75,
+            child: Text(label, style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
           ),
-          const SizedBox(width: 12),
-          Flexible(
+          Expanded(
             child: Text(
               value,
-              textAlign: TextAlign.end,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: textPrimary,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
             ),
           ),
         ],
@@ -48,330 +120,469 @@ class TransactionDetailsDialog extends StatelessWidget {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? const Color(0xFF151932) : Colors.white;
-    final cardBorder = isDark ? const Color(0xFF262C54) : const Color(0xFFF1E5DC);
-    final textPrimary = isDark ? Colors.white : const Color(0xFF1E293B);
-    final textSecondary = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-    const coralAccent = Color(0xFFFF5C38);
-    const cyanAccent = Color(0xFF00D2B4);
-
-    double personalShareAmt = 0.0;
-    if (tx.splitRecipients != null) {
-      for (final r in tx.splitRecipients!) {
-        if (r.isPersonal) personalShareAmt += r.amount;
-      }
-    }
-
-    final isTransfer = tx.isSelfTransfer || tx.flow == 'Transfer';
-
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: Container(
-        width: double.infinity,
-        constraints: const BoxConstraints(maxWidth: 440, maxHeight: 720),
-        decoration: BoxDecoration(
-          color: cardBg,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: cardBorder, width: 1.5),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.15),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
+  Widget _buildBreakdownRow(PaymentBreakdown b) {
+    final isCash = (b.paymentType ?? '').toLowerCase() == 'cash';
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 3),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '${b.paymentType} ${b.effectiveAccount.isNotEmpty ? "• ${b.effectiveAccount}" : ""}',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              ),
+              Text(
+                b.amount < 0
+                    ? '-₹ ${IndianCurrency.format(b.amount.abs())}'
+                    : '₹ ${IndianCurrency.format(b.amount)}',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                  color: b.amount < 0 ? const Color(0xFFEF4444) : null,
+                ),
+              ),
+            ],
+          ),
+          if (isCash) ...[
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 4,
+              runSpacing: 2,
+              children: b.denominations.entries
+                  .where((e) => e.value != 0)
+                  .map((e) => Chip(
+                        visualDensity: VisualDensity.compact,
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                        label: Text(
+                          '₹${e.key} × ${e.value}',
+                          style: const TextStyle(fontSize: 10),
+                        ),
+                      ))
+                  .toList(),
             ),
           ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Header: 📄 Transaction Details + ✕ Close
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 10, 6),
-              child: Row(
-                children: [
-                  const Icon(Icons.description_outlined, color: Color(0xFF38BDF8), size: 20),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Transaction Details',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: textPrimary,
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 20),
-                    color: textSecondary,
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tx = widget.tx;
+    final isTransfer = tx.isSelfTransfer || tx.flow == 'Transfer';
+    final isWithdraw = tx.flow == 'Withdraw';
+
+    return DraggableScrollableSheet(
+      initialChildSize: 0.65,
+      maxChildSize: 0.9,
+      minChildSize: 0.4,
+      expand: false,
+      builder: (_, scrollController) => ListView(
+        controller: scrollController,
+        padding: const EdgeInsets.all(16),
+        children: [
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade300,
+                borderRadius: BorderRadius.circular(2),
               ),
             ),
-            Divider(color: isDark ? const Color(0xFF262C54) : const Color(0xFFF1E5DC), height: 1),
-
-            // Details Content (Flexible so height auto-adjusts to data)
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          ),
+          Row(
+            children: [
+              Expanded(
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildRow('Date', DateFormat('dd-MMM-yyyy').format(tx.date), textPrimary, textSecondary),
-                  _buildRow('Narration', tx.narration.isNotEmpty ? tx.narration : '-', textPrimary, textSecondary),
-                  _buildRow('Invoice No.', tx.invoice.isNotEmpty ? tx.invoice : '-', textPrimary, textSecondary),
-                  _buildRow('Ref', tx.referenceId, textPrimary, textSecondary),
-                  if (!isTransfer) ...[
-                    _buildRow('Purpose', tx.purpose.isNotEmpty ? tx.purpose : '-', textPrimary, textSecondary),
-                    _buildRow('Spent For', tx.spentFor.isNotEmpty ? tx.spentFor : '-', textPrimary, textSecondary),
-                    _buildRow('Flow', tx.flow.toLowerCase(), textPrimary, textSecondary),
-                    _buildRow('Split Mode', tx.isSplitMode ? 'Enabled' : 'Disabled', textPrimary, textSecondary),
-                    if (tx.isSplitMode && personalShareAmt > 0)
-                      _buildRow('Personal Share', '₹${IndianCurrency.format(personalShareAmt)}', textPrimary, textSecondary),
-                  ] else ...[
-                    _buildRow('Flow', 'transfer', textPrimary, textSecondary),
-                  ],
-
-                  // Recipients Section (underlined coral header)
-                  () {
-                    final visibleSplits = (tx.splitRecipients ?? [])
-                        .where((r) => !((r.isPersonal || r.name.trim().toLowerCase() == 'personal share') && r.amount <= 0))
-                        .toList();
-                    if (isTransfer || visibleSplits.isEmpty) return const SizedBox.shrink();
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SizedBox(height: 12),
-                        const Text(
-                          'Recipients',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: coralAccent,
-                            decoration: TextDecoration.underline,
-                            decorationColor: coralAccent,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        ...visibleSplits.map((r) => Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 3),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(r.name, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: textPrimary)),
-                                  Text('₹${IndianCurrency.format(r.amount)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: textPrimary)),
-                                ],
-                              ),
-                            )),
-                      ],
-                    );
-                  }(),
-
-                  // Payments Section (underlined coral header)
-                  const SizedBox(height: 12),
-                  Text(
-                    isTransfer ? 'From (Sources)' : 'Payments',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: coralAccent,
-                      decoration: TextDecoration.underline,
-                      decorationColor: coralAccent,
+                    Text(
+                      tx.referenceId,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                     ),
+                    Text(
+                      DateFormat('dd/MMM/yyyy').format(tx.date),
+                      style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: isTransfer
+                      ? const Color(0xFF6366F1).withValues(alpha: 0.15)
+                      : (isWithdraw ? const Color(0xFFEF4444) : const Color(0xFF10B981)).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  isTransfer ? 'SELF TRANSFER' : tx.flow.toUpperCase(),
+                  style: TextStyle(
+                    color: isTransfer
+                        ? const Color(0xFF4F46E5)
+                        : (isWithdraw ? const Color(0xFFDC2626) : const Color(0xFF059669)),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 11,
                   ),
-                  const SizedBox(height: 6),
-                  ...tx.breakdowns.map((b) {
-                    final desc = b.effectiveAccount.isNotEmpty
-                        ? '${b.paymentType} (${b.effectiveAccount})'
-                        : (b.paymentType ?? 'Payment');
-                    final isCash = b.paymentType == 'Cash';
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 20),
+
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: isTransfer
+                  ? const Color(0xFFEEF2FF)
+                  : (isWithdraw ? const Color(0xFFFFF1F2) : const Color(0xFFF0FDF4)),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isTransfer
+                    ? const Color(0xFFC7D2FE)
+                    : (isWithdraw ? const Color(0xFFFDA4AF) : const Color(0xFF86EFAC)),
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(isTransfer ? 'Transfer Amount' : 'Total Amount', style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text(
+                  '${tx.totalAmount < 0 ? "-₹" : "₹"} ${IndianCurrency.format(tx.totalAmount.abs())}',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: isTransfer
+                        ? const Color(0xFF4F46E5)
+                        : (isWithdraw ? const Color(0xFFBE123C) : const Color(0xFF15803D)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          _buildDetailRow(Icons.notes, 'Description', tx.narration),
+          if (tx.invoice.isNotEmpty) _buildDetailRow(Icons.receipt, 'Invoice', tx.invoice),
+          if (!isTransfer) ...[
+            _buildDetailRow(Icons.category, 'Purpose', tx.purpose),
+            _buildDetailRow(Icons.person, 'Spent For', tx.spentFor),
+          ],
+
+          if (isTransfer) ...[
+            const SizedBox(height: 14),
+            const Row(
+              children: [
+                Icon(Icons.arrow_circle_up_rounded, size: 16, color: Color(0xFFE11D48)),
+                SizedBox(width: 6),
+                Text('From (Source)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFE11D48))),
+              ],
+            ),
+            const SizedBox(height: 6),
+            ...tx.breakdowns.map(_buildBreakdownRow),
+            const SizedBox(height: 12),
+            const Row(
+              children: [
+                Icon(Icons.arrow_circle_down_rounded, size: 16, color: Color(0xFF0F766E)),
+                SizedBox(width: 6),
+                Text('To (Destination)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F766E))),
+              ],
+            ),
+            const SizedBox(height: 6),
+            ...(tx.toBreakdowns ?? []).map(_buildBreakdownRow),
+          ] else ...[
+            if (tx.isSplitMode || (tx.splitRecipients != null && tx.splitRecipients!.isNotEmpty)) ...[
+              () {
+                final visibleRecipients = (tx.splitRecipients ?? [])
+                    .where((r) => !((r.isPersonal || r.name.trim().toLowerCase() == 'personal share') && r.amount <= 0))
+                    .toList();
+                if (visibleRecipients.isEmpty) return const SizedBox.shrink();
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 14),
+                    Row(
                       children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 3),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(desc, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: textPrimary)),
-                              Text(
-                                b.amount < 0
-                                    ? '-₹${IndianCurrency.format(b.amount.abs())}'
-                                    : '₹${IndianCurrency.format(b.amount)}',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: b.amount < 0 ? const Color(0xFFEF4444) : textPrimary,
-                                ),
-                              ),
-                            ],
+                        const Icon(Icons.call_split_rounded, size: 18, color: Color(0xFF0F766E)),
+                        const SizedBox(width: 6),
+                        const Text(
+                          'Split Allocations',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F766E)),
+                        ),
+                        const Spacer(),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0F766E).withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            visibleRecipients.length <= 1 && tx.spentFor != 'Split'
+                                ? '100% Single Person'
+                                : '${visibleRecipients.length} Members',
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0F766E)),
                           ),
                         ),
-                        if (isCash) ...[
-                          const SizedBox(height: 6),
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: isDark ? const Color(0xFF1B2042) : const Color(0xFFFFFDF8),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: isDark ? const Color(0xFF2C3360) : const Color(0xFFF1E5DC),
-                              ),
-                            ),
-                            child: GridView.builder(
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 3,
-                                mainAxisSpacing: 4,
-                                crossAxisSpacing: 4,
-                                childAspectRatio: 2.3,
-                              ),
-                              itemCount: PaymentBreakdown.supportedDenominations.length,
-                              itemBuilder: (context, idx) {
-                                final denom = PaymentBreakdown.supportedDenominations[idx];
-                                final count = b.denominations[denom] ?? 0;
-                                return Container(
-                                  decoration: BoxDecoration(
-                                    color: isDark ? const Color(0xFF151932) : Colors.white,
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                      color: isDark ? const Color(0xFF262C54) : const Color(0xFFE2E8F0),
-                                      width: 0.8,
-                                    ),
-                                  ),
-                                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                                    children: [
-                                      Text(
-                                        '₹$denom',
-                                        style: TextStyle(
-                                          fontSize: 9.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: textSecondary,
-                                        ),
-                                      ),
-                                      Text(
-                                        '$count',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: count != 0
-                                              ? (count < 0 ? coralAccent : textPrimary)
-                                              : textSecondary.withValues(alpha: 0.5),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                        ],
                       ],
-                    );
-                  }),
-
-                  // To Destinations (if Transfer)
-                  if (isTransfer && tx.toBreakdowns != null && tx.toBreakdowns!.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    const Text(
-                      'To (Destinations)',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: cyanAccent,
-                        decoration: TextDecoration.underline,
-                        decorationColor: cyanAccent,
-                      ),
                     ),
                     const SizedBox(height: 6),
-                    ...tx.toBreakdowns!.map((b) {
-                      final desc = b.effectiveAccount.isNotEmpty
-                          ? '${b.paymentType} (${b.effectiveAccount})'
-                          : (b.paymentType ?? 'Payment');
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 3),
+                    ...visibleRecipients.map((r) {
+                      return Container(
+                        margin: const EdgeInsets.symmetric(vertical: 3),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: r.isPersonal ? const Color(0xFFF1F5F9) : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: r.isPersonal ? const Color(0xFFCBD5E1) : const Color(0xFFE2E8F0),
+                          ),
+                        ),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(desc, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: textPrimary)),
-                            Text('₹${IndianCurrency.format(b.amount)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: textPrimary)),
+                            Row(
+                              children: [
+                                Icon(
+                                  r.isPersonal ? Icons.person : Icons.group_outlined,
+                                  size: 16,
+                                  color: r.isPersonal ? const Color(0xFF0F766E) : const Color(0xFF64748B),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  r.name,
+                                  style: TextStyle(
+                                    fontWeight: r.isPersonal ? FontWeight.bold : FontWeight.w600,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  '(${r.percentage.toStringAsFixed(1)}%)',
+                                  style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                                ),
+                              ],
+                            ),
+                            Text(
+                              '₹ ${IndianCurrency.format(r.amount)}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: Color(0xFF0F766E),
+                              ),
+                            ),
                           ],
                         ),
                       );
                     }),
                   ],
-                  JarLinkSection(transaction: tx),
-                ],
-              ),
+                );
+              }(),
+            ],
+            const SizedBox(height: 12),
+            const Text(
+              'Payment Breakdowns',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
             ),
-          ),
+            const SizedBox(height: 6),
+            ...tx.breakdowns.map(_buildBreakdownRow),
+          ],
 
-            // Footer Total
-            Divider(color: isDark ? const Color(0xFF262C54) : const Color(0xFFF1E5DC), height: 1),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Total Amount',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: coralAccent,
+          const SizedBox(height: 10),
+          JarLinkSection(
+            transaction: tx,
+            onUpdated: (_) => widget.onUpdated?.call(),
+          ),
+          const SizedBox(height: 8),
+          () {
+            final linkedPlan = _linkedPlan;
+            if (linkedPlan != null) {
+              return Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFF5C38).withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFFF5C38).withValues(alpha: 0.3)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.credit_card_rounded, size: 16, color: Color(0xFFFF5C38)),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'EMI Plan: ${linkedPlan.title}',
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFFF5C38)),
+                          ),
                         ),
-                      ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFF5C38).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            linkedPlan.status,
+                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFFFF5C38)),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Converted Principal: ₹${IndianCurrency.format(linkedPlan.bookingPrincipal)} (${linkedPlan.tenureMonths} Mo @ ${linkedPlan.annualInterestRate}%)',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                    if (linkedPlan.isPartialConversion) ...[
+                      const SizedBox(height: 2),
                       Text(
-                        '₹${IndianCurrency.format(tx.totalAmount)}',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: coralAccent,
-                        ),
+                        'Down Payment: ₹${IndianCurrency.format(linkedPlan.nonEmiBalance)}',
+                        style: const TextStyle(fontSize: 11.5, color: Colors.grey),
                       ),
                     ],
-                  ),
-                  if (tx.totalAmount > 0 && tx.isEligibleForEmiConversion()) ...[
+                    if (linkedPlan.reversalTransactionRef != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Credit Reversal: ${linkedPlan.reversalTransactionRef}',
+                        style: const TextStyle(fontSize: 10.5, color: Color(0xFF00B074), fontWeight: FontWeight.w600),
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     SizedBox(
                       width: double.infinity,
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: coralAccent.withValues(alpha: 0.12),
-                          foregroundColor: coralAccent,
-                          elevation: 0,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFFF5C38),
+                          side: const BorderSide(color: Color(0xFFFF5C38)),
                           padding: const EdgeInsets.symmetric(vertical: 8),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            side: const BorderSide(color: coralAccent, width: 1),
-                          ),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                         ),
-                        icon: const Icon(Icons.credit_card, size: 16),
-                        label: const Text('Convert to Card EMI', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+                        icon: const Icon(Icons.edit_note_rounded, size: 18),
+                        label: const Text('Edit EMI Plan / Schedule', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
                         onPressed: () {
-                          Navigator.of(context).pop();
-                          EmiConversionSheet.show(context, transaction: tx);
+                          Navigator.pop(context);
+                          EmiConversionSheet.show(context, existingPlan: linkedPlan);
                         },
                       ),
                     ),
                   ],
-                ],
+                ),
+              );
+            }
+
+            if (!tx.isEligibleForEmiConversion(knownCreditCards: _knownCreditCards)) {
+              return const SizedBox.shrink();
+            }
+
+            return SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFFF5C38),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                icon: const Icon(Icons.credit_card_outlined, size: 20),
+                label: const Text('Convert to Card EMI',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+                onPressed: () {
+                  Navigator.pop(context);
+                  EmiConversionSheet.show(context, transaction: tx);
+                },
               ),
-            ),
-          ],
-        ),
+            );
+          }(),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFEF4444),
+                    side: const BorderSide(color: Color(0xFFEF4444), width: 1.4),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  label: const Text('Delete', style: TextStyle(fontWeight: FontWeight.bold)),
+                  onPressed: () async {
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (c) => AlertDialog(
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        title: const Text('Delete Transaction'),
+                        content: Text('Are you sure you want to delete transaction "${tx.referenceId}"?'),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(c, false),
+                            child: const Text('Cancel'),
+                          ),
+                          FilledButton(
+                            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEF4444)),
+                            onPressed: () => Navigator.pop(c, true),
+                            child: const Text('Delete'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirmed == true) {
+                      await _storage.deleteTransaction(tx.id, referenceId: tx.referenceId);
+                      if (!context.mounted) return;
+                      Navigator.pop(context);
+                      widget.onUpdated?.call();
+                      TopIslandToast.showSnack(
+                        context,
+                        SnackBar(
+                          content: Text('Deleted ${tx.referenceId}', textAlign: TextAlign.center),
+                          backgroundColor: const Color(0xFFEF4444),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF0F766E),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: const Icon(Icons.edit_note_rounded, size: 20),
+                  label: const Text('Edit', style: TextStyle(fontWeight: FontWeight.bold)),
+                  onPressed: () {
+                    Navigator.pop(context);
+                    if (widget.onEdit != null) {
+                      widget.onEdit!();
+                    } else {
+                      if (Navigator.of(context).canPop()) {
+                        Navigator.of(context).popUntil((route) => route.isFirst);
+                      }
+                      QuickNavController.instance.requestEditTransactions([tx]);
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
       ),
     );
   }

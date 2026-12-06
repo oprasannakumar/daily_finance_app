@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../services/google_auth_service.dart';
 import '../services/quick_nav_controller.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
@@ -96,43 +95,21 @@ class _WorkspaceHubScreenState extends State<WorkspaceHubScreen> {
             padding: EdgeInsets.only(left: 12),
             child: Center(child: ProfileAvatarButton()),
           ),
-          title: Row(
-            children: [
-              Flexible(
-                child: GradientText(
-                  'Command Hub',
-                  gradient: LinearGradient(
-                    colors: isDark
-                        ? [colors.purpleAccent, colors.secondaryGradStart]
-                        : [colors.heroGradStart, colors.primaryGradEnd],
-                  ),
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: colors.purpleAccent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  'Tools & Studio',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: colors.purpleAccent,
-                  ),
-                ),
-              ),
-            ],
+          title: GradientText(
+            'Command Hub',
+            gradient: LinearGradient(
+              colors: isDark
+                  ? [colors.purpleAccent, colors.secondaryGradStart]
+                  : [colors.heroGradStart, colors.primaryGradEnd],
+            ),
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+            ),
           ),
           actions: const [
-            AppNavActions(showHubButton: false),
+            AppNavActions(showFormButton: false, showHubButton: false),
           ],
         ),
         body: RefreshIndicator(
@@ -157,7 +134,7 @@ class _WorkspaceHubScreenState extends State<WorkspaceHubScreen> {
                 crossAxisCount: 2,
                 crossAxisSpacing: 12,
                 mainAxisSpacing: 12,
-                childAspectRatio: 1.32,
+                childAspectRatio: 2.2,
                 children: [
                   _BentoToolCard(
                     title: 'Financial Health',
@@ -202,11 +179,11 @@ class _WorkspaceHubScreenState extends State<WorkspaceHubScreen> {
                     onTap: () => _open('EMIs'),
                   ),
                   _BentoToolCard(
-                    title: 'Parameters',
-                    subtitle: 'Categories, banks & cards',
-                    icon: Icons.tune_rounded,
+                    title: 'AI Engine & API Keys',
+                    subtitle: 'Groq, Gemini & OCR',
+                    icon: Icons.auto_awesome_rounded,
                     gradientColors: const [Color(0xFF00C9A7), Color(0xFF0EA5E9)],
-                    onTap: () => _open('Masters'),
+                    onTap: () => _open('API Keys'),
                   ),
                   _BentoToolCard(
                     title: 'Saved Templates',
@@ -230,113 +207,6 @@ class _WorkspaceHubScreenState extends State<WorkspaceHubScreen> {
                     onTap: () => _open('Vault'),
                   ),
                 ],
-              ),
-              const SizedBox(height: 18),
-
-              // 3. Integrations & Settings Strip
-              Text(
-                'CLOUD & AI ENGINE',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.9,
-                  color: colors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 10),
-              ValueListenableBuilder<GoogleUserProfile?>(
-                valueListenable: GoogleAuthService.instance.currentUserNotifier,
-                builder: (context, gUser, _) {
-                  return InkWell(
-                    onTap: () => _open('Google Sheets'),
-                    borderRadius: BorderRadius.circular(18),
-                    child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: glassTileDecoration(
-                        context,
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [Color(0xFF10B981), Color(0xFF0EA5E9)],
-                              ),
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: const Icon(Icons.table_chart_rounded, color: Colors.white, size: 22),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Google Sheets Sync',
-                                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  gUser?.email ?? 'Tap to connect Google Account',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(fontSize: 12, color: colors.textSecondary),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Icon(Icons.chevron_right_rounded, color: colors.textSecondary),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 10),
-              InkWell(
-                onTap: () => _open('API Keys'),
-                borderRadius: BorderRadius.circular(18),
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: glassTileDecoration(
-                    context,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          gradient: colors.primaryGradient,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 22),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'AI Engine & API Keys',
-                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Configure Groq, Gemini keys & OCR models',
-                              style: TextStyle(fontSize: 12, color: colors.textSecondary),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(Icons.chevron_right_rounded, color: colors.textSecondary),
-                    ],
-                  ),
-                ),
               ),
             ],
           ),
@@ -368,66 +238,62 @@ class _BentoToolCard extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
       child: Container(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: glassTileDecoration(
           context,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(18),
           borderColor: gradientColors.first.withValues(alpha: 0.28),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        child: Row(
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: gradientColors,
-                    ),
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [
-                      BoxShadow(
-                        color: gradientColors.first.withValues(alpha: 0.32),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                  child: Icon(icon, color: Colors.white, size: 20),
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: gradientColors,
                 ),
-                Icon(Icons.arrow_outward_rounded, size: 16, color: colors.textSecondary),
-              ],
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: [
+                  BoxShadow(
+                    color: gradientColors.first.withValues(alpha: 0.32),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Icon(icon, color: Colors.white, size: 20),
             ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: colors.textPrimary,
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: colors.textPrimary,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: colors.textSecondary,
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: colors.textSecondary,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),

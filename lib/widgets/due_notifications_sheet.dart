@@ -441,7 +441,7 @@ class _DueNotificationsBellButtonState extends State<DueNotificationsBellButton>
                                                     EntryDraft(
                                                       flow: 'Transfer',
                                                       purpose: 'Self Transfer',
-                                                      narration: 'Cleared card bill',
+                                                      narration: 'Cleared Card Bill',
                                                       amount: bill.remainingDue,
                                                       isSelfTransfer: true,
                                                       toPaymentType: 'Credit',
@@ -637,8 +637,8 @@ class _DueNotificationsBellButtonState extends State<DueNotificationsBellButton>
       onTap: _openSheet,
       borderRadius: BorderRadius.circular(18),
       child: Container(
+        width: 36,
         height: 36,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
           gradient: colors.heroGradient,
           borderRadius: BorderRadius.circular(18),
@@ -650,23 +650,28 @@ class _DueNotificationsBellButtonState extends State<DueNotificationsBellButton>
             ),
           ],
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
           children: [
             const Text('🔔', style: TextStyle(fontSize: 15)),
-            const SizedBox(width: 4),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEF4444),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                '$totalDueCount',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
+            Positioned(
+              top: 2,
+              right: 2,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '$totalDueCount',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w800,
+                    height: 1.1,
+                  ),
                 ),
               ),
             ),

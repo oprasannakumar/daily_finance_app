@@ -7,6 +7,7 @@ import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/app_top_bar_controls.dart';
 import '../widgets/glass_surface.dart';
+import '../widgets/popup_select_field.dart';
 import '../widgets/swipe_to_delete_wrapper.dart';
 import '../widgets/top_island_toast.dart';
 
@@ -895,103 +896,150 @@ class _ManageDetailsScreenState extends State<ManageDetailsScreen> with SingleTi
     final saved = await showDialog<AccountNumberMapping>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          title: Text(
-            existing == null ? 'Map Account Number' : 'Edit Account Mapping',
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DropdownButtonFormField<String>(
-                  initialValue: selectedAccount,
-                  decoration: InputDecoration(
-                    labelText: 'Target Account',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    isDense: true,
-                  ),
-                  items: accounts
-                      .map((a) => DropdownMenuItem(value: a, child: Text(a, overflow: TextOverflow.ellipsis)))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setLocal(() => selectedAccount = v);
-                  },
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: matchType,
-                  decoration: InputDecoration(
-                    labelText: 'Match Rule',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    isDense: true,
-                  ),
-                  items: AccountNumberMapping.supportedMatchTypes
-                      .map((t) => DropdownMenuItem(
-                            value: t,
-                            child: Text(AccountNumberMapping.labelForMatchType(t)),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setLocal(() => matchType = v);
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: patternCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'Account Number / Pattern',
-                    hintText: matchType == 'last_digits' ? 'e.g. 4821' : 'e.g. XX4821 or SBI',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String?>(
-                  initialValue: paymentType,
-                  decoration: InputDecoration(
-                    labelText: 'Default Payment Type (Optional)',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    isDense: true,
-                  ),
-                  items: const [
-                    DropdownMenuItem<String?>(value: null, child: Text('Auto-detect from SMS')),
-                    DropdownMenuItem<String?>(value: 'UPI', child: Text('UPI')),
-                    DropdownMenuItem<String?>(value: 'Credit Card', child: Text('Credit Card')),
-                    DropdownMenuItem<String?>(value: 'Debit Card', child: Text('Debit Card')),
-                    DropdownMenuItem<String?>(value: 'Net', child: Text('Net Banking')),
-                    DropdownMenuItem<String?>(value: 'Wallets', child: Text('Wallets')),
-                  ],
-                  onChanged: (v) => setLocal(() => paymentType = v),
-                ),
-              ],
+        builder: (ctx, setLocal) {
+          final colors = AppThemeColors.of(ctx);
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final matchLabels = <String, String>{
+            for (final t in AccountNumberMapping.supportedMatchTypes)
+              AccountNumberMapping.labelForMatchType(t): t,
+          };
+          const paymentTypeMap = <String, String?>{
+            'Auto-detect from SMS': null,
+            'UPI': 'UPI',
+            'Credit Card': 'Credit Card',
+            'Debit Card': 'Debit Card',
+            'Net Banking': 'Net',
+            'Wallets': 'Wallets',
+          };
+          final currentPaymentLabel = paymentTypeMap.entries
+              .firstWhere(
+                (e) => e.value == paymentType,
+                orElse: () => const MapEntry('Auto-detect from SMS', null),
+              )
+              .key;
+
+          return AlertDialog(
+            backgroundColor: isDark ? const Color(0xFF151932) : Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: BorderSide(color: colors.inputBorder),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(null),
-              child: const Text('Cancel'),
+            title: Text(
+              existing == null ? 'Map Account Number' : 'Edit Account Mapping',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: colors.textPrimary),
             ),
-            FilledButton(
-              onPressed: () {
-                final pat = patternCtrl.text.trim();
-                if (pat.isEmpty) return;
-                Navigator.of(ctx).pop(
-                  AccountNumberMapping(
-                    id: existing?.id ?? 'map_${DateTime.now().millisecondsSinceEpoch}',
-                    accountName: selectedAccount,
-                    paymentType: paymentType,
-                    matchType: matchType,
-                    pattern: pat,
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Target Account',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: colors.textSecondary),
                   ),
-                );
-              },
-              child: const Text('Save'),
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    height: 46,
+                    child: PopupSelectField(
+                      label: 'Target Account',
+                      placeholder: 'Select Account',
+                      items: accounts,
+                      selectedValue: selectedAccount,
+                      enableSearch: true,
+                      onSelected: (v) => setLocal(() => selectedAccount = v),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Match Rule',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: colors.textSecondary),
+                  ),
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    height: 46,
+                    child: PopupSelectField(
+                      label: 'Match Rule',
+                      placeholder: 'Select Match Rule',
+                      items: matchLabels.keys.toList(),
+                      selectedValue: AccountNumberMapping.labelForMatchType(matchType),
+                      onSelected: (v) {
+                        final mapped = matchLabels[v];
+                        if (mapped != null) setLocal(() => matchType = mapped);
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Account Number / Pattern',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: colors.textSecondary),
+                  ),
+                  const SizedBox(height: 4),
+                  TextField(
+                    controller: patternCtrl,
+                    style: TextStyle(color: colors.textPrimary, fontSize: 13.5, fontWeight: FontWeight.w600),
+                    decoration: InputDecoration(
+                      hintText: matchType == 'last_digits' ? 'e.g. 4821' : 'e.g. XX4821 or SBI',
+                      filled: true,
+                      fillColor: colors.inputBg,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: colors.inputBorder),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: colors.inputBorder),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: colors.primaryGradStart, width: 1.4),
+                      ),
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Default Payment Type (Optional)',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: colors.textSecondary),
+                  ),
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    height: 46,
+                    child: PopupSelectField(
+                      label: 'Default Payment Type',
+                      placeholder: 'Auto-detect from SMS',
+                      items: paymentTypeMap.keys.toList(),
+                      selectedValue: currentPaymentLabel,
+                      onSelected: (v) => setLocal(() => paymentType = paymentTypeMap[v]),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(null),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final pat = patternCtrl.text.trim();
+                  if (pat.isEmpty) return;
+                  Navigator.of(ctx).pop(
+                    AccountNumberMapping(
+                      id: existing?.id ?? 'map_${DateTime.now().millisecondsSinceEpoch}',
+                      accountName: selectedAccount,
+                      paymentType: paymentType,
+                      matchType: matchType,
+                      pattern: pat,
+                    ),
+                  );
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
       ),
     );
     if (saved != null) {

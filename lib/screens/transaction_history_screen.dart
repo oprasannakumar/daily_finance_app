@@ -5,6 +5,7 @@ import '../models/account_balance_model.dart';
 import '../models/emi_plan_model.dart';
 import '../models/jar_model.dart';
 import '../models/transaction_model.dart';
+import '../services/google_auth_service.dart';
 import '../services/quick_nav_controller.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
@@ -13,10 +14,9 @@ import '../widgets/faceted_filter_sheet.dart';
 import '../widgets/app_top_bar_controls.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/statement_export_dialog.dart';
-import '../widgets/emi_conversion_sheet.dart';
-import '../widgets/jar_link_section.dart';
 import '../widgets/other_input_dialog.dart';
 import '../widgets/popup_select_field.dart';
+import '../widgets/transaction_details_dialog.dart';
 import 'borrowers_ledger_screen.dart';
 import 'emi_manager_screen.dart';
 import '../widgets/top_island_toast.dart';
@@ -29,6 +29,8 @@ class TransactionHistoryScreen extends StatefulWidget {
   final String? initialPaymentTypeFilter;
   final DateTime? initialStartDate;
   final DateTime? initialEndDate;
+  final int initialTabIndex;
+  final String? initialFlowFilter;
   final double bottomContentPadding;
   final bool returnResultOnEdit;
 
@@ -41,6 +43,8 @@ class TransactionHistoryScreen extends StatefulWidget {
     this.initialPaymentTypeFilter,
     this.initialStartDate,
     this.initialEndDate,
+    this.initialTabIndex = 0,
+    this.initialFlowFilter,
     this.bottomContentPadding = 0.0,
     this.returnResultOnEdit = false,
   });
@@ -84,7 +88,11 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this)
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: widget.initialTabIndex.clamp(0, 1),
+    )
       ..addListener(() {
         if (mounted) {
           if (_tabController.index == 1) {
@@ -93,6 +101,10 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
           setState(() {});
         }
       });
+    final initialFlow = widget.initialFlowFilter?.trim();
+    if (initialFlow != null && initialFlow.isNotEmpty) {
+      _filterCriteria.selectedFlows.add(initialFlow);
+    }
     final initialQuery = widget.initialSearchQuery?.trim();
     if (initialQuery != null && initialQuery.isNotEmpty) {
       _searchController.text = initialQuery;
@@ -124,6 +136,7 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
     StorageService.instance.transactionsNotifier.addListener(_loadTransactions);
     StorageService.instance.balanceConfigNotifier.addListener(_loadTransactions);
     StorageService.instance.emiPlansNotifier.addListener(_loadTransactions);
+    GoogleAuthService.instance.currentUserNotifier.addListener(_onRefreshNotified);
     _loadTransactions();
   }
 
@@ -148,6 +161,7 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
     StorageService.instance.transactionsNotifier.removeListener(_loadTransactions);
     StorageService.instance.balanceConfigNotifier.removeListener(_loadTransactions);
     StorageService.instance.emiPlansNotifier.removeListener(_loadTransactions);
+    GoogleAuthService.instance.currentUserNotifier.removeListener(_onRefreshNotified);
     _tabController.dispose();
     super.dispose();
   }
@@ -397,420 +411,13 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
   // ==========================================
 
   void _showTransactionDetail(FinanceTransaction tx) {
-    final isTransfer = tx.isSelfTransfer || tx.flow == 'Transfer';
-    final isWithdraw = tx.flow == 'Withdraw';
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.65,
-        maxChildSize: 0.9,
-        minChildSize: 0.4,
-        expand: false,
-        builder: (_, scrollController) => ListView(
-          controller: scrollController,
-          padding: const EdgeInsets.all(16),
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tx.referenceId,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                      ),
-                      Text(
-                        DateFormat('dd/MMM/yyyy').format(tx.date),
-                        style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: isTransfer
-                        ? const Color(0xFF6366F1).withValues(alpha: 0.15)
-                        : (isWithdraw ? const Color(0xFFEF4444) : const Color(0xFF10B981)).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    isTransfer ? 'SELF TRANSFER' : tx.flow.toUpperCase(),
-                    style: TextStyle(
-                      color: isTransfer
-                          ? const Color(0xFF4F46E5)
-                          : (isWithdraw ? const Color(0xFFDC2626) : const Color(0xFF059669)),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 11,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const Divider(height: 20),
-
-            // Amount summary
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: isTransfer
-                    ? const Color(0xFFEEF2FF)
-                    : (isWithdraw ? const Color(0xFFFFF1F2) : const Color(0xFFF0FDF4)),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isTransfer
-                      ? const Color(0xFFC7D2FE)
-                      : (isWithdraw ? const Color(0xFFFDA4AF) : const Color(0xFF86EFAC)),
-                ),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(isTransfer ? 'Transfer Amount' : 'Total Amount', style: const TextStyle(fontWeight: FontWeight.w600)),
-                  Text(
-                    '${tx.totalAmount < 0 ? "-₹" : "₹"} ${IndianCurrency.format(tx.totalAmount.abs())}',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: isTransfer
-                          ? const Color(0xFF4F46E5)
-                          : (isWithdraw ? const Color(0xFFBE123C) : const Color(0xFF15803D)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            _buildDetailRow(Icons.notes, 'Description', tx.narration),
-            if (tx.invoice.isNotEmpty) _buildDetailRow(Icons.receipt, 'Invoice', tx.invoice),
-            if (!isTransfer) ...[
-              _buildDetailRow(Icons.category, 'Purpose', tx.purpose),
-              _buildDetailRow(Icons.person, 'Spent For', tx.spentFor),
-            ],
-
-            if (isTransfer) ...[
-              const SizedBox(height: 14),
-              const Row(
-                children: [
-                  Icon(Icons.arrow_circle_up_rounded, size: 16, color: Color(0xFFE11D48)),
-                  SizedBox(width: 6),
-                  Text('From (Source)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFE11D48))),
-                ],
-              ),
-              const SizedBox(height: 6),
-              ...tx.breakdowns.map((b) => _buildBreakdownRow(b)),
-
-              const SizedBox(height: 12),
-              const Row(
-                children: [
-                  Icon(Icons.arrow_circle_down_rounded, size: 16, color: Color(0xFF0F766E)),
-                  SizedBox(width: 6),
-                  Text('To (Destination)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F766E))),
-                ],
-              ),
-              const SizedBox(height: 6),
-              ...(tx.toBreakdowns ?? []).map((b) => _buildBreakdownRow(b)),
-            ] else ...[
-              if (tx.isSplitMode || (tx.splitRecipients != null && tx.splitRecipients!.isNotEmpty)) ...[
-                () {
-                  final visibleRecipients = (tx.splitRecipients ?? [])
-                      .where((r) => !((r.isPersonal || r.name.trim().toLowerCase() == 'personal share') && r.amount <= 0))
-                      .toList();
-                  if (visibleRecipients.isEmpty) return const SizedBox.shrink();
-
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          const Icon(Icons.call_split_rounded, size: 18, color: Color(0xFF0F766E)),
-                          const SizedBox(width: 6),
-                          const Text(
-                            'Split Allocations',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F766E)),
-                          ),
-                          const Spacer(),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0F766E).withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              visibleRecipients.length <= 1 && tx.spentFor != 'Split'
-                                  ? '100% Single Person'
-                                  : '${visibleRecipients.length} Members',
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0F766E)),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      ...visibleRecipients.map((r) {
-                        return Container(
-                          margin: const EdgeInsets.symmetric(vertical: 3),
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: r.isPersonal ? const Color(0xFFF1F5F9) : const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: r.isPersonal ? const Color(0xFFCBD5E1) : const Color(0xFFE2E8F0),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    r.isPersonal ? Icons.person : Icons.group_outlined,
-                                    size: 16,
-                                    color: r.isPersonal ? const Color(0xFF0F766E) : const Color(0xFF64748B),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    r.name,
-                                    style: TextStyle(
-                                      fontWeight: r.isPersonal ? FontWeight.bold : FontWeight.w600,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    '(${r.percentage.toStringAsFixed(1)}%)',
-                                    style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                                  ),
-                                ],
-                              ),
-                              Text(
-                                '₹ ${IndianCurrency.format(r.amount)}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                  color: Color(0xFF0F766E),
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                    ],
-                  );
-                }(),
-              ],
-
-              const SizedBox(height: 12),
-              const Text(
-                'Payment Breakdowns',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-              ),
-              const SizedBox(height: 6),
-              ...tx.breakdowns.map((b) => _buildBreakdownRow(b)),
-            ],
-
-            const SizedBox(height: 10),
-            JarLinkSection(
-              transaction: tx,
-              onUpdated: (_) => _loadTransactions(),
-            ),
-            const SizedBox(height: 8),
-            // Convert to Credit Card EMI / EMI Details
-            () {
-              final linkedPlan = _emiPlanById[tx.id] ?? _emiPlanByRef[tx.referenceId];
-              if (linkedPlan != null) {
-                return Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFF5C38).withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFFF5C38).withValues(alpha: 0.3)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.credit_card_rounded, size: 16, color: Color(0xFFFF5C38)),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              'EMI Plan: ${linkedPlan.title}',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFFF5C38)),
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFF5C38).withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              linkedPlan.status,
-                              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFFFF5C38)),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Converted Principal: ₹${IndianCurrency.format(linkedPlan.bookingPrincipal)} (${linkedPlan.tenureMonths} Mo @ ${linkedPlan.annualInterestRate}%)',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                      ),
-                      if (linkedPlan.isPartialConversion) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          'Down Payment: ₹${IndianCurrency.format(linkedPlan.nonEmiBalance)}',
-                          style: const TextStyle(fontSize: 11.5, color: Colors.grey),
-                        ),
-                      ],
-                      if (linkedPlan.reversalTransactionRef != null) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          'Credit Reversal: ${linkedPlan.reversalTransactionRef}',
-                          style: const TextStyle(fontSize: 10.5, color: Color(0xFF00B074), fontWeight: FontWeight.w600),
-                        ),
-                      ],
-                      const SizedBox(height: 10),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFFFF5C38),
-                            side: const BorderSide(color: Color(0xFFFF5C38)),
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          ),
-                          icon: const Icon(Icons.edit_note_rounded, size: 18),
-                          label: const Text('Edit EMI Plan / Schedule', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
-                          onPressed: () {
-                            Navigator.pop(ctx);
-                            EmiConversionSheet.show(context, existingPlan: linkedPlan);
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }
-
-              if (!tx.isEligibleForEmiConversion(knownCreditCards: _knownCreditCards)) {
-                return const SizedBox.shrink();
-              }
-
-              return SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFFF5C38),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  icon: const Icon(Icons.credit_card_outlined, size: 20),
-                  label: const Text('Convert to Card EMI',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    EmiConversionSheet.show(context, transaction: tx);
-                  },
-                ),
-              );
-            }(),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                // Delete button inside log
-                Expanded(
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFFEF4444),
-                      side: const BorderSide(color: Color(0xFFEF4444), width: 1.4),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                    label: const Text('Delete', style: TextStyle(fontWeight: FontWeight.bold)),
-                    onPressed: () async {
-                      final confirmed = await showDialog<bool>(
-                        context: context,
-                        builder: (c) => AlertDialog(
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                          title: const Text('Delete Transaction'),
-                          content: Text('Are you sure you want to delete transaction "${tx.referenceId}"?'),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(c, false),
-                              child: const Text('Cancel'),
-                            ),
-                            FilledButton(
-                              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEF4444)),
-                              onPressed: () => Navigator.pop(c, true),
-                              child: const Text('Delete'),
-                            ),
-                          ],
-                        ),
-                      );
-                      if (confirmed == true) {
-                        await _storage.deleteTransaction(tx.id, referenceId: tx.referenceId);
-                        if (!ctx.mounted) return;
-                        Navigator.pop(ctx);
-                        if (!mounted) return;
-                        _loadTransactions();
-                        if (mounted) {
-                          TopIslandToast.showSnack(context, 
-                            SnackBar(
-                              content: Text('Deleted ${tx.referenceId}', textAlign: TextAlign.center),
-                              backgroundColor: const Color(0xFFEF4444),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                        }
-                      }
-                    },
-                  ),
-                ),
-                const SizedBox(width: 10),
-                // Edit button inside log
-                Expanded(
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF0F766E),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    icon: const Icon(Icons.edit_note_rounded, size: 20),
-                    label: const Text('Edit', style: TextStyle(fontWeight: FontWeight.bold)),
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _editTransactions([tx]);
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-          ],
-        ),
-      ),
+    TransactionDetailsDialog.show(
+      context,
+      tx,
+      linkedPlan: _emiPlanById[tx.id] ?? _emiPlanByRef[tx.referenceId],
+      knownCreditCards: _knownCreditCards,
+      onUpdated: _loadTransactions,
+      onEdit: () => _editTransactions([tx]),
     );
   }
 
@@ -1345,14 +952,6 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
           ? const Center(child: CircularProgressIndicator())
           : GestureDetector(
               onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-              onHorizontalDragEnd: (details) {
-                final v = details.primaryVelocity ?? 0;
-                if (v < -300 && _tabController.index == 0) {
-                  _tabController.animateTo(1);
-                } else if (v > 300 && _tabController.index == 1) {
-                  _tabController.animateTo(0);
-                }
-              },
               behavior: HitTestBehavior.translucent,
               child: SafeArea(
                   child: Stack(
@@ -1664,40 +1263,66 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
                 ),
 
                 // ==========================================
-                // TRANSACTIONS LIST WITH MODERN MULTI-SELECT
+                // TRANSACTIONS LIST WITH SMOOTH GLIDING TABS
                 // ==========================================
                 Expanded(
-                  child: filtered.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.receipt_long_outlined, size: 48, color: Colors.grey.shade400),
-                              const SizedBox(height: 8),
-                              Text(
-                                _transactions.isEmpty ? 'No transactions yet' : 'No matching transactions',
-                                style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
-                              ),
-                              if (_activeFilterCount > 0) ...[
-                                const SizedBox(height: 12),
-                                FilledButton.tonalIcon(
-                                  onPressed: _resetAllFilters,
-                                  icon: const Icon(Icons.clear_all, size: 16),
-                                  label: const Text('Reset All Filters', style: TextStyle(fontSize: 13)),
-                                ),
-                              ],
-                            ],
-                          ),
-                        )
-                      : ValueListenableBuilder<Set<String>>(
-                          valueListenable: StorageService.instance.pendingSyncSetNotifier,
-                          builder: (context, pendingSyncSet, _) {
-                            return ListView.builder(
-                              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                              padding: EdgeInsets.fromLTRB(14, 4, 14, 64 + widget.bottomContentPadding),
-                              itemCount: filtered.length,
-                              itemBuilder: (context, index) {
-                                final tx = filtered[index];
+                  child: TabBarView(
+                    controller: _tabController,
+                    children: [
+                      _buildTransactionsListView(
+                        _transactions.where((tx) => _filterCriteria.matches(tx)).toList(),
+                        isDark,
+                      ),
+                      _buildTransactionsListView(
+                        _monthlyTransactions.where((tx) => _filterCriteria.matches(tx)).toList(),
+                        isDark,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+    ),
+  );
+}
+
+  Widget _buildTransactionsListView(List<FinanceTransaction> listItems, bool isDark) {
+    if (listItems.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.receipt_long_outlined, size: 48, color: Colors.grey.shade400),
+            const SizedBox(height: 8),
+            Text(
+              _transactions.isEmpty ? 'No transactions yet' : 'No matching transactions',
+              style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+            ),
+            if (_activeFilterCount > 0) ...[
+              const SizedBox(height: 12),
+              FilledButton.tonalIcon(
+                onPressed: _resetAllFilters,
+                icon: const Icon(Icons.clear_all, size: 16),
+                label: const Text('Reset All Filters', style: TextStyle(fontSize: 13)),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+    return ValueListenableBuilder<Set<String>>(
+      valueListenable: StorageService.instance.pendingSyncSetNotifier,
+      builder: (context, pendingSyncSet, _) {
+        return ListView.builder(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: EdgeInsets.fromLTRB(14, 4, 14, 64 + widget.bottomContentPadding),
+          itemCount: listItems.length,
+          itemBuilder: (context, index) {
+            final tx = listItems[index];
                                 final isTxTransfer = tx.isSelfTransfer || tx.flow == 'Transfer';
                                 final isWithdraw = tx.flow == 'Withdraw';
                                 final isSelected = _selectedIds.contains(tx.id);
@@ -2064,15 +1689,6 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
                                 },
                             );
                           },
-                        ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    ),
-    ),
-  );
-}
+                        );
+  }
 }

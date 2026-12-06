@@ -18,11 +18,13 @@ import '../widgets/top_island_toast.dart';
 class AccountBalancesScreen extends StatefulWidget {
   final bool isInitialSetup;
   final double bottomContentPadding;
+  final int initialTabIndex;
 
   const AccountBalancesScreen({
     super.key,
     this.isInitialSetup = false,
     this.bottomContentPadding = 0.0,
+    this.initialTabIndex = 0,
   });
 
   @override
@@ -66,10 +68,40 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _activeTabIndex = widget.initialTabIndex.clamp(0, 4);
+    _tabController = TabController(
+      length: 5,
+      vsync: this,
+      initialIndex: _activeTabIndex,
+    );
     _tabController.addListener(_onTabChanged);
+    _tabController.animation?.addListener(_onTabAnimationChanged);
+    QuickNavController.instance.pendingBalancesTabIndex.addListener(_onPendingTabIndex);
     _storage.emiPlansNotifier.addListener(_onEmiPlansChanged);
     _loadInitialData();
+  }
+
+  void _onPendingTabIndex() {
+    final target = QuickNavController.instance.pendingBalancesTabIndex.value;
+    if (target != null && mounted) {
+      QuickNavController.instance.pendingBalancesTabIndex.value = null;
+      final clamped = target.clamp(0, 4);
+      if (_tabController.index != clamped) {
+        _tabController.animateTo(clamped);
+      }
+      if (_activeTabIndex != clamped) {
+        setState(() => _activeTabIndex = clamped);
+      }
+    }
+  }
+
+  void _onTabAnimationChanged() {
+    final animVal = _tabController.animation?.value;
+    if (animVal == null || !mounted) return;
+    final target = animVal.round().clamp(0, 4);
+    if (target != _activeTabIndex) {
+      setState(() => _activeTabIndex = target);
+    }
   }
 
   void _onTabChanged() {
@@ -87,6 +119,8 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
   @override
   void dispose() {
     _tabController.removeListener(_onTabChanged);
+    _tabController.animation?.removeListener(_onTabAnimationChanged);
+    QuickNavController.instance.pendingBalancesTabIndex.removeListener(_onPendingTabIndex);
     _searchController.dispose();
     _storage.emiPlansNotifier.removeListener(_onEmiPlansChanged);
     _tabController.dispose();
@@ -878,13 +912,11 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
     }
     final totalDiff = totalAvailable - totalOpening;
 
-    return RefreshIndicator(
-      onRefresh: _loadInitialData,
-      child: ListView(
-        padding: EdgeInsets.fromLTRB(14, 12, 14, 24 + widget.bottomContentPadding),
-        children: [
-          // Total Bank Available Header Card
-          Container(
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+          child: Container(
             padding: const EdgeInsets.all(16),
             decoration: glassTileDecoration(
               context,
@@ -967,14 +999,18 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
               ],
             ),
           ),
-
-          const SizedBox(height: 16),
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Bank Accounts (${bankList.length})',
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _loadInitialData,
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(14, 14, 14, 24 + widget.bottomContentPadding),
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Bank Accounts (${bankList.length})',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: textPrimary),
               ),
               Text(
@@ -1089,22 +1125,6 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                                 : const Color(0xFFEF4444),
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF10B981).withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text(
-                            'Available',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF059669),
-                            ),
-                          ),
-                        ),
                       ],
                     ),
                     const SizedBox(width: 4),
@@ -1121,6 +1141,9 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
             }),
         ],
       ),
+    ),
+    ),
+    ],
     );
   }
 
@@ -1198,7 +1221,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                           border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.3)),
                         ),
                         child: Text(
-                          'Available: ₹${IndianCurrency.format(liveBal)}',
+                          '₹${IndianCurrency.format(liveBal)}',
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
@@ -1304,13 +1327,11 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
       }
     }
 
-    return RefreshIndicator(
-      onRefresh: _loadInitialData,
-      child: ListView(
-        padding: EdgeInsets.fromLTRB(14, 12, 14, 24 + widget.bottomContentPadding),
-        children: [
-          // Total Cards Overview Header Card
-          GlassContainer(
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+          child: GlassContainer(
             padding: const EdgeInsets.all(16),
             borderRadius: BorderRadius.circular(20),
             borderColor: isDark ? const Color(0xFF4F46E5).withValues(alpha: 0.45) : const Color(0xFFC7D2FE),
@@ -1491,14 +1512,18 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
               ],
             ),
           ),
-
-          const SizedBox(height: 16),
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Credit Cards (${ccList.length})',
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _loadInitialData,
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(14, 14, 14, 24 + widget.bottomContentPadding),
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Credit Cards (${ccList.length})',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: textPrimary),
               ),
               Text(
@@ -1894,7 +1919,9 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                                       toAccount: card,
                                       toPaymentType: 'Credit',
                                       amount: dueBill.remainingDue,
-                                      narration: 'Credit Card Bill Payment: $card',
+                                      narration: 'Cleared Card Bill',
+                                      returnToScreen: 'Balances',
+                                      returnToTabIndex: 1,
                                     ),
                                   );
                                 },
@@ -2119,6 +2146,9 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
             }),
         ],
       ),
+    ),
+    ),
+    ],
     );
   }
 
@@ -3250,13 +3280,11 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
     }
     final totalDiff = totalAvailable - totalOpening;
 
-    return RefreshIndicator(
-      onRefresh: _loadInitialData,
-      child: ListView(
-        padding: EdgeInsets.fromLTRB(14, 12, 14, 24 + widget.bottomContentPadding),
-        children: [
-          // Total Wallet Available Header Card
-          Container(
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+          child: Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: isDark ? const Color(0xFF0F766E).withValues(alpha: 0.3) : const Color(0xFFF0FDFA),
@@ -3338,14 +3366,18 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
               ],
             ),
           ),
-
-          const SizedBox(height: 16),
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Digital Wallets (${walletList.length})',
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _loadInitialData,
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(14, 14, 14, 24 + widget.bottomContentPadding),
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Digital Wallets (${walletList.length})',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: textPrimary),
               ),
               Text(
@@ -3460,22 +3492,6 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                                 : const Color(0xFFEF4444),
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF0D9488).withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text(
-                            'Available',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF0D9488),
-                            ),
-                          ),
-                        ),
                       ],
                     ),
                     const SizedBox(width: 4),
@@ -3492,6 +3508,9 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
             }),
         ],
       ),
+    ),
+    ),
+    ],
     );
   }
 
@@ -3569,7 +3588,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                           border: Border.all(color: const Color(0xFF0D9488).withValues(alpha: 0.3)),
                         ),
                         child: Text(
-                          'Available: ₹${IndianCurrency.format(liveBal)}',
+                          '₹${IndianCurrency.format(liveBal)}',
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
@@ -3643,13 +3662,11 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
     }
     final totalDiff = totalAvailable - totalOpening;
 
-    return RefreshIndicator(
-      onRefresh: _loadInitialData,
-      child: ListView(
-        padding: EdgeInsets.fromLTRB(14, 12, 14, 24 + widget.bottomContentPadding),
-        children: [
-          // Total Rewards Header Card
-          Container(
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+          child: Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: isDark ? const Color(0xFF78350F).withValues(alpha: 0.3) : const Color(0xFFFFFBEB),
@@ -3731,14 +3748,18 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
               ],
             ),
           ),
-
-          const SizedBox(height: 16),
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Rewards & Loyalty Programs (${rewardList.length})',
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _loadInitialData,
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(14, 14, 14, 24 + widget.bottomContentPadding),
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Rewards & Loyalty Programs (${rewardList.length})',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: textPrimary),
               ),
               Text(
@@ -3853,22 +3874,6 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                                 : const Color(0xFFEF4444),
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text(
-                            'Active Points',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFFD97706),
-                            ),
-                          ),
-                        ),
                       ],
                     ),
                     const SizedBox(width: 4),
@@ -3885,6 +3890,9 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
             }),
         ],
       ),
+    ),
+    ),
+    ],
     );
   }
 
@@ -3962,7 +3970,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                           border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.3)),
                         ),
                         child: Text(
-                          'Available: ${IndianCurrency.format(liveBal)} pts',
+                          '${IndianCurrency.format(liveBal)} pts',
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
@@ -4109,14 +4117,22 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
       ),
     );
   }
-  Future<void> _openCashAuditSheet() async {
-    final expectedDenoms = <int, int>{
-      for (final d in PaymentBreakdown.supportedDenominations)
-        d: _liveSummary?.cashDenominations[d] ?? (_config.cashOpeningDenominations[d] ?? 0),
-    };
-    final physicalDenoms = Map<int, int>.from(expectedDenoms);
-    final expectedTotal = _liveSummary?.totalCashInHand ?? _config.totalCashInHand;
-    final noteCtrl = TextEditingController();
+  Future<void> _openCashAuditSheet({CashAuditRecord? existing}) async {
+    final expectedDenoms = existing != null
+        ? Map<int, int>.from(existing.expectedDenominations)
+        : <int, int>{
+            for (final d in PaymentBreakdown.supportedDenominations)
+              d: _liveSummary?.cashDenominations[d] ?? (_config.cashOpeningDenominations[d] ?? 0),
+          };
+    final physicalDenoms = existing != null
+        ? Map<int, int>.from(existing.physicalDenominations)
+        : Map<int, int>.from(expectedDenoms);
+    double expectedDenomTotal = 0.0;
+    expectedDenoms.forEach((d, c) => expectedDenomTotal += d * c);
+    final ledgerCashTotal = _liveSummary?.totalCashInHand ?? _config.totalCashInHand;
+    final expectedTotal = expectedDenomTotal;
+    final ledgerGap = existing == null ? (ledgerCashTotal - expectedDenomTotal) : 0.0;
+    final noteCtrl = TextEditingController(text: existing?.note ?? '');
 
     await showModalBottomSheet<void>(
       context: context,
@@ -4207,6 +4223,13 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                       ],
                     ),
                   ),
+                  if (ledgerGap.abs() >= 0.01) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Note: Ledger cash total (₹${IndianCurrency.formatSmart(ledgerCashTotal)}) differs from denomination sum (₹${IndianCurrency.formatSmart(expectedDenomTotal)}) by ₹${IndianCurrency.formatSmart(ledgerGap.abs())} due to cash log(s) without matching denominations.',
+                      style: TextStyle(fontSize: 10.5, color: colors.textSecondary),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   Flexible(
                     child: ListView.separated(
@@ -4287,8 +4310,8 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                     child: FilledButton.icon(
                       onPressed: () async {
                         final record = CashAuditRecord(
-                          id: 'audit_${DateTime.now().millisecondsSinceEpoch}',
-                          timestamp: DateTime.now(),
+                          id: existing?.id ?? 'audit_${DateTime.now().millisecondsSinceEpoch}',
+                          timestamp: existing?.timestamp ?? DateTime.now(),
                           expectedTotal: expectedTotal,
                           physicalTotal: physicalTotal,
                           expectedDenominations: expectedDenoms,
@@ -4296,22 +4319,45 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                           note: noteCtrl.text.trim(),
                         );
                         await _storage.saveCashAuditRecord(record);
+
+                        // Update Cash In Hand opening denominations so live Cash In Hand reflects physical cash
+                        final currentLiveDenoms = <int, int>{
+                          for (final d in PaymentBreakdown.supportedDenominations)
+                            d: _liveSummary?.cashDenominations[d] ?? (_config.cashOpeningDenominations[d] ?? 0),
+                        };
+                        final nextOpeningDenoms = Map<int, int>.from(_config.cashOpeningDenominations);
+                        for (final d in PaymentBreakdown.supportedDenominations) {
+                          final deltaFromOpening = (currentLiveDenoms[d] ?? 0) - (_config.cashOpeningDenominations[d] ?? 0);
+                          nextOpeningDenoms[d] = (physicalDenoms[d] ?? 0) - deltaFromOpening;
+                        }
+                        final updatedConfig = _config.copyWith(
+                          cashOpeningDenominations: nextOpeningDenoms,
+                          isConfigured: true,
+                        );
+                        await _storage.saveAccountBalanceConfig(updatedConfig);
+                        final freshLive = await _storage.getLiveAccountBalances();
                         final updated = await _storage.getCashAuditRecords();
-                        if (mounted) setState(() => _cashAudits = updated);
+                        if (mounted) {
+                          setState(() {
+                            _config = updatedConfig;
+                            _liveSummary = freshLive;
+                            _cashAudits = updated;
+                          });
+                        }
                         if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
                         if (mounted) {
                           TopIslandToast.show(
                             context,
                             message: record.isMatched
-                                ? 'Cash Audit saved — Matched!'
-                                : 'Cash Audit saved (${record.isShortage ? 'Shortage' : 'Excess'} ₹${IndianCurrency.formatSmart(record.variance.abs())})',
+                                ? 'Cash Audit ${existing != null ? 'updated' : 'saved'} & Cash In Hand updated!'
+                                : 'Cash Audit ${existing != null ? 'updated' : 'saved'} & Cash In Hand updated to ₹${IndianCurrency.formatSmart(physicalTotal)}',
                             backgroundColor: vColor,
                             icon: Icons.fact_check_rounded,
                           );
                         }
                       },
                       icon: const Icon(Icons.save_rounded, size: 18),
-                      label: const Text('Save Audit Report'),
+                      label: Text(existing != null ? 'Update Audit Report' : 'Save Audit Report'),
                     ),
                   ),
                 ],
@@ -4370,6 +4416,13 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
           ),
         ),
         actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(dlgCtx).pop();
+              _openCashAuditSheet(existing: audit);
+            },
+            child: const Text('Edit'),
+          ),
           TextButton(
             onPressed: () async {
               await _storage.deleteCashAuditRecord(audit.id);

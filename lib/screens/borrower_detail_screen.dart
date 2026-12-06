@@ -393,10 +393,7 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
     final txMatch = allTxs.where((t) => t.referenceId == referenceId).toList();
     if (!mounted) return;
     if (txMatch.isNotEmpty) {
-      await showDialog<void>(
-        context: context,
-        builder: (_) => TransactionDetailsDialog(tx: txMatch.first),
-      );
+      await TransactionDetailsDialog.show(context, txMatch.first);
     } else {
       TopIslandToast.show(
         context,
@@ -409,20 +406,14 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
 
   Future<void> _openEntryDetails(LoanEntry entry) async {
     if (entry.parentTransaction != null) {
-      await showDialog<void>(
-        context: context,
-        builder: (_) => TransactionDetailsDialog(tx: entry.parentTransaction!),
-      );
+      await TransactionDetailsDialog.show(context, entry.parentTransaction!);
       return;
     }
     final allTxs = await StorageService.instance.getTransactions();
     final match = allTxs.where((t) => t.referenceId == entry.referenceId).toList();
     if (!mounted) return;
     if (match.isNotEmpty) {
-      await showDialog<void>(
-        context: context,
-        builder: (_) => TransactionDetailsDialog(tx: match.first),
-      );
+      await TransactionDetailsDialog.show(context, match.first);
     } else {
       TopIslandToast.showSnack(context, 
         const SnackBar(
