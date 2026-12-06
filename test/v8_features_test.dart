@@ -15,6 +15,7 @@ import 'package:daily_finance_app/services/clipboard_transaction_parser.dart';
 import 'package:daily_finance_app/services/google_sheets_service.dart';
 import 'package:daily_finance_app/services/quick_nav_controller.dart';
 import 'package:daily_finance_app/services/storage_service.dart';
+import 'package:daily_finance_app/services/upi_image_extractor_service.dart';
 import 'package:daily_finance_app/widgets/other_input_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -789,5 +790,61 @@ void main() {
 
     expect(find.text('Matched ✓'), findsOneWidget);
     expect(find.textContaining('differs from denomination sum'), findsOneWidget);
+  });
+
+  test('UpiImageExtractorService parses PhonePe & GPay OCR text and resolves account mappings', () {
+    final mappings = [
+      AccountNumberMapping(
+        id: 'm1',
+        accountName: 'HDFC Savings',
+        paymentType: 'UPI',
+        matchType: 'last_digits',
+        pattern: '4821',
+      ),
+    ];
+
+    const phonePeOcr = '''
+PhonePe
+Transaction Successful
+06 Dec 2026
+Paid to
+SWIGGY INDIA
+swiggy@ybl
+₹450
+Debited from
+XXXXXX4821 ₹450
+UTR: 612345678901
+''';
+    final resOut = UpiImageExtractorService.parseRecognizedText(
+      phonePeOcr,
+      accountMappings: mappings,
+      availablePurposes: const ['Food', 'Shopping', 'Others'],
+    );
+    expect(resOut.app, 'PhonePe');
+    expect(resOut.flow, 'Withdraw');
+    expect(resOut.amount, 450.0);
+    expect(resOut.account, 'HDFC Savings');
+    expect(resOut.paymentType, 'UPI');
+    expect(resOut.transactionId, '612345678901');
+    expect(resOut.purpose, 'Food');
+    expect(resOut.date, DateTime(2026, 12, 6));
+
+    const gpayOcr = '''
+Google Pay
+Received from
+RAHUL SHARMA
+rahul@okicici
+₹1,200.00
+05-12-2026
+''';
+    final resIn = UpiImageExtractorService.parseRecognizedText(
+      gpayOcr,
+      accountMappings: mappings,
+      availablePurposes: const ['Food', 'Others'],
+    );
+    expect(resIn.app, 'Google Pay');
+    expect(resIn.flow, 'Deposit');
+    expect(resIn.amount, 1200.0);
+    expect(resIn.name, 'RAHUL SHARMA');
   });
 }

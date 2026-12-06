@@ -11,6 +11,7 @@ import '../models/account_mapping_model.dart';
 import '../models/jar_model.dart';
 import '../utils/currency_formatter.dart';
 import '../services/storage_service.dart';
+import '../services/upi_image_extractor_service.dart';
 import '../services/ai_transaction_service.dart';
 import '../services/google_auth_service.dart';
 import '../services/google_sheets_service.dart';
@@ -167,6 +168,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     QuickNavController.instance.pendingEditTransactions.addListener(_onPendingEditTransactions);
     QuickNavController.instance.pendingTemplate.addListener(_onPendingTemplate);
     QuickNavController.instance.pendingRecurring.addListener(_onPendingRecurring);
+    QuickNavController.instance.pendingSharedUpiImages.addListener(_onPendingSharedUpiImages);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _handleStartupFlow();
       _checkDueEmiInstallmentsOnStartup();
@@ -175,6 +177,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       _onPendingEditTransactions();
       _onPendingTemplate();
       _onPendingRecurring();
+      _onPendingSharedUpiImages();
     });
   }
 
@@ -212,6 +215,109 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       _loadTransactionForEditing(txs[0]);
     } else {
       _loadMultipleTransactionsForEditing(txs);
+    }
+  }
+
+  Future<void> _onPendingSharedUpiImages() async {
+    final paths = QuickNavController.instance.pendingSharedUpiImages.value;
+    if (paths == null || paths.isEmpty || !mounted) return;
+    QuickNavController.instance.pendingSharedUpiImages.value = null;
+    await _extractAndFillFromUpiImages(paths);
+  }
+
+  Future<void> _extractAndFillFromUpiImages(List<String> imagePaths) async {
+    if (imagePaths.isEmpty || !mounted) return;
+    setState(() {
+      _resetEntireForm();
+      _isAiProcessing = true;
+    });
+    TopIslandToast.show(
+      context,
+      message: imagePaths.length > 1
+          ? 'Extracting ${imagePaths.length} UPI screenshots (OCR → AI)...'
+          : 'Extracting UPI screenshot (OCR → AI)...',
+      backgroundColor: const Color(0xFF4F46E5),
+      icon: Icons.document_scanner_rounded,
+    );
+
+    try {
+      final mappings = await _storage.getAccountMappings();
+      final catAccounts = await _storage.getCategoryAccounts();
+      final knownAccounts = catAccounts.values.expand((e) => e).toSet().toList();
+      final drafts = <ParsedTransactionDraft>[];
+      String lastEngine = 'On-Device OCR';
+      String? lastAiError;
+
+      for (final path in imagePaths) {
+        final extracted = await UpiImageExtractorService.extractFromImage(
+          path,
+          accountMappings: mappings,
+          availablePurposes: _purposes,
+          knownAccounts: knownAccounts,
+        );
+        lastEngine = extracted.sourceEngine;
+        lastAiError = extracted.aiError;
+        final refId = (extracted.reference != null && extracted.reference!.isNotEmpty)
+            ? extracted.reference!
+            : FinanceTransaction.generateReferenceId(extracted.date);
+        drafts.add(
+          ParsedTransactionDraft(
+            date: extracted.date,
+            referenceId: refId,
+            narration: extracted.buildNarration(),
+            flow: extracted.flow,
+            purpose: extracted.purpose ??
+                (_purposes.contains('Others')
+                    ? 'Others'
+                    : (_purposes.isNotEmpty ? _purposes.first : 'Others')),
+            spentFor: _spentFors.contains('Self')
+                ? 'Self'
+                : (_spentFors.isNotEmpty ? _spentFors.first : 'Self'),
+            paymentType: extracted.paymentType,
+            account: extracted.account ?? '',
+            amount: extracted.amount,
+            charges: extracted.charges,
+            app: extracted.app,
+            rawId: extracted.transactionId ?? '',
+          ),
+        );
+      }
+
+      if (!mounted || drafts.isEmpty) return;
+      setState(() {
+        _draftTransactions = drafts;
+        _currentDraftIndex = 0;
+      });
+      await _applyDraft(drafts.first);
+
+      if (mounted) {
+        final first = drafts.first;
+        final engineLabel = (lastAiError != null && lastEngine == 'On-Device OCR')
+            ? '$lastEngine • $lastAiError'
+            : lastEngine;
+        TopIslandToast.show(
+          context,
+          message: drafts.length > 1
+              ? '✨ Extracted ${drafts.length} UPI screenshots ($engineLabel)!'
+              : '✨ Auto-filled ($engineLabel): ₹${IndianCurrency.formatSmart(first.amount)}${first.account.isNotEmpty ? ' • ${first.account}' : ''}',
+          backgroundColor: lastAiError != null && lastEngine == 'On-Device OCR'
+              ? const Color(0xFFF59E0B)
+              : const Color(0xFF10B981),
+          icon: Icons.check_circle_rounded,
+        );
+      }
+    } catch (e) {
+      debugPrint('UPI image extraction error: $e');
+      if (mounted) {
+        TopIslandToast.show(
+          context,
+          message: 'Could not extract UPI screenshot. Please fill manually.',
+          backgroundColor: const Color(0xFFEF4444),
+          icon: Icons.error_outline_rounded,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isAiProcessing = false);
     }
   }
 
@@ -736,6 +842,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     QuickNavController.instance.pendingEditTransactions.removeListener(_onPendingEditTransactions);
     QuickNavController.instance.pendingTemplate.removeListener(_onPendingTemplate);
     QuickNavController.instance.pendingRecurring.removeListener(_onPendingRecurring);
+    QuickNavController.instance.pendingSharedUpiImages.removeListener(_onPendingSharedUpiImages);
     _referenceIdController.dispose();
     _narrationController.removeListener(_onNarrationChanged);
     _narrationController.dispose();
