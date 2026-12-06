@@ -42,35 +42,34 @@ class UpiExtractedData {
     this.rawText = '',
   });
 
+  /// Formats description as:
+  /// "Paid to <name> - <message>" (or "Received from <name> - <message>").
   String buildNarration() {
-    final parts = <String>[];
-    if (app.isNotEmpty && app != 'UPI') {
-      parts.add(app);
+    final prefix = flow == 'Deposit' ? 'Received from' : 'Paid to';
+    final cleanName = name?.trim() ?? '';
+    final cleanMsg = message?.trim() ?? '';
+
+    if (cleanName.isNotEmpty &&
+        cleanMsg.isNotEmpty &&
+        cleanMsg.toLowerCase() != cleanName.toLowerCase()) {
+      return '$prefix $cleanName - $cleanMsg';
     }
-    if (name != null && name!.trim().isNotEmpty) {
-      parts.add(name!.trim());
+    if (cleanName.isNotEmpty) {
+      return '$prefix $cleanName';
     }
-    if (message != null &&
-        message!.trim().isNotEmpty &&
-        message!.trim().toLowerCase() != (name ?? '').trim().toLowerCase()) {
-      parts.add(message!.trim());
+    if (cleanMsg.isNotEmpty) {
+      return '$prefix - $cleanMsg';
     }
-    if (transactionId != null && transactionId!.trim().isNotEmpty) {
-      parts.add('UTR: ${transactionId!.trim()}');
-    }
-    if (reference != null &&
-        reference!.trim().isNotEmpty &&
-        reference!.trim() != (transactionId ?? '').trim()) {
-      parts.add('Ref: ${reference!.trim()}');
-    }
-    return parts.join(' - ');
+    return app.isNotEmpty && app != 'UPI' ? '$prefix $app' : prefix;
   }
 }
 
-/// Extracts UPI transaction details by running on-device ML Kit OCR first (in
-/// spatial reading order) and feeding ONLY the extracted OCR text to the user's
-/// configured AI text models (Groq / OpenRouter / xAI / Gemini), with
-/// deterministic regex parsing as an offline fallback.
+/// Extracts UPI / bill payment receipt details:
+/// 1. Primary: Extracts directly from the image using Vision-capable AI models
+///    (Gemini / Groq / OpenRouter / xAI) so currency symbols (₹) and masked
+///    account numbers are read accurately without OCR artifacts.
+/// 2. Fallback: Runs spatial ML Kit OCR -> AI text model -> deterministic OCR
+///    with ₹-as-7 artifact correction.
 class UpiImageExtractorService {
   UpiImageExtractorService._();
 
@@ -85,28 +84,41 @@ class UpiImageExtractorService {
       throw Exception('Shared image file not found');
     }
 
-    // 1. Run On-Device ML Kit OCR and preserve spatial row/column reading order.
-    final ocrText = await _recognizeSpatialText(imagePath);
+    final bytes = await file.readAsBytes();
+    final mimeType = _detectImageMimeType(bytes, imagePath);
+    final base64Image = base64Encode(bytes);
 
-    // 2. Feed the extracted OCR text to the configured AI text models.
+    // 1. Primary: Extract directly from the image via Vision AI models.
+    final visionResult = await _extractWithVisionAi(
+      base64Image: base64Image,
+      mimeType: mimeType,
+      accountMappings: accountMappings,
+      availablePurposes: availablePurposes,
+      knownAccounts: knownAccounts,
+    );
+    if (visionResult.data != null && visionResult.data!.amount > 0) {
+      return visionResult.data!;
+    }
+
+    // 2. Fallback: Spatial ML Kit OCR -> AI Text Model -> Deterministic OCR.
+    final ocrText = await _recognizeSpatialText(imagePath);
     if (ocrText.trim().isNotEmpty) {
-      final aiResult = await _extractFromOcrTextWithAi(
+      final aiTextResult = await _extractFromOcrTextWithAi(
         ocrText: ocrText,
         accountMappings: accountMappings,
         availablePurposes: availablePurposes,
         knownAccounts: knownAccounts,
       );
-      if (aiResult.data != null && aiResult.data!.amount > 0) {
-        return aiResult.data!;
+      if (aiTextResult.data != null && aiTextResult.data!.amount > 0) {
+        return aiTextResult.data!;
       }
 
-      // 3. Offline deterministic fallback if AI keys are missing or AI failed.
       return parseRecognizedText(
         ocrText,
         accountMappings: accountMappings,
         availablePurposes: availablePurposes,
         knownAccounts: knownAccounts,
-        aiError: aiResult.error,
+        aiError: visionResult.error ?? aiTextResult.error,
       );
     }
 
@@ -115,12 +127,360 @@ class UpiImageExtractorService {
       accountMappings: accountMappings,
       availablePurposes: availablePurposes,
       knownAccounts: knownAccounts,
-      aiError: 'No text detected by OCR',
+      aiError: visionResult.error ?? 'No text detected by OCR',
     );
   }
 
+  static String _detectImageMimeType(Uint8List bytes, String path) {
+    if (bytes.length >= 4 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      return 'image/png';
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return 'image/webp';
+    }
+    if (path.toLowerCase().endsWith('.png')) return 'image/png';
+    return 'image/jpeg';
+  }
+
+  static bool _isLikelyVisionModel(String model) {
+    final m = model.toLowerCase();
+    return m.contains('vision') ||
+        m.contains('-vl') ||
+        m.contains('vl-') ||
+        m.contains('llama-4') ||
+        m.contains('gemini') ||
+        m.contains('gpt-4o') ||
+        m.contains('gpt-4.1') ||
+        m.contains('claude-3') ||
+        m.contains('claude-sonnet-4');
+  }
+
+  static List<String> _visionModelsForOpenAi(String apiKey, String? selectedModel) {
+    final k = apiKey.trim();
+    final models = <String>[];
+    if (selectedModel != null && selectedModel.isNotEmpty && _isLikelyVisionModel(selectedModel)) {
+      models.add(selectedModel);
+    }
+    if (k.startsWith('gsk_')) {
+      models.addAll(const [
+        'meta-llama/llama-4-scout-17b-16e-instruct',
+        'meta-llama/llama-4-maverick-17b-128e-instruct',
+      ]);
+    } else if (k.startsWith('sk-or-')) {
+      models.addAll(const [
+        'google/gemini-2.0-flash-001',
+        'meta-llama/llama-4-scout',
+        'qwen/qwen2.5-vl-72b-instruct:free',
+      ]);
+    } else if (k.startsWith('xai-')) {
+      models.addAll(const [
+        'grok-2-vision-1212',
+        'grok-vision-beta',
+      ]);
+    } else {
+      models.addAll(const [
+        'meta-llama/llama-4-scout-17b-16e-instruct',
+        'google/gemini-2.0-flash-001',
+      ]);
+    }
+    final seen = <String>{};
+    return models.where((m) => seen.add(m)).toList();
+  }
+
+  static List<String> _endpointsForKey(String apiKey) {
+    final k = apiKey.trim();
+    if (k.startsWith('gsk_')) {
+      return const ['https://api.groq.com/openai/v1/chat/completions'];
+    }
+    if (k.startsWith('sk-or-')) {
+      return const ['https://openrouter.ai/api/v1/chat/completions'];
+    }
+    if (k.startsWith('xai-')) {
+      return const ['https://api.x.ai/v1/chat/completions'];
+    }
+    return const [
+      'https://api.groq.com/openai/v1/chat/completions',
+      'https://openrouter.ai/api/v1/chat/completions',
+      'https://api.x.ai/v1/chat/completions',
+    ];
+  }
+
+  static String _buildExtractionPrompt({
+    required List<String> availablePurposes,
+    required List<String> knownAccounts,
+    String? ocrText,
+  }) {
+    final purposeList = availablePurposes.isNotEmpty
+        ? availablePurposes.join(', ')
+        : 'Food, Travel, Bills, Shopping, Transfer, Others';
+    final accountHint = knownAccounts.isNotEmpty
+        ? 'Known user accounts: ${knownAccounts.join(', ')}.'
+        : '';
+
+    final ocrSection = ocrText != null
+        ? '''
+
+IMPORTANT OCR NOTE:
+The OCR text below often misreads the ₹ rupee symbol as a leading digit "7" (for example: "₹123.14" -> "+7123.14", "₹5,864" -> "+75, 864", "₹5,987.14" -> "75, 987.14"). Remove any leading "7" currency artifact, currency symbols (₹, \$, Rs), commas, and spaces inside numbers. Verify that base_amount + charges == total_amount!
+
+OCR TEXT:
+"""
+$ocrText
+"""'''
+        : '';
+
+    return '''
+Extract the UPI / bill payment receipt details into STRICT JSON only (no markdown, no explanation).
+
+Allowed JSON keys:
+{
+  "date": "YYYY-MM-DD",
+  "app": "PhonePe | Google Pay | Paytm | CRED | BHIM | Amazon Pay | Navi | UPI",
+  "name": "Payee or Payer name (e.g. merchant/company/person name, without UPI ID or consumer number)",
+  "utr_id": "12-digit UTR / UPI Ref No / Transaction ID or null",
+  "message": "Payment note, bill title, or message (e.g. Electricity bill paid, Dinner, Rent) or null",
+  "base_amount": 0.0,
+  "charges": 0.0,
+  "total_amount": 0.0,
+  "direction": "Withdraw | Deposit | Self Transfer",
+  "mode": "UPI | Credit Card | Wallet | Bank",
+  "account": "Bank/card name or last 4 digits (e.g. 49 or 4821 or HDFC) if visible, else null",
+  "category": "Best match from [$purposeList] based primarily on the message and payee"
+}
+
+Rules:
+- "base_amount": Pure number ONLY (no ₹, \$, commas). If convenience fee / charges exist (e.g. Bill Amount ₹5,864 + Convenience fee ₹123.14 = Total ₹5,987.14), set base_amount = 5864.0 and charges = 123.14 and total_amount = 5987.14. If there are no separate charges, set base_amount = total_amount and charges = 0.0.
+- "direction": "Withdraw" if paid/sent/debited; "Deposit" if received/credited/refunded; "Self Transfer" if between own accounts.
+- "mode": "Credit Card" if paid via Credit Card / RuPay Credit Card / CRED; otherwise "UPI".
+- "category": Choose the closest category from [$purposeList] based primarily on "message" (e.g. "Electricity bill paid" -> Bills) and then "name".
+- "date": Today is ${DateTime.now().toIso8601String().split('T').first}.
+$accountHint$ocrSection
+''';
+  }
+
+  static Future<({UpiExtractedData? data, String? error})> _extractWithVisionAi({
+    required String base64Image,
+    required String mimeType,
+    required List<AccountNumberMapping> accountMappings,
+    required List<String> availablePurposes,
+    required List<String> knownAccounts,
+  }) async {
+    final storage = StorageService.instance;
+    final grokKey = (await storage.getGrokApiKey())?.trim() ?? '';
+    final geminiKey = (await storage.getGeminiApiKey())?.trim() ?? '';
+
+    if (grokKey.isEmpty && geminiKey.isEmpty) {
+      return (data: null, error: 'No AI API key configured');
+    }
+
+    final prompt = _buildExtractionPrompt(
+      availablePurposes: availablePurposes,
+      knownAccounts: knownAccounts,
+    );
+    final errors = <String>[];
+
+    // Try Gemini Vision first if configured (Gemini Flash handles Indian UPI screenshots cleanly).
+    if (geminiKey.isNotEmpty) {
+      final selectedGemini = await storage.getSelectedGeminiModel();
+      final candidates = <String>[
+        if (selectedGemini != null && selectedGemini.isNotEmpty && !selectedGemini.contains('3.6'))
+          selectedGemini,
+        'gemini-2.5-flash',
+        'gemini-2.0-flash',
+        'gemini-1.5-flash',
+      ];
+      final seen = <String>{};
+      for (final model in candidates) {
+        if (!seen.add(model)) continue;
+        final res = await _callGeminiVision(
+          apiKey: geminiKey,
+          model: model,
+          prompt: prompt,
+          base64Image: base64Image,
+          mimeType: mimeType,
+          accountMappings: accountMappings,
+          availablePurposes: availablePurposes,
+          knownAccounts: knownAccounts,
+        );
+        if (res.data != null) return (data: res.data, error: null);
+        if (res.error != null) errors.add(res.error!);
+      }
+    }
+
+    // Try OpenAI-compatible Vision (Groq / OpenRouter / xAI).
+    if (grokKey.isNotEmpty) {
+      final selectedGrok = await storage.getSelectedGrokModel();
+      final visionModels = _visionModelsForOpenAi(grokKey, selectedGrok);
+      for (final model in visionModels) {
+        final res = await _callOpenAiVision(
+          apiKey: grokKey,
+          model: model,
+          prompt: prompt,
+          base64Image: base64Image,
+          mimeType: mimeType,
+          accountMappings: accountMappings,
+          availablePurposes: availablePurposes,
+          knownAccounts: knownAccounts,
+        );
+        if (res.data != null) return (data: res.data, error: null);
+        if (res.error != null) errors.add(res.error!);
+      }
+    }
+
+    return (
+      data: null,
+      error: errors.isNotEmpty ? errors.first : 'Vision AI failed',
+    );
+  }
+
+  static Future<({UpiExtractedData? data, String? error})> _callGeminiVision({
+    required String apiKey,
+    required String model,
+    required String prompt,
+    required String base64Image,
+    required String mimeType,
+    required List<AccountNumberMapping> accountMappings,
+    required List<String> availablePurposes,
+    required List<String> knownAccounts,
+  }) async {
+    try {
+      final url = Uri.parse(
+        'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey',
+      );
+      final res = await http
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'contents': [
+                {
+                  'parts': [
+                    {'text': prompt},
+                    {
+                      'inline_data': {
+                        'mime_type': mimeType,
+                        'data': base64Image,
+                      }
+                    }
+                  ]
+                }
+              ],
+              'generationConfig': {
+                'temperature': 0.1,
+                'responseMimeType': 'application/json',
+              },
+            }),
+          )
+          .timeout(const Duration(seconds: 25));
+
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final content = data['candidates']?[0]?['content']?['parts']?[0]?['text']?.toString() ?? '';
+        final mapped = _mapAiJson(
+          content,
+          ocrText: '',
+          accountMappings: accountMappings,
+          availablePurposes: availablePurposes,
+          knownAccounts: knownAccounts,
+          sourceEngine: 'Vision ($model)',
+        );
+        if (mapped != null) return (data: mapped, error: null);
+        return (data: null, error: '$model returned invalid JSON');
+      }
+      debugPrint('UPI Vision Gemini ($model) HTTP ${res.statusCode}: ${res.body}');
+      return (data: null, error: '$model HTTP ${res.statusCode}');
+    } catch (e) {
+      debugPrint('UPI Vision Gemini error ($model): $e');
+      return (data: null, error: '$model error: $e');
+    }
+  }
+
+  static Future<({UpiExtractedData? data, String? error})> _callOpenAiVision({
+    required String apiKey,
+    required String model,
+    required String prompt,
+    required String base64Image,
+    required String mimeType,
+    required List<AccountNumberMapping> accountMappings,
+    required List<String> availablePurposes,
+    required List<String> knownAccounts,
+  }) async {
+    String? lastError;
+    for (final endpoint in _endpointsForKey(apiKey)) {
+      for (final useJsonFormat in [true, false]) {
+        try {
+          final res = await http
+              .post(
+                Uri.parse(endpoint),
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': 'Bearer $apiKey',
+                  if (endpoint.contains('openrouter.ai')) 'HTTP-Referer': 'https://dailyfinance.app',
+                  if (endpoint.contains('openrouter.ai')) 'X-Title': 'Daily Finance',
+                },
+                body: jsonEncode({
+                  'model': model,
+                  'messages': [
+                    {
+                      'role': 'user',
+                      'content': [
+                        {'type': 'text', 'text': prompt},
+                        {
+                          'type': 'image_url',
+                          'image_url': {'url': 'data:$mimeType;base64,$base64Image'},
+                        },
+                      ],
+                    }
+                  ],
+                  'temperature': 0.1,
+                  if (useJsonFormat) 'response_format': {'type': 'json_object'},
+                }),
+              )
+              .timeout(const Duration(seconds: 25));
+
+          if (res.statusCode == 200) {
+            final data = jsonDecode(res.body);
+            final content = data['choices']?[0]?['message']?['content']?.toString() ?? '';
+            final mapped = _mapAiJson(
+              content,
+              ocrText: '',
+              accountMappings: accountMappings,
+              availablePurposes: availablePurposes,
+              knownAccounts: knownAccounts,
+              sourceEngine: 'Vision ($model)',
+            );
+            if (mapped != null) return (data: mapped, error: null);
+            lastError = '$model returned invalid JSON';
+            break;
+          } else {
+            lastError = '$model HTTP ${res.statusCode}';
+            debugPrint('UPI Vision OpenAI ($endpoint / $model) HTTP ${res.statusCode}: ${res.body}');
+            if (res.statusCode != 400) break;
+          }
+        } catch (e) {
+          lastError = '$model error: $e';
+          debugPrint('UPI Vision OpenAI error ($endpoint / $model): $e');
+          break;
+        }
+      }
+    }
+    return (data: null, error: lastError);
+  }
+
   /// Extracts text via ML Kit and sorts lines by (top Y, left X) so multi-column
-  /// UPI receipts stay aligned when fed to the AI text model.
+  /// UPI receipts stay aligned when fed to the AI text fallback.
   static Future<String> _recognizeSpatialText(String imagePath) async {
     final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
     try {
@@ -173,24 +533,6 @@ class UpiImageExtractorService {
     }
   }
 
-  static List<String> _endpointsForKey(String apiKey) {
-    final k = apiKey.trim();
-    if (k.startsWith('gsk_')) {
-      return const ['https://api.groq.com/openai/v1/chat/completions'];
-    }
-    if (k.startsWith('sk-or-')) {
-      return const ['https://openrouter.ai/api/v1/chat/completions'];
-    }
-    if (k.startsWith('xai-')) {
-      return const ['https://api.x.ai/v1/chat/completions'];
-    }
-    return const [
-      'https://api.groq.com/openai/v1/chat/completions',
-      'https://openrouter.ai/api/v1/chat/completions',
-      'https://api.x.ai/v1/chat/completions',
-    ];
-  }
-
   static Future<({UpiExtractedData? data, String? error})> _extractFromOcrTextWithAi({
     required String ocrText,
     required List<AccountNumberMapping> accountMappings,
@@ -205,10 +547,10 @@ class UpiImageExtractorService {
       return (data: null, error: 'No AI API key configured');
     }
 
-    final prompt = _buildOcrAiPrompt(
-      ocrText: ocrText,
+    final prompt = _buildExtractionPrompt(
       availablePurposes: availablePurposes,
       knownAccounts: knownAccounts,
+      ocrText: ocrText,
     );
 
     final errors = <String>[];
@@ -237,7 +579,6 @@ class UpiImageExtractorService {
         if (selectedGemini != null && selectedGemini.isNotEmpty) selectedGemini,
         'gemini-2.5-flash',
         'gemini-2.0-flash',
-        'gemini-3.6-flash',
       ];
       final seen = <String>{};
       for (final model in candidates) {
@@ -258,53 +599,8 @@ class UpiImageExtractorService {
 
     return (
       data: null,
-      error: errors.isNotEmpty ? errors.first : 'AI extraction returned empty',
+      error: errors.isNotEmpty ? errors.first : 'AI text fallback failed',
     );
-  }
-
-  static String _buildOcrAiPrompt({
-    required String ocrText,
-    required List<String> availablePurposes,
-    required List<String> knownAccounts,
-  }) {
-    final purposeList = availablePurposes.isNotEmpty
-        ? availablePurposes.join(', ')
-        : 'Food, Travel, Bills, Shopping, Transfer, Others';
-    final accountHint = knownAccounts.isNotEmpty
-        ? 'Known user accounts: ${knownAccounts.join(', ')}.'
-        : '';
-
-    return '''
-Extract the UPI / payment receipt details from the following OCR text into STRICT JSON only (no markdown, no explanation).
-
-Allowed JSON keys:
-{
-  "date": "YYYY-MM-DD",
-  "app": "Google Pay | PhonePe | Paytm | CRED | BHIM | Amazon Pay | Navi | UPI",
-  "name": "Payee or Payer name (clean, without UPI ID or status words)",
-  "utr_id": "12-digit UTR / UPI Ref No / Transaction ID or null",
-  "message": "User note / message / remarks if present, else null",
-  "amount": 0.0,
-  "charges": 0.0,
-  "direction": "Withdraw | Deposit | Self Transfer",
-  "mode": "UPI | Credit Card | Wallet | Bank",
-  "account": "Bank/card name or last 4 digits (e.g. HDFC 4821 or 4821) if visible, else null",
-  "category": "Best match from: [$purposeList]",
-  "reference": "Order ID / Merchant Ref / Invoice Ref if different from utr_id, else null"
-}
-
-Rules:
-- "direction": "Withdraw" if paid/sent/debited; "Deposit" if received/credited/refunded; "Self Transfer" if transferred between own accounts.
-- "mode": "Credit Card" if paid via RuPay Credit Card / Credit Card / CRED card; otherwise "UPI".
-- "charges": Convenience fee / platform fee / surcharge / GST amount if separate from main amount, else 0.0.
-- "date": Today is ${DateTime.now().toIso8601String().split('T').first}. Use that if year/date is missing.
-$accountHint
-
-OCR TEXT:
-"""
-$ocrText
-"""
-''';
   }
 
   static Future<({UpiExtractedData? data, String? error})> _callOpenAiText({
@@ -320,19 +616,6 @@ $ocrText
     for (final endpoint in _endpointsForKey(apiKey)) {
       for (final useJsonFormat in [true, false]) {
         try {
-          final bodyMap = <String, dynamic>{
-            'model': model,
-            'messages': [
-              {
-                'role': 'system',
-                'content': 'You extract structured UPI receipt fields from OCR text into pure JSON only.',
-              },
-              {'role': 'user', 'content': prompt},
-            ],
-            'temperature': 0.1,
-            if (useJsonFormat) 'response_format': {'type': 'json_object'},
-          };
-
           final res = await http
               .post(
                 Uri.parse(endpoint),
@@ -342,7 +625,18 @@ $ocrText
                   if (endpoint.contains('openrouter.ai')) 'HTTP-Referer': 'https://dailyfinance.app',
                   if (endpoint.contains('openrouter.ai')) 'X-Title': 'Daily Finance',
                 },
-                body: jsonEncode(bodyMap),
+                body: jsonEncode({
+                  'model': model,
+                  'messages': [
+                    {
+                      'role': 'system',
+                      'content': 'Extract structured UPI receipt fields into pure JSON only.',
+                    },
+                    {'role': 'user', 'content': prompt},
+                  ],
+                  'temperature': 0.1,
+                  if (useJsonFormat) 'response_format': {'type': 'json_object'},
+                }),
               )
               .timeout(const Duration(seconds: 20));
 
@@ -355,20 +649,17 @@ $ocrText
               accountMappings: accountMappings,
               availablePurposes: availablePurposes,
               knownAccounts: knownAccounts,
-              sourceEngine: 'AI ($model)',
+              sourceEngine: 'OCR+AI ($model)',
             );
             if (mapped != null) return (data: mapped, error: null);
             lastError = '$model returned invalid JSON';
             break;
           } else {
             lastError = '$model HTTP ${res.statusCode}';
-            debugPrint('UPI OCR->AI OpenAI ($endpoint / $model) HTTP ${res.statusCode}: ${res.body}');
-            // Only retry without response_format if HTTP 400
             if (res.statusCode != 400) break;
           }
         } catch (e) {
           lastError = '$model error: $e';
-          debugPrint('UPI OCR->AI OpenAI error ($endpoint): $e');
           break;
         }
       }
@@ -418,17 +709,26 @@ $ocrText
           accountMappings: accountMappings,
           availablePurposes: availablePurposes,
           knownAccounts: knownAccounts,
-          sourceEngine: 'AI ($model)',
+          sourceEngine: 'OCR+AI ($model)',
         );
         if (mapped != null) return (data: mapped, error: null);
         return (data: null, error: '$model returned invalid JSON');
       }
-      debugPrint('UPI OCR->AI Gemini ($model) HTTP ${res.statusCode}: ${res.body}');
       return (data: null, error: '$model HTTP ${res.statusCode}');
     } catch (e) {
-      debugPrint('UPI OCR->AI Gemini error ($model): $e');
       return (data: null, error: '$model error: $e');
     }
+  }
+
+  static double _parseCleanAmount(dynamic raw) {
+    if (raw == null) return 0.0;
+    if (raw is num) return raw.toDouble();
+    final cleaned = raw
+        .toString()
+        .replaceAll(RegExp(r'[₹\$€£¥,\s+]'), '')
+        .replaceAll(RegExp(r'\b(?:rs\.?|inr|usd)\b', caseSensitive: false), '')
+        .trim();
+    return double.tryParse(cleaned) ?? 0.0;
   }
 
   static UpiExtractedData? _mapAiJson(
@@ -452,14 +752,24 @@ $ocrText
       cleaned = cleaned.substring(start, end + 1);
 
       final json = jsonDecode(cleaned) as Map<String, dynamic>;
-      final amount = (json['amount'] is num)
-          ? (json['amount'] as num).toDouble()
-          : (double.tryParse(json['amount']?.toString().replaceAll(',', '') ?? '') ?? 0.0);
-      if (amount <= 0) return null;
+      var baseAmount = _parseCleanAmount(json['base_amount'] ?? json['amount']);
+      final charges = _parseCleanAmount(json['charges']);
+      final totalAmount = _parseCleanAmount(json['total_amount']);
 
-      final charges = (json['charges'] is num)
-          ? (json['charges'] as num).toDouble()
-          : (double.tryParse(json['charges']?.toString().replaceAll(',', '') ?? '') ?? 0.0);
+      if (baseAmount <= 0 && totalAmount > 0) {
+        baseAmount = (charges > 0 && totalAmount > charges)
+            ? double.parse((totalAmount - charges).toStringAsFixed(2))
+            : totalAmount;
+      } else if (charges > 0 &&
+          totalAmount > 0 &&
+          (baseAmount - totalAmount).abs() < 0.05 &&
+          totalAmount > charges) {
+        // AI put total_amount in base_amount; subtract charges so _applyDraft's
+        // grossAmt = amount + charges stays exact.
+        baseAmount = double.parse((totalAmount - charges).toStringAsFixed(2));
+      }
+
+      if (baseAmount <= 0) return null;
 
       final parsedDate = DateTime.tryParse(json['date']?.toString() ?? '') ?? _parseDate(ocrText);
 
@@ -487,14 +797,16 @@ $ocrText
         resolvedAccount = accountHint.trim();
       }
 
-      final rawPurpose = json['category']?.toString() ?? json['purpose']?.toString();
-      final resolvedPurpose = _matchAvailablePurpose(rawPurpose, availablePurposes) ??
-          _inferPurpose('${json['name'] ?? ''} ${json['message'] ?? ''} $ocrText', availablePurposes);
-
-      final utr = _cleanNullable(json['utr_id']?.toString() ?? json['transaction_id']?.toString());
-      final ref = _cleanNullable(json['reference']?.toString());
       final msg = _cleanNullable(json['message']?.toString());
       final name = _cleanNullable(json['name']?.toString());
+      final rawPurpose = json['category']?.toString() ?? json['purpose']?.toString();
+
+      // Match purpose prioritizing message first, then AI category, then name.
+      final resolvedPurpose = _inferPurpose(msg ?? '', availablePurposes) ??
+          _matchAvailablePurpose(rawPurpose, availablePurposes) ??
+          _inferPurpose('${name ?? ''} $ocrText', availablePurposes);
+
+      final utr = _cleanNullable(json['utr_id']?.toString() ?? json['transaction_id']?.toString());
       final app = _cleanNullable(json['app']?.toString()) ?? _detectApp(ocrText);
 
       return UpiExtractedData(
@@ -503,13 +815,12 @@ $ocrText
         name: name,
         transactionId: utr,
         message: msg,
-        amount: amount,
+        amount: baseAmount,
         charges: charges,
         flow: flow,
         paymentType: paymentType,
         account: resolvedAccount,
         purpose: resolvedPurpose,
-        reference: ref,
         sourceEngine: sourceEngine,
         rawText: ocrText,
       );
@@ -540,6 +851,29 @@ $ocrText
     return null;
   }
 
+  /// Cleans common ML Kit OCR misreads of the Indian Rupee symbol (₹ -> 7)
+  /// and spaces inside comma-formatted numbers (e.g. "75, 987.14" -> "₹5,987.14",
+  /// "+7123.14" -> "+₹123.14").
+  static String sanitizeOcrCurrencyArtifacts(String text) {
+    var out = text;
+    // Remove space after comma inside numbers: "5, 987.14" -> "5,987.14"
+    out = out.replaceAllMapped(
+      RegExp(r'(\d),\s+(\d{3})'),
+      (m) => '${m.group(1)},${m.group(2)}',
+    );
+    // "+7123.14" or "+75,864" -> "+₹123.14" or "+₹5,864"
+    out = out.replaceAllMapped(
+      RegExp(r'\+\s*7(\d+(?:,\d{3})*(?:\.\d{1,2})?)'),
+      (m) => '+₹${m.group(1)}',
+    );
+    // Standalone "75,987.14" (leading 7 before digit+comma) -> "₹5,987.14"
+    out = out.replaceAllMapped(
+      RegExp(r'(^|[\s|])7(\d{1,2},\d{3}(?:,\d{3})*(?:\.\d{1,2})?)'),
+      (m) => '${m.group(1)}₹${m.group(2)}',
+    );
+    return out;
+  }
+
   /// Deterministic offline fallback parser (also unit-testable).
   static UpiExtractedData parseRecognizedText(
     String rawText, {
@@ -548,7 +882,7 @@ $ocrText
     List<String> knownAccounts = const [],
     String? aiError,
   }) {
-    final normalized = rawText.replaceAll('\r', '\n');
+    final normalized = sanitizeOcrCurrencyArtifacts(rawText.replaceAll('\r', '\n'));
     final lines = normalized
         .split('\n')
         .map((l) => l.trim())
@@ -556,12 +890,20 @@ $ocrText
         .toList();
 
     final app = _detectApp(normalized);
-    final amount = _extractAmount(normalized);
     final charges = _extractCharges(normalized);
+    final billAmt = _extractLabeledAmount(normalized, r'bill\s*amount');
+    final totalAmt = _extractLabeledAmount(normalized, r'total\s*amount') ?? _extractAmount(normalized);
+
+    var amount = billAmt ?? totalAmt;
+    if (billAmt == null && charges > 0 && totalAmt > charges) {
+      amount = double.parse((totalAmt - charges).toStringAsFixed(2));
+    }
+
     final flow = _detectFlow(normalized);
     final date = _parseDate(normalized);
     final txnId = _extractTransactionId(normalized);
-    final name = _extractName(lines, app);
+    final message = _extractMessage(lines, normalized);
+    final name = _extractName(lines, app, message);
 
     var paymentType = RegExp(r'\b(credit\s*card|rupay)\b', caseSensitive: false).hasMatch(normalized)
         ? 'Credit Card'
@@ -574,13 +916,15 @@ $ocrText
       onPaymentTypeMatched: (pt) => paymentType = pt,
     );
 
-    final purpose = _inferPurpose('${name ?? ''} $normalized', availablePurposes);
+    final purpose = _inferPurpose(message ?? '', availablePurposes) ??
+        _inferPurpose('${name ?? ''} $normalized', availablePurposes);
 
     return UpiExtractedData(
       date: date,
       app: app,
       name: name,
       transactionId: txnId,
+      message: message,
       amount: amount,
       charges: charges,
       flow: flow,
@@ -607,12 +951,22 @@ $ocrText
     return 'UPI';
   }
 
+  static double? _extractLabeledAmount(String text, String labelPattern) {
+    final m = RegExp(
+      '$labelPattern\\s*[:\\-]?\\s*[+₹rs.\\s]*(?:7(?=[0-9]{1,2},)|)(?:\\\$|₹)?\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (m == null) return null;
+    final val = _parseCleanAmount(m.group(1));
+    return val > 0 ? val : null;
+  }
+
   static double _extractAmount(String text) {
-    final rupeeMatches = RegExp(r'[₹]\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)').allMatches(text);
+    final rupeeMatches = RegExp(r'[₹\$]\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)').allMatches(text);
     final candidates = <double>[];
     for (final m in rupeeMatches) {
-      final val = double.tryParse((m.group(1) ?? '').replaceAll(',', ''));
-      if (val != null && val > 0 && val < 10000000) candidates.add(val);
+      final val = _parseCleanAmount(m.group(1));
+      if (val > 0 && val < 10000000) candidates.add(val);
     }
     if (candidates.isNotEmpty) return candidates.first;
 
@@ -621,19 +975,19 @@ $ocrText
       caseSensitive: false,
     ).allMatches(text);
     for (final m in rsMatches) {
-      final val = double.tryParse((m.group(1) ?? '').replaceAll(',', ''));
-      if (val != null && val > 0 && val < 10000000) return val;
+      final val = _parseCleanAmount(m.group(1));
+      if (val > 0 && val < 10000000) return val;
     }
     return 0.0;
   }
 
   static double _extractCharges(String text) {
     final m = RegExp(
-      r'(?:convenience\s*fee|platform\s*fee|charges?|surcharge|fee)\s*[:\-]?\s*[₹rs.\s]*([0-9][0-9,]*(?:\.[0-9]{1,2})?)',
+      r'(?:convenience\s*fee(?:\s*\([^)]*\))?|platform\s*fee|charges?|surcharge|fee)\s*[:\-]?\s*[+₹\$rs.\s]*([0-9][0-9,]*(?:\.[0-9]{1,2})?)',
       caseSensitive: false,
     ).firstMatch(text);
     if (m != null) {
-      return double.tryParse((m.group(1) ?? '').replaceAll(',', '')) ?? 0.0;
+      return _parseCleanAmount(m.group(1));
     }
     return 0.0;
   }
@@ -655,16 +1009,38 @@ $ocrText
 
   static String? _extractTransactionId(String text) {
     final utr = RegExp(
-      r'(?:utr|upi\s*ref(?:\s*no)?|upi\s*transaction\s*id|transaction\s*id|ref\s*(?:id|no))\s*[:\-#]?\s*([A-Z0-9]{8,26})',
+      r'(?:utr|upi\s*ref(?:\s*no)?)\s*[:\-#]?\s*([A-Z0-9]{8,26})',
       caseSensitive: false,
     ).firstMatch(text);
     if (utr != null) return utr.group(1);
+
+    final txn = RegExp(
+      r'(?:upi\s*transaction\s*id|transaction\s*id|ref\s*(?:id|no))\s*[:\-#]?\s*([A-Z0-9]{8,26})',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (txn != null) return txn.group(1);
 
     final twelveDigit = RegExp(r'\b([0-9]{12})\b').firstMatch(text);
     return twelveDigit?.group(1);
   }
 
-  static String? _extractName(List<String> lines, String app) {
+  static String? _extractMessage(List<String> lines, String fullText) {
+    final billLine = RegExp(
+      r'\b([A-Za-z][A-Za-z\s]{2,35}\bbill\s+paid)\b',
+      caseSensitive: false,
+    ).firstMatch(fullText);
+    if (billLine != null) {
+      return billLine.group(1)?.trim();
+    }
+    for (int i = 0; i < lines.length; i++) {
+      final m = RegExp(r'^(?:message|note|remarks?)\s*[:\-]\s*(.+)$', caseSensitive: false)
+          .firstMatch(lines[i]);
+      if (m != null) return m.group(1)?.trim();
+    }
+    return null;
+  }
+
+  static String? _extractName(List<String> lines, String app, String? message) {
     for (int i = 0; i < lines.length; i++) {
       final low = lines[i].toLowerCase();
       if (low == 'paid to' ||
@@ -674,7 +1050,7 @@ $ocrText
           low == 'to') {
         if (i + 1 < lines.length) {
           final next = lines[i + 1];
-          if (!next.contains('@') && !RegExp(r'^[₹0-9]').hasMatch(next)) {
+          if (!next.contains('@') && !RegExp(r'^[₹\$0-9]').hasMatch(next)) {
             return next;
           }
         }
@@ -692,14 +1068,16 @@ $ocrText
     }
 
     for (final line in lines) {
-      if (line.contains('@')) continue;
+      if (line.contains('@') || line.contains('₹') || line.contains('\$')) continue;
       if (line.toLowerCase().contains(app.toLowerCase())) continue;
-      if (RegExp(r'^(transaction|payment|completed|successful|debited|credited|utr|upi|[₹0-9])',
-              caseSensitive: false)
-          .hasMatch(line)) {
+      if (message != null && line.toLowerCase() == message.toLowerCase()) continue;
+      if (RegExp(
+        r'^(transaction|payment|bill\s*(?:payment|amount|details)|total\s*amount|convenience\s*fee|bharat\s*connect|completed|successful|debited|credited|utr|upi|[+₹\$0-9])',
+        caseSensitive: false,
+      ).hasMatch(line)) {
         continue;
       }
-      if (line.length >= 3 && line.length <= 40) return line;
+      if (line.length >= 3 && line.length <= 100) return line;
     }
     return null;
   }
@@ -763,15 +1141,29 @@ $ocrText
   }
 
   static String? _inferPurpose(String text, List<String> availablePurposes) {
-    if (availablePurposes.isEmpty) return null;
+    if (availablePurposes.isEmpty || text.trim().isEmpty) return null;
     final low = text.toLowerCase();
+
+    // Direct match against user's configured purpose names first.
+    for (final p in availablePurposes) {
+      final pLow = p.trim().toLowerCase();
+      if (pLow.isNotEmpty && pLow != 'other' && pLow != 'others' && low.contains(pLow)) {
+        return p;
+      }
+    }
+
     const keywordMap = <String, List<String>>{
-      'Food': ['swiggy', 'zomato', 'restaurant', 'cafe', 'tea', 'coffee', 'food', 'bakery', 'hotel'],
-      'Travel': ['uber', 'ola', 'rapido', 'irctc', 'metro', 'fuel', 'petrol', 'diesel', 'flight', 'bus'],
-      'Shopping': ['amazon', 'flipkart', 'myntra', 'meesho', 'mart', 'store', 'retail'],
-      'Bills': ['electricity', 'recharge', 'airtel', 'jio', 'vi ', 'broadband', 'water', 'gas', 'bill'],
-      'Health': ['pharmacy', 'medical', 'hospital', 'clinic', 'apollo', 'medplus'],
+      'Bills': [
+        'electricity', 'power', 'apcpdcl', 'bescom', 'tsspdcl', 'water', 'gas',
+        'recharge', 'airtel', 'jio', 'vi ', 'broadband', 'dth', 'bill', 'utility', 'utilities',
+      ],
+      'Electricity': ['electricity', 'power', 'apcpdcl', 'bescom', 'tsspdcl'],
+      'Food': ['swiggy', 'zomato', 'restaurant', 'cafe', 'tea', 'coffee', 'food', 'bakery', 'hotel', 'dinner', 'lunch', 'breakfast'],
+      'Travel': ['uber', 'ola', 'rapido', 'irctc', 'metro', 'fuel', 'petrol', 'diesel', 'flight', 'bus', 'cab', 'auto'],
+      'Shopping': ['amazon', 'flipkart', 'myntra', 'meesho', 'mart', 'store', 'retail', 'grocery', 'groceries'],
+      'Health': ['pharmacy', 'medical', 'hospital', 'clinic', 'apollo', 'medplus', 'medicine'],
       'Entertainment': ['netflix', 'spotify', 'bookmyshow', 'prime', 'hotstar', 'movie'],
+      'Rent': ['rent', 'house rent', 'flat'],
     };
     for (final entry in keywordMap.entries) {
       if (entry.value.any((k) => low.contains(k))) {

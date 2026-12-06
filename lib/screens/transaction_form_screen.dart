@@ -234,8 +234,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     TopIslandToast.show(
       context,
       message: imagePaths.length > 1
-          ? 'Extracting ${imagePaths.length} UPI screenshots (OCR → AI)...'
-          : 'Extracting UPI screenshot (OCR → AI)...',
+          ? 'Extracting ${imagePaths.length} UPI screenshots...'
+          : 'Extracting UPI screenshot...',
       backgroundColor: const Color(0xFF4F46E5),
       icon: Icons.document_scanner_rounded,
     );
@@ -257,9 +257,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         );
         lastEngine = extracted.sourceEngine;
         lastAiError = extracted.aiError;
-        final refId = (extracted.reference != null && extracted.reference!.isNotEmpty)
-            ? extracted.reference!
-            : FinanceTransaction.generateReferenceId(extracted.date);
+        final refId = FinanceTransaction.generateReferenceId(extracted.date);
         drafts.add(
           ParsedTransactionDraft(
             date: extracted.date,

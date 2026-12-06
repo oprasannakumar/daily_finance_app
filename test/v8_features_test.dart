@@ -846,5 +846,36 @@ rahul@okicici
     expect(resIn.flow, 'Deposit');
     expect(resIn.amount, 1200.0);
     expect(resIn.name, 'RAHUL SHARMA');
+    expect(resIn.buildNarration(), 'Received from RAHUL SHARMA');
+
+    // Verify OCR rupee-as-7 artifact cleanup & PhonePe bill extraction
+    const billOcrWithRupeeAs7 = '''
+Bill Payment Successful
+06:21 PM on 03 Dec 2026
+Electricity bill paid
+Central Power Distribution Company Ltd. of Andhra Pradesh (APCPDCL)
+Bill Amount +75, 864
+Convenience fee(inclusive of GST)
++7123.14
+Total Amount 75, 987.14
+PhonePe Transaction ID
+NB26120318201454156968002
+UTR:307197694930
+''';
+    final resBill = UpiImageExtractorService.parseRecognizedText(
+      billOcrWithRupeeAs7,
+      accountMappings: mappings,
+      availablePurposes: const ['Bills', 'Food', 'Others'],
+    );
+    expect(resBill.amount, 5864.0);
+    expect(resBill.charges, 123.14);
+    expect(resBill.purpose, 'Bills');
+    expect(resBill.flow, 'Withdraw');
+    expect(resBill.transactionId, '307197694930');
+    expect(resBill.message, 'Electricity bill paid');
+    expect(
+      resBill.buildNarration(),
+      'Paid to Central Power Distribution Company Ltd. of Andhra Pradesh (APCPDCL) - Electricity bill paid',
+    );
   });
 }
