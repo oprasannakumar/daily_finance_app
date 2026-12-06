@@ -7,6 +7,13 @@ class TopIslandToast {
   static OverlayEntry? _activeEntry;
   static Timer? _dismissTimer;
 
+  static void dismiss() {
+    _dismissTimer?.cancel();
+    _dismissTimer = null;
+    _activeEntry?.remove();
+    _activeEntry = null;
+  }
+
   static void show(
     BuildContext context, {
     required String message,
@@ -19,9 +26,7 @@ class TopIslandToast {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
 
-    _dismissTimer?.cancel();
-    _activeEntry?.remove();
-    _activeEntry = null;
+    dismiss();
 
     final statusTop = MediaQuery.viewPaddingOf(overlay.context).top;
     final accent = backgroundColor ?? const Color(0xFF6366F1);
@@ -33,23 +38,32 @@ class TopIslandToast {
         top: statusTop + 8,
         left: 56,
         right: 56,
-        child: IgnorePointer(
-          ignoring: !hasAction,
-          child: Center(
-            child: Material(
-              color: Colors.transparent,
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0.0, end: 1.0),
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutBack,
-                builder: (_, value, child) => Transform.scale(
-                  scale: 0.85 + 0.15 * value,
-                  child: Opacity(
-                    opacity: value.clamp(0.0, 1.0),
-                    child: child,
-                  ),
+        child: Center(
+          child: Material(
+            color: Colors.transparent,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0.0, end: 1.0),
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutBack,
+              builder: (_, value, child) => Transform.scale(
+                scale: 0.85 + 0.15 * value,
+                child: Opacity(
+                  opacity: value.clamp(0.0, 1.0),
+                  child: child,
                 ),
-                child: Container(
+              ),
+              child: Dismissible(
+                key: UniqueKey(),
+                direction: DismissDirection.horizontal,
+                onDismissed: (_) => dismiss(),
+                child: GestureDetector(
+                  onTap: hasAction ? null : dismiss,
+                  onVerticalDragEnd: (details) {
+                    if ((details.primaryVelocity ?? 0) < -100) {
+                      dismiss();
+                    }
+                  },
+                  child: Container(
                   constraints: const BoxConstraints(maxWidth: 360),
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                   decoration: BoxDecoration(
@@ -129,10 +143,24 @@ class TopIslandToast {
                           ),
                         ),
                       ],
+                      const SizedBox(width: 8),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: dismiss,
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 15,
+                            color: Colors.white.withValues(alpha: 0.72),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
               ),
+            ),
             ),
           ),
         ),
