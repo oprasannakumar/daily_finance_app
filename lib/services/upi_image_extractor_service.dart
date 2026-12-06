@@ -88,7 +88,10 @@ class UpiImageExtractorService {
     final mimeType = _detectImageMimeType(bytes, imagePath);
     final base64Image = base64Encode(bytes);
 
-    // 1. Primary: Extract directly from the image via Vision AI models.
+    // Start ML Kit OCR in parallel with Vision AI so fallback has zero extra OCR wait.
+    final ocrFuture = _recognizeSpatialText(imagePath).catchError((_) => '');
+
+    // 1. Primary: Extract directly from the image via Vision AI (fast single-pass).
     final visionResult = await _extractWithVisionAi(
       base64Image: base64Image,
       mimeType: mimeType,
@@ -100,8 +103,8 @@ class UpiImageExtractorService {
       return visionResult.data!;
     }
 
-    // 2. Fallback: Spatial ML Kit OCR -> AI Text Model -> Deterministic OCR.
-    final ocrText = await _recognizeSpatialText(imagePath);
+    // 2. Fallback: Already-computed spatial ML Kit OCR -> AI Text Model -> Deterministic OCR.
+    final ocrText = await ocrFuture;
     if (ocrText.trim().isNotEmpty) {
       final aiTextResult = await _extractFromOcrTextWithAi(
         ocrText: ocrText,
@@ -291,42 +294,36 @@ $accountHint$ocrSection
     );
     final errors = <String>[];
 
-    // Try Gemini Vision first if configured (Gemini Flash handles Indian UPI screenshots cleanly).
+    // Try single fastest Gemini Vision model first if configured.
     if (geminiKey.isNotEmpty) {
       final selectedGemini = await storage.getSelectedGeminiModel();
-      final candidates = <String>[
-        if (selectedGemini != null && selectedGemini.isNotEmpty && !selectedGemini.contains('3.6'))
-          selectedGemini,
-        'gemini-2.5-flash',
-        'gemini-2.0-flash',
-        'gemini-1.5-flash',
-      ];
-      final seen = <String>{};
-      for (final model in candidates) {
-        if (!seen.add(model)) continue;
-        final res = await _callGeminiVision(
-          apiKey: geminiKey,
-          model: model,
-          prompt: prompt,
-          base64Image: base64Image,
-          mimeType: mimeType,
-          accountMappings: accountMappings,
-          availablePurposes: availablePurposes,
-          knownAccounts: knownAccounts,
-        );
-        if (res.data != null) return (data: res.data, error: null);
-        if (res.error != null) errors.add(res.error!);
-      }
+      final model = (selectedGemini != null &&
+              selectedGemini.isNotEmpty &&
+              !selectedGemini.contains('3.6'))
+          ? selectedGemini
+          : 'gemini-2.5-flash';
+      final res = await _callGeminiVision(
+        apiKey: geminiKey,
+        model: model,
+        prompt: prompt,
+        base64Image: base64Image,
+        mimeType: mimeType,
+        accountMappings: accountMappings,
+        availablePurposes: availablePurposes,
+        knownAccounts: knownAccounts,
+      );
+      if (res.data != null) return (data: res.data, error: null);
+      if (res.error != null) errors.add(res.error!);
     }
 
-    // Try OpenAI-compatible Vision (Groq / OpenRouter / xAI).
+    // Try single fastest OpenAI-compatible Vision model (Groq / OpenRouter / xAI).
     if (grokKey.isNotEmpty) {
       final selectedGrok = await storage.getSelectedGrokModel();
       final visionModels = _visionModelsForOpenAi(grokKey, selectedGrok);
-      for (final model in visionModels) {
+      if (visionModels.isNotEmpty) {
         final res = await _callOpenAiVision(
           apiKey: grokKey,
-          model: model,
+          model: visionModels.first,
           prompt: prompt,
           base64Image: base64Image,
           mimeType: mimeType,
@@ -383,7 +380,7 @@ $accountHint$ocrSection
               },
             }),
           )
-          .timeout(const Duration(seconds: 25));
+          .timeout(const Duration(seconds: 10));
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
@@ -419,61 +416,56 @@ $accountHint$ocrSection
   }) async {
     String? lastError;
     for (final endpoint in _endpointsForKey(apiKey)) {
-      for (final useJsonFormat in [true, false]) {
-        try {
-          final res = await http
-              .post(
-                Uri.parse(endpoint),
-                headers: {
-                  'Content-Type': 'application/json',
-                  'Authorization': 'Bearer $apiKey',
-                  if (endpoint.contains('openrouter.ai')) 'HTTP-Referer': 'https://dailyfinance.app',
-                  if (endpoint.contains('openrouter.ai')) 'X-Title': 'Daily Finance',
-                },
-                body: jsonEncode({
-                  'model': model,
-                  'messages': [
-                    {
-                      'role': 'user',
-                      'content': [
-                        {'type': 'text', 'text': prompt},
-                        {
-                          'type': 'image_url',
-                          'image_url': {'url': 'data:$mimeType;base64,$base64Image'},
-                        },
-                      ],
-                    }
-                  ],
-                  'temperature': 0.1,
-                  if (useJsonFormat) 'response_format': {'type': 'json_object'},
-                }),
-              )
-              .timeout(const Duration(seconds: 25));
+      try {
+        final res = await http
+            .post(
+              Uri.parse(endpoint),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $apiKey',
+                if (endpoint.contains('openrouter.ai')) 'HTTP-Referer': 'https://dailyfinance.app',
+                if (endpoint.contains('openrouter.ai')) 'X-Title': 'Daily Finance',
+              },
+              body: jsonEncode({
+                'model': model,
+                'messages': [
+                  {
+                    'role': 'user',
+                    'content': [
+                      {'type': 'text', 'text': prompt},
+                      {
+                        'type': 'image_url',
+                        'image_url': {'url': 'data:$mimeType;base64,$base64Image'},
+                      },
+                    ],
+                  }
+                ],
+                'temperature': 0.1,
+                if (!endpoint.contains('openrouter.ai')) 'response_format': {'type': 'json_object'},
+              }),
+            )
+            .timeout(const Duration(seconds: 10));
 
-          if (res.statusCode == 200) {
-            final data = jsonDecode(res.body);
-            final content = data['choices']?[0]?['message']?['content']?.toString() ?? '';
-            final mapped = _mapAiJson(
-              content,
-              ocrText: '',
-              accountMappings: accountMappings,
-              availablePurposes: availablePurposes,
-              knownAccounts: knownAccounts,
-              sourceEngine: 'Vision ($model)',
-            );
-            if (mapped != null) return (data: mapped, error: null);
-            lastError = '$model returned invalid JSON';
-            break;
-          } else {
-            lastError = '$model HTTP ${res.statusCode}';
-            debugPrint('UPI Vision OpenAI ($endpoint / $model) HTTP ${res.statusCode}: ${res.body}');
-            if (res.statusCode != 400) break;
-          }
-        } catch (e) {
-          lastError = '$model error: $e';
-          debugPrint('UPI Vision OpenAI error ($endpoint / $model): $e');
-          break;
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body);
+          final content = data['choices']?[0]?['message']?['content']?.toString() ?? '';
+          final mapped = _mapAiJson(
+            content,
+            ocrText: '',
+            accountMappings: accountMappings,
+            availablePurposes: availablePurposes,
+            knownAccounts: knownAccounts,
+            sourceEngine: 'Vision ($model)',
+          );
+          if (mapped != null) return (data: mapped, error: null);
+          lastError = '$model returned invalid JSON';
+        } else {
+          lastError = '$model HTTP ${res.statusCode}';
+          debugPrint('UPI Vision OpenAI ($endpoint / $model) HTTP ${res.statusCode}: ${res.body}');
         }
+      } catch (e) {
+        lastError = '$model error: $e';
+        debugPrint('UPI Vision OpenAI error ($endpoint / $model): $e');
       }
     }
     return (data: null, error: lastError);
@@ -575,26 +567,22 @@ $accountHint$ocrSection
 
     if (geminiKey.isNotEmpty) {
       final selectedGemini = await storage.getSelectedGeminiModel();
-      final candidates = <String>[
-        if (selectedGemini != null && selectedGemini.isNotEmpty) selectedGemini,
-        'gemini-2.5-flash',
-        'gemini-2.0-flash',
-      ];
-      final seen = <String>{};
-      for (final model in candidates) {
-        if (!seen.add(model)) continue;
-        final res = await _callGeminiText(
-          apiKey: geminiKey,
-          model: model,
-          prompt: prompt,
-          ocrText: ocrText,
-          accountMappings: accountMappings,
-          availablePurposes: availablePurposes,
-          knownAccounts: knownAccounts,
-        );
-        if (res.data != null) return (data: res.data, error: null);
-        if (res.error != null) errors.add(res.error!);
-      }
+      final model = (selectedGemini != null &&
+              selectedGemini.isNotEmpty &&
+              !selectedGemini.contains('3.6'))
+          ? selectedGemini
+          : 'gemini-2.5-flash';
+      final res = await _callGeminiText(
+        apiKey: geminiKey,
+        model: model,
+        prompt: prompt,
+        ocrText: ocrText,
+        accountMappings: accountMappings,
+        availablePurposes: availablePurposes,
+        knownAccounts: knownAccounts,
+      );
+      if (res.data != null) return (data: res.data, error: null);
+      if (res.error != null) errors.add(res.error!);
     }
 
     return (
@@ -614,54 +602,49 @@ $accountHint$ocrSection
   }) async {
     String? lastError;
     for (final endpoint in _endpointsForKey(apiKey)) {
-      for (final useJsonFormat in [true, false]) {
-        try {
-          final res = await http
-              .post(
-                Uri.parse(endpoint),
-                headers: {
-                  'Content-Type': 'application/json',
-                  'Authorization': 'Bearer $apiKey',
-                  if (endpoint.contains('openrouter.ai')) 'HTTP-Referer': 'https://dailyfinance.app',
-                  if (endpoint.contains('openrouter.ai')) 'X-Title': 'Daily Finance',
-                },
-                body: jsonEncode({
-                  'model': model,
-                  'messages': [
-                    {
-                      'role': 'system',
-                      'content': 'Extract structured UPI receipt fields into pure JSON only.',
-                    },
-                    {'role': 'user', 'content': prompt},
-                  ],
-                  'temperature': 0.1,
-                  if (useJsonFormat) 'response_format': {'type': 'json_object'},
-                }),
-              )
-              .timeout(const Duration(seconds: 20));
+      try {
+        final res = await http
+            .post(
+              Uri.parse(endpoint),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $apiKey',
+                if (endpoint.contains('openrouter.ai')) 'HTTP-Referer': 'https://dailyfinance.app',
+                if (endpoint.contains('openrouter.ai')) 'X-Title': 'Daily Finance',
+              },
+              body: jsonEncode({
+                'model': model,
+                'messages': [
+                  {
+                    'role': 'system',
+                    'content': 'Extract structured UPI receipt fields into pure JSON only.',
+                  },
+                  {'role': 'user', 'content': prompt},
+                ],
+                'temperature': 0.1,
+                if (!endpoint.contains('openrouter.ai')) 'response_format': {'type': 'json_object'},
+              }),
+            )
+            .timeout(const Duration(seconds: 8));
 
-          if (res.statusCode == 200) {
-            final data = jsonDecode(res.body);
-            final content = data['choices']?[0]?['message']?['content']?.toString() ?? '';
-            final mapped = _mapAiJson(
-              content,
-              ocrText: ocrText,
-              accountMappings: accountMappings,
-              availablePurposes: availablePurposes,
-              knownAccounts: knownAccounts,
-              sourceEngine: 'OCR+AI ($model)',
-            );
-            if (mapped != null) return (data: mapped, error: null);
-            lastError = '$model returned invalid JSON';
-            break;
-          } else {
-            lastError = '$model HTTP ${res.statusCode}';
-            if (res.statusCode != 400) break;
-          }
-        } catch (e) {
-          lastError = '$model error: $e';
-          break;
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body);
+          final content = data['choices']?[0]?['message']?['content']?.toString() ?? '';
+          final mapped = _mapAiJson(
+            content,
+            ocrText: ocrText,
+            accountMappings: accountMappings,
+            availablePurposes: availablePurposes,
+            knownAccounts: knownAccounts,
+            sourceEngine: 'OCR+AI ($model)',
+          );
+          if (mapped != null) return (data: mapped, error: null);
+          lastError = '$model returned invalid JSON';
+        } else {
+          lastError = '$model HTTP ${res.statusCode}';
         }
+      } catch (e) {
+        lastError = '$model error: $e';
       }
     }
     return (data: null, error: lastError);
@@ -698,7 +681,7 @@ $accountHint$ocrSection
               },
             }),
           )
-          .timeout(const Duration(seconds: 20));
+          .timeout(const Duration(seconds: 8));
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
