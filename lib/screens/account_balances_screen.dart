@@ -796,16 +796,21 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                   ),
                 if (_activeTabIndex != 2)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 2),
+                    padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
                     child: TextField(
                       controller: _searchController,
                       onChanged: (val) => setState(() => _searchQuery = val),
+                      style: const TextStyle(fontSize: 13),
                       decoration: InputDecoration(
                         hintText: 'Search accounts...',
-                        prefixIcon: Icon(Icons.search_rounded, size: 20, color: textSecondary),
+                        hintStyle: const TextStyle(fontSize: 13),
+                        prefixIcon: Icon(Icons.search_rounded, size: 18, color: textSecondary),
+                        prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 34),
                         suffixIcon: _searchQuery.isNotEmpty
                             ? IconButton(
-                                icon: Icon(Icons.close_rounded, size: 18, color: textSecondary),
+                                icon: Icon(Icons.close_rounded, size: 16, color: textSecondary),
+                                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                padding: EdgeInsets.zero,
                                 onPressed: () {
                                   _searchController.clear();
                                   setState(() => _searchQuery = '');
@@ -817,17 +822,17 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                             ? Colors.white.withValues(alpha: 0.06)
                             : Colors.white.withValues(alpha: 0.78),
                         isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(12),
                           borderSide: BorderSide(color: borderColor),
                         ),
                         enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(12),
                           borderSide: BorderSide(color: borderColor),
                         ),
                         focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(12),
                           borderSide: BorderSide(color: primaryColor, width: 1.4),
                         ),
                       ),
@@ -1323,13 +1328,15 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
       }
     }
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-          child: GlassContainer(
-            padding: const EdgeInsets.all(16),
-            borderRadius: BorderRadius.circular(20),
+    return RefreshIndicator(
+      onRefresh: _loadInitialData,
+      child: ListView(
+        padding: EdgeInsets.fromLTRB(14, 8, 14, 24 + widget.bottomContentPadding),
+        children: [
+          // Compact, scrollable Credit Cards summary header
+          GlassContainer(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            borderRadius: BorderRadius.circular(16),
             borderColor: isDark ? const Color(0xFF4F46E5).withValues(alpha: 0.45) : const Color(0xFFC7D2FE),
             gradientColors: isDark
                 ? [const Color(0xFF312E81).withValues(alpha: 0.55), const Color(0xFF1E1B4B).withValues(alpha: 0.4)]
@@ -1340,14 +1347,14 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                 Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(10),
+                      padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
                         color: const Color(0xFF6366F1).withValues(alpha: 0.2),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.credit_card_rounded, color: Color(0xFF4F46E5), size: 24),
+                      child: const Icon(Icons.credit_card_rounded, color: Color(0xFF4F46E5), size: 16),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1355,17 +1362,18 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                           Text(
                             'TOTAL CREDIT CARDS LIMIT',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 9.5,
                               fontWeight: FontWeight.bold,
-                              letterSpacing: 0.5,
+                              letterSpacing: 0.4,
                               color: isDark ? const Color(0xFFA5B4FC) : const Color(0xFF3730A3),
                             ),
                           ),
-                          const SizedBox(height: 2),
                           Text(
                             '₹${IndianCurrency.format(totalCreditLimit)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 22,
+                              fontSize: 16.5,
                               fontWeight: FontWeight.w800,
                               color: isDark ? Colors.white : const Color(0xFF1E1B4B),
                             ),
@@ -1374,20 +1382,20 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                       ),
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
                         color: (totalCreditLimit > 0 && (totalUsedLimit / totalCreditLimit) > 0.5
                                 ? const Color(0xFFEF4444)
                                 : const Color(0xFF4F46E5))
                             .withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(16),
                       ),
                       child: Text(
                         totalCreditLimit > 0
                             ? '${((totalUsedLimit / totalCreditLimit) * 100).toStringAsFixed(0)}% Used'
                             : '0% Used',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w800,
                           color: totalCreditLimit > 0 && (totalUsedLimit / totalCreditLimit) > 0.5
                               ? const Color(0xFFEF4444)
@@ -1397,11 +1405,11 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 6),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(99),
                   child: LinearProgressIndicator(
-                    minHeight: 7,
+                    minHeight: 4,
                     value: totalCreditLimit > 0
                         ? (totalUsedLimit / totalCreditLimit).clamp(0.0, 1.0)
                         : 0.0,
@@ -1415,122 +1423,76 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                     ),
                   ),
                 ),
-                const SizedBox(height: 14),
-                Row(
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF10B981).withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'AVAILABLE LIMIT',
-                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF059669)),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '₹${IndianCurrency.format(totalAvailableLimit)}',
-                              style: const TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF059669),
-                              ),
-                            ),
-                          ],
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        'Avail: ₹${IndianCurrency.format(totalAvailableLimit)}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF059669),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEF4444).withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'USED / OUTSTANDING',
-                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFFDC2626)),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '₹${IndianCurrency.format(totalUsedLimit)}',
-                              style: const TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFFDC2626),
-                              ),
-                            ),
-                          ],
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF4444).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        'Used: ₹${IndianCurrency.format(totalUsedLimit)}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFFDC2626),
                         ),
                       ),
                     ),
+                    if ((_liveSummary?.totalUnbilledEmiPrincipal ?? 0.0) > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFF5C38).withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFFF5C38).withValues(alpha: 0.25)),
+                        ),
+                        child: Text(
+                          'EMI: ₹${IndianCurrency.format(_liveSummary!.totalUnbilledEmiPrincipal)}',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFFFF5C38)),
+                        ),
+                      ),
                   ],
                 ),
-                if ((_liveSummary?.totalUnbilledEmiPrincipal ?? 0.0) > 0) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFF5C38).withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFFFF5C38).withValues(alpha: 0.25)),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.pie_chart_outline_rounded, size: 15, color: Color(0xFFFF5C38)),
-                            SizedBox(width: 7),
-                            Text(
-                              'Unbilled Active EMIs',
-                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFFFF5C38)),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          '₹${IndianCurrency.format(_liveSummary!.totalUnbilledEmiPrincipal)}',
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFFFF5C38)),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
-        ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: _loadInitialData,
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(14, 14, 14, 24 + widget.bottomContentPadding),
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Credit Cards (${ccList.length})',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: textPrimary),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Credit Cards (${ccList.length})',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: textPrimary),
               ),
               Text(
                 'Pull to refresh ⟳',
-                style: TextStyle(fontSize: 11.5, color: textSecondary),
+                style: TextStyle(fontSize: 11, color: textSecondary),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
 
-          // Best Card to Use Today Optimizer Banner
+          // Compact Best Card to Use Today Banner
           if (_liveSummary != null && ccList.isNotEmpty)
             () {
               final candidates = ccList
@@ -1547,57 +1509,33 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
               });
               final best = candidates.first;
               return Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: isDark
                         ? [const Color(0xFF1E1B4B), const Color(0xFF312E81)]
                         : [const Color(0xFFEEF2FF), const Color(0xFFE0E7FF)],
                   ),
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(10),
                   border: Border.all(
                     color: const Color(0xFF6366F1).withValues(alpha: 0.35),
                   ),
                 ),
                 child: Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF6366F1).withValues(alpha: 0.16),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.auto_awesome_rounded, color: Color(0xFF6366F1), size: 18),
-                    ),
-                    const SizedBox(width: 10),
+                    const Icon(Icons.auto_awesome_rounded, color: Color(0xFF6366F1), size: 15),
+                    const SizedBox(width: 7),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'BEST CARD TO SWIPE TODAY',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              color: isDark ? const Color(0xFFA5B4FC) : const Color(0xFF4338CA),
-                              letterSpacing: 0.6,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${best.cardName} · ${best.interestFreeDays}d interest-free',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.bold,
-                              color: textPrimary,
-                            ),
-                          ),
-                          Text(
-                            'Avail: ₹${IndianCurrency.format(best.availableLimit)} · Bill Day ${best.billDay}',
-                            style: TextStyle(fontSize: 11, color: textSecondary),
-                          ),
-                        ],
+                      child: Text(
+                        'Best today: ${best.cardName} · ${best.interestFreeDays}d free · Avail ₹${IndianCurrency.format(best.availableLimit)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: textPrimary,
+                        ),
                       ),
                     ),
                   ],
@@ -1659,16 +1597,16 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
               return GestureDetector(
                 onTap: () => _openAccountHistory(card),
                 child: Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(14),
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.fromLTRB(11, 9, 11, 9),
                 decoration: BoxDecoration(
                   color: cardBg,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: borderColor, width: 1.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: borderColor, width: 1.0),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.03),
-                      blurRadius: 4,
+                      color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.03),
+                      blurRadius: 3,
                       offset: const Offset(0, 1),
                     ),
                   ],
@@ -1676,71 +1614,62 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Top Row: Card Title & Available Badge
+                    // Top Row: Card Title & Compact Available Badge
                     Row(
                       children: [
                         Container(
-                          padding: const EdgeInsets.all(8),
+                          padding: const EdgeInsets.all(5),
                           decoration: BoxDecoration(
                             color: const Color(0xFF6366F1).withValues(alpha: 0.12),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.credit_card_rounded, color: Color(0xFF4F46E5), size: 18),
+                          child: const Icon(Icons.credit_card_rounded, color: Color(0xFF4F46E5), size: 15),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             card,
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: textPrimary),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: textPrimary),
                           ),
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                           decoration: BoxDecoration(
                             color: const Color(0xFF10B981).withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(7),
                             border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.3)),
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              const Text(
-                                'AVAILABLE',
-                                style: TextStyle(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w800,
-                                  color: Color(0xFF059669),
-                                ),
-                              ),
-                              Text(
-                                '₹${IndianCurrency.format(available)}',
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF059669),
-                                ),
-                              ),
-                            ],
+                          child: Text(
+                            'Avail ₹${IndianCurrency.format(available)}',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF059669),
+                            ),
                           ),
                         ),
-                        const SizedBox(width: 4),
+                        const SizedBox(width: 2),
                         IconButton(
-                          icon: const Icon(Icons.delete_outline_rounded, size: 20, color: Color(0xFFEF4444)),
+                          icon: const Icon(Icons.delete_outline_rounded, size: 17, color: Color(0xFFEF4444)),
                           tooltip: 'Remove $card',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                           visualDensity: VisualDensity.compact,
                           onPressed: () => _removeAccountDialog('Credit Cards', card),
                         ),
                       ],
                     ),
 
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 6),
 
                     // Utilization Progress Bar
                     ClipRRect(
                       borderRadius: BorderRadius.circular(4),
                       child: LinearProgressIndicator(
                         value: utilization,
-                        minHeight: 6,
+                        minHeight: 4,
                         backgroundColor: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
                         valueColor: AlwaysStoppedAnimation<Color>(
                           utilization > 0.8
@@ -1749,20 +1678,20 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                         ),
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 5),
 
                     // Limits row: Total Limit & Used Limit
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          '${isShared ? "Group Limit: " : "Limit: "}₹${IndianCurrency.format(totalLimit)}',
-                          style: TextStyle(fontSize: 12, color: textSecondary, fontWeight: FontWeight.w600),
+                          '${isShared ? "Grp Limit: " : "Limit: "}₹${IndianCurrency.format(totalLimit)}',
+                          style: TextStyle(fontSize: 11, color: textSecondary, fontWeight: FontWeight.w600),
                         ),
                         Text(
-                          '${isShared ? "Group Used: " : "Used: "}₹${IndianCurrency.format(usedLimit)} (${(utilization * 100).toStringAsFixed(1)}%)',
+                          '${isShared ? "Grp Used: " : "Used: "}₹${IndianCurrency.format(usedLimit)} (${(utilization * 100).toStringAsFixed(1)}%)',
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 11,
                             fontWeight: FontWeight.bold,
                             color: utilization > 0.8
                                 ? const Color(0xFFEF4444)
@@ -1771,15 +1700,15 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                         ),
                       ],
                     ),
-                    if (isShared) ...[
-                      const SizedBox(height: 5),
+                    if (isShared && individualUsedLimit > 0.01) ...[
+                      const SizedBox(height: 2),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
                             'This Card Used',
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 10.5,
                               color: textSecondary,
                               fontWeight: FontWeight.w500,
                             ),
@@ -1787,7 +1716,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                           Text(
                             '₹${IndianCurrency.format(individualUsedLimit)}${totalLimit > 0 ? ' (${((individualUsedLimit / totalLimit) * 100).clamp(0.0, 100.0).toStringAsFixed(1)}%)' : ''}',
                             style: const TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 10.5,
                               fontWeight: FontWeight.w700,
                               color: Color(0xFF6366F1),
                             ),
@@ -1796,75 +1725,55 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                       ),
                     ],
 
-                    // Billed vs Unbilled vs Blocked EMI Split & Interest-Free Days
-                    if (liveSummary != null &&
-                        (individualUsedLimit > 0.01 || liveSummary.interestFreeDays != null)) ...[
-                      const SizedBox(height: 8),
+                    // Compact Pills + Billing Cycle combined row
+                    if ((liveSummary != null && (individualUsedLimit > 0.01 || liveSummary.interestFreeDays != null)) ||
+                        billDay != null ||
+                        dueDay != null ||
+                        nextDue != null) ...[
+                      const SizedBox(height: 5),
                       Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
+                        spacing: 5,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          if (liveSummary.billedDueAmount > 0.01)
+                          if (liveSummary != null && liveSummary.billedDueAmount > 0.01)
                             InkWell(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(10),
                               onTap: () => _showCardBillFilterSheet(card, isBilled: true, billDay: billDay),
                               child: _buildCardSplitPill(
                                 'Billed: ₹${IndianCurrency.format(liveSummary.billedDueAmount)}',
                                 const Color(0xFFEF4444),
                               ),
                             ),
-                          if (liveSummary.unbilledSpendAmount > 0.01)
+                          if (liveSummary != null && liveSummary.unbilledSpendAmount > 0.01)
                             InkWell(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(10),
                               onTap: () => _showCardBillFilterSheet(card, isBilled: false, billDay: billDay),
                               child: _buildCardSplitPill(
                                 'Unbilled: ₹${IndianCurrency.format(liveSummary.unbilledSpendAmount)}',
                                 const Color(0xFFF59E0B),
                               ),
                             ),
-                          if (liveSummary.blockedEmiPrincipal > 0.01)
+                          if (liveSummary != null && liveSummary.blockedEmiPrincipal > 0.01)
                             _buildCardSplitPill(
                               'EMI: ₹${IndianCurrency.format(liveSummary.blockedEmiPrincipal)}',
                               const Color(0xFF6366F1),
                             ),
-                          if (liveSummary.interestFreeDays != null)
+                          if (liveSummary?.interestFreeDays != null)
                             _buildCardSplitPill(
-                              '${liveSummary.interestFreeDays}d interest-free',
+                              '${liveSummary!.interestFreeDays}d free',
                               const Color(0xFF10B981),
                             ),
+                          if (billDay != null || dueDay != null || nextDue != null)
+                            Text(
+                              [
+                                if (billDay != null) 'Bill ${billDay}th',
+                                if (dueDay != null) 'Due ${dueDay}th',
+                                if (nextDue != null) 'Next ${DateFormat('dd MMM').format(nextDue)}',
+                              ].join(' · '),
+                              style: TextStyle(fontSize: 10.5, color: textSecondary, fontWeight: FontWeight.w500),
+                            ),
                         ],
-                      ),
-                    ],
-
-                    // Billing & Due Cycle Info
-                    if (billDay != null || dueDay != null || nextDue != null) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF0F172A).withValues(alpha: 0.6) : const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.calendar_month_rounded, size: 14, color: textSecondary),
-                            const SizedBox(width: 6),
-                            if (billDay != null)
-                              Text('Bill: ${billDay}th  •  ', style: TextStyle(fontSize: 11.5, color: textSecondary)),
-                            if (dueDay != null)
-                              Text('Due: ${dueDay}th', style: TextStyle(fontSize: 11.5, color: textSecondary)),
-                            const Spacer(),
-                            if (nextDue != null)
-                              Text(
-                                'Next Due: ${DateFormat('dd MMM').format(nextDue)}',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: primaryColor,
-                                ),
-                              ),
-                          ],
-                        ),
                       ),
                     ],
                     if (dueBill != null) ...[
@@ -2142,9 +2051,6 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
             }),
         ],
       ),
-    ),
-    ),
-    ],
     );
   }
 
