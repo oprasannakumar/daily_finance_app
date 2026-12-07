@@ -148,8 +148,9 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final type = widget.breakdown.paymentType;
     final isCash = type == 'Cash';
+    final isCharges = type == 'Charges';
     final hasType = type != null && type.isNotEmpty;
-    final showAccount = hasType && !isCash;
+    final showAccount = hasType && !isCash && !isCharges;
     final isOtherAccount = widget.breakdown.account == 'Other';
 
     final themeColors = AppThemeColors.of(context);
@@ -204,8 +205,9 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
                             widget.breakdown.recalculateCashAmount();
                             _amountController.text = widget.breakdown.amount.toStringAsFixed(2);
                           } else {
-                            // Reset account to null so user must explicitly select
+                            // Reset account to null so user must explicitly select (or keep null for Charges)
                             widget.breakdown.account = null;
+                            widget.breakdown.otherAccountText = null;
                           }
                         });
                         widget.onChanged();

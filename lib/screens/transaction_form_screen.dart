@@ -1360,7 +1360,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
   }
 
   void _applyAccountToBreakdown(PaymentBreakdown b, String? accName, String paymentType) {
-    if (accName == null || accName.trim().isEmpty || paymentType == 'Cash') {
+    if (accName == null || accName.trim().isEmpty || paymentType == 'Cash' || paymentType == 'Charges') {
       b.account = null;
       b.otherAccountText = null;
       return;
@@ -3309,7 +3309,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
           );
           return;
         }
-        if (b.paymentType != 'Cash' && (b.account == null || b.account!.isEmpty)) {
+        if (b.paymentType != 'Cash' && b.paymentType != 'Charges' && (b.account == null || b.account!.isEmpty)) {
           TopIslandToast.showSnack(context, 
             SnackBar(
               content: Text('Please select Account for "From" mode #${i + 1} (${b.paymentType})', textAlign: TextAlign.center),
@@ -3334,7 +3334,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
           );
           return;
         }
-        if (b.paymentType != 'Cash' && (b.account == null || b.account!.isEmpty)) {
+        if (b.paymentType != 'Cash' && b.paymentType != 'Charges' && (b.account == null || b.account!.isEmpty)) {
           TopIslandToast.showSnack(context, 
             SnackBar(
               content: Text('Please select Account for "To" mode #${i + 1} (${b.paymentType})', textAlign: TextAlign.center),
@@ -3509,7 +3509,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         );
         return;
       }
-      if (b.paymentType != 'Cash' && (b.account == null || b.account!.isEmpty)) {
+      if (b.paymentType != 'Cash' && b.paymentType != 'Charges' && (b.account == null || b.account!.isEmpty)) {
         TopIslandToast.showSnack(context, 
           SnackBar(
             content: Text('Please select Account for mode #${i + 1} (${b.paymentType})', textAlign: TextAlign.center),

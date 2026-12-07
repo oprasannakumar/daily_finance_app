@@ -1685,29 +1685,27 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                     const SizedBox(height: 5),
 
                     // Row right below usage indicator:
-                    // If shared: <total limit> on left, <this card used> / <grp used> on right (no labels).
+                    // If shared: Total: <total limit> on left, Used: <this card used> / <grp used> on right.
                     // Otherwise: Limit & Used.
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
                           isShared
-                              ? '₹${IndianCurrency.format(totalLimit)}'
+                              ? 'Total: ₹${IndianCurrency.format(totalLimit)}'
                               : 'Limit: ₹${IndianCurrency.format(totalLimit)}',
                           style: TextStyle(fontSize: 11, color: textSecondary, fontWeight: FontWeight.w600),
                         ),
                         Text(
                           isShared
-                              ? '₹${IndianCurrency.format(individualUsedLimit)} / ₹${IndianCurrency.format(usedLimit)}'
+                              ? 'Used: ₹${IndianCurrency.format(individualUsedLimit)} / ₹${IndianCurrency.format(usedLimit)}'
                               : 'Used: ₹${IndianCurrency.format(usedLimit)} (${(utilization * 100).toStringAsFixed(1)}%)',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
-                            color: isShared
-                                ? const Color(0xFF6366F1)
-                                : (utilization > 0.8
-                                    ? const Color(0xFFEF4444)
-                                    : (isDark ? Colors.white70 : const Color(0xFF475569))),
+                            color: utilization > 0.8
+                                ? const Color(0xFFEF4444)
+                                : (isDark ? Colors.white70 : const Color(0xFF475569)),
                           ),
                         ),
                       ],
