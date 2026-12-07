@@ -319,7 +319,7 @@ void main() {
       'EMIs & Recurring',
       'AI Engine & API Keys',
       'Parameters',
-      'Jars & Funds',
+      'Jars',
       'Vault',
     ];
     for (final title in expectedOrder) {

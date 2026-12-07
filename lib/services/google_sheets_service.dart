@@ -10,6 +10,7 @@ import '../models/jar_model.dart';
 import '../models/transaction_model.dart';
 import 'google_auth_service.dart';
 import 'storage_service.dart';
+import 'vault_security_service.dart';
 
 class GoogleSheetsService {
   static final GoogleSheetsService instance = GoogleSheetsService._internal();
@@ -3253,6 +3254,8 @@ class GoogleSheetsService {
       final jars = await storage.getJars(includeArchived: true);
       final vaultTemplates = await storage.getVaultTemplatesJson();
       final vaultRecords = await storage.getVaultRecordsJson();
+      await VaultSecurityService.instance.ensureLoaded();
+      final vaultSecConfig = VaultSecurityService.instance.config;
       final accountMappings = await storage.getAccountMappings();
 
       final nowStr = DateFormat('dd/MMM/yyyy HH:mm:ss').format(DateTime.now());
@@ -3350,6 +3353,17 @@ class GoogleSheetsService {
           vr['id']?.toString() ?? '',
           vr['templateId']?.toString() ?? '',
           jsonEncode(vr),
+          nowStr,
+        ]);
+      }
+
+      // 11. Vault Security Metadata (salt/verifier only, never plaintext passphrase)
+      if (vaultSecConfig.hasPassphraseConfigured || vaultSecConfig.isSecurityEnabled) {
+        rows.add([
+          'Vault Security',
+          'config',
+          'Vault Security',
+          jsonEncode(vaultSecConfig.toJson()),
           nowStr,
         ]);
       }
@@ -3595,6 +3609,7 @@ class GoogleSheetsService {
           final List<JarDefinition> jars = [];
           final List<Map<String, dynamic>> vaultTemplates = [];
           final List<Map<String, dynamic>> vaultRecords = [];
+          VaultSecurityConfig? restoredVaultSecurity;
           final List<AccountNumberMapping> accountMappings = [];
 
           for (final r in rows) {
@@ -3687,6 +3702,17 @@ class GoogleSheetsService {
                   }
                 } catch (_) {}
               }
+            } else if (type == 'Vault Security') {
+              if (jsonPayload.isNotEmpty) {
+                try {
+                  final decoded = jsonDecode(jsonPayload);
+                  if (decoded is Map) {
+                    restoredVaultSecurity = VaultSecurityConfig.fromJson(
+                      Map<String, dynamic>.from(decoded),
+                    );
+                  }
+                } catch (_) {}
+              }
             }
           }
 
@@ -3710,6 +3736,12 @@ class GoogleSheetsService {
           }
           if (vaultRecords.isNotEmpty) {
             await storage.saveVaultRecordsJson(vaultRecords, triggerBackup: false);
+          }
+          if (restoredVaultSecurity != null) {
+            await VaultSecurityService.instance.saveConfig(
+              restoredVaultSecurity,
+              clearBioWrapIfDisabled: false,
+            );
           }
           if (accountMappings.isNotEmpty) {
             await storage.saveAllAccountMappings(accountMappings, triggerBackup: false);

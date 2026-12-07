@@ -20,7 +20,6 @@ class _JarsScreenState extends State<JarsScreen> {
   final StorageService _storage = StorageService.instance;
   List<LiveJarSummary> _summaries = [];
   bool _isLoading = true;
-  bool _showArchived = false;
 
   @override
   void initState() {
@@ -38,7 +37,7 @@ class _JarsScreenState extends State<JarsScreen> {
   }
 
   Future<void> _load() async {
-    final list = await _storage.getLiveJarSummaries(includeArchived: _showArchived);
+    final list = await _storage.getLiveJarSummaries(includeArchived: false);
     if (!mounted) return;
     setState(() {
       _summaries = list;
@@ -186,25 +185,12 @@ class _JarsScreenState extends State<JarsScreen> {
           title: const Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Jars & Earmarked Funds', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+              Text('Jars', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
               Text('Track apartment maintenance & pooled money', style: TextStyle(fontSize: 11.5, color: Colors.grey)),
             ],
           ),
-          actions: [
-            IconButton(
-              icon: Icon(_showArchived ? Icons.inventory_2_rounded : Icons.inventory_2_outlined),
-              tooltip: _showArchived ? 'Hide Archived' : 'Show Archived',
-              onPressed: () {
-                setState(() => _showArchived = !_showArchived);
-                _load();
-              },
-            ),
-            IconButton(
-              icon: const Icon(Icons.add_circle_outline_rounded),
-              tooltip: 'New Jar',
-              onPressed: _openCreateJarSheet,
-            ),
-            const AppNavActions(),
+          actions: const [
+            AppNavActions(),
           ],
         ),
         body: _isLoading
@@ -328,7 +314,7 @@ class _JarsScreenState extends State<JarsScreen> {
                                     const SizedBox(width: 8),
                                     Expanded(
                                       child: Text(
-                                        s.jar.name + (s.jar.isArchived ? ' (Archived)' : ''),
+                                        s.jar.name,
                                         style: TextStyle(
                                           fontWeight: FontWeight.bold,
                                           fontSize: 15,

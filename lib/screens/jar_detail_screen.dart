@@ -5,7 +5,6 @@ import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/glass_surface.dart';
-import '../widgets/top_island_toast.dart';
 import '../widgets/transaction_details_dialog.dart';
 
 class JarDetailScreen extends StatefulWidget {
@@ -39,7 +38,7 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
   }
 
   Future<void> _reload() async {
-    final all = await _storage.getLiveJarSummaries(includeArchived: true);
+    final all = await _storage.getLiveJarSummaries(includeArchived: false);
     final match = all.where((s) => s.jar.id == _summary.jar.id).toList();
     if (!mounted) return;
     if (match.isNotEmpty) {
@@ -157,20 +156,6 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
     );
   }
 
-  Future<void> _toggleArchive() async {
-    final next = !_summary.jar.isArchived;
-    await _storage.saveJar(_summary.jar.copyWith(isArchived: next));
-    await _reload();
-    if (!mounted) return;
-    TopIslandToast.showSnack(
-      context,
-      SnackBar(
-        content: Text(next ? 'Jar archived' : 'Jar restored'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
-
   Future<void> _deleteJar() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -232,21 +217,10 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
               tooltip: 'Edit Jar',
               onPressed: _editJar,
             ),
-            PopupMenuButton<String>(
-              onSelected: (val) {
-                if (val == 'archive') _toggleArchive();
-                if (val == 'delete') _deleteJar();
-              },
-              itemBuilder: (ctx) => [
-                PopupMenuItem(
-                  value: 'archive',
-                  child: Text(_summary.jar.isArchived ? 'Restore Jar' : 'Archive Jar'),
-                ),
-                const PopupMenuItem(
-                  value: 'delete',
-                  child: Text('Delete Jar', style: TextStyle(color: Color(0xFFEF4444))),
-                ),
-              ],
+            IconButton(
+              icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444)),
+              tooltip: 'Delete Jar',
+              onPressed: _deleteJar,
             ),
           ],
         ),
