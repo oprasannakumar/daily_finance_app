@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/storage_service.dart';
 import '../services/vault_security_service.dart';
 import '../theme/app_theme_colors.dart';
@@ -16,12 +17,14 @@ class VaultFieldDef {
   final String label;
   final String type; // Text, Number, Date, Expiry Date, Secret, Dropdown, URL, Phone, Notes
   final List<String> options; // Used for Dropdown
+  final String? recurrence; // null, 'Monthly', 'Quarterly', 'Yearly' for Date fields
 
   const VaultFieldDef({
     required this.id,
     required this.label,
     required this.type,
     this.options = const [],
+    this.recurrence,
   });
 
   Map<String, dynamic> toJson() => {
@@ -29,6 +32,7 @@ class VaultFieldDef {
         'label': label,
         'type': type,
         if (options.isNotEmpty) 'options': options,
+        if (recurrence != null && recurrence!.isNotEmpty) 'recurrence': recurrence,
       };
 
   factory VaultFieldDef.fromJson(Map<String, dynamic> json) => VaultFieldDef(
@@ -39,6 +43,7 @@ class VaultFieldDef {
             .map((e) => e.toString())
             .where((e) => e.trim().isNotEmpty)
             .toList(),
+        recurrence: json['recurrence']?.toString(),
       );
 }
 
@@ -166,10 +171,33 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
   String? _selectedTemplateId;
   String _searchQuery = '';
   final Set<String> _revealedSecrets = {};
+  final Set<String> _collapsedRecordIds = {};
+  final Set<String> _expandedInCompactIds = {};
   bool _isLoading = true;
   bool _isSideMenuExpanded = true;
   bool _isCompactView = false;
   Timer? _clipboardClearTimer;
+
+  bool _isRecordExpanded(String id) =>
+      _isCompactView ? _expandedInCompactIds.contains(id) : !_collapsedRecordIds.contains(id);
+
+  void _toggleRecordExpanded(String id) {
+    setState(() {
+      if (_isCompactView) {
+        if (_expandedInCompactIds.contains(id)) {
+          _expandedInCompactIds.remove(id);
+        } else {
+          _expandedInCompactIds.add(id);
+        }
+      } else {
+        if (_collapsedRecordIds.contains(id)) {
+          _collapsedRecordIds.remove(id);
+        } else {
+          _collapsedRecordIds.add(id);
+        }
+      }
+    });
+  }
 
   // Unlock gate controllers
   final TextEditingController _unlockPassCtrl = TextEditingController();
@@ -213,6 +241,10 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     if (!_security.isUnlocked) {
       _revealedSecrets.clear();
+    } else {
+      setState(() {
+        _records = _records.map(_decryptRecordIfPossible).toList();
+      });
     }
     _loadVault();
   }
@@ -240,18 +272,24 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
   }
 
   VaultRecord _prepareRecordForStorage(VaultRecord rec) {
-    if (_shouldEncryptRecord(rec)) {
+    // Always ensure encrypted records are decrypted in memory before re-evaluating encryption.
+    final working = (rec.isEncrypted && rec.values.isEmpty) ? _decryptRecordIfPossible(rec) : rec;
+    if (_shouldEncryptRecord(working)) {
       if (_security.isUnlocked) {
-        final cipher = _security.encryptString(jsonEncode(rec.values));
-        return rec.copyWith(
+        final cipher = _security.encryptString(jsonEncode(working.values));
+        return working.copyWith(
           values: <String, String>{},
           encryptedPayload: cipher,
         );
       }
-      // Already encrypted & locked: keep encryptedPayload intact.
-      return rec;
+      // Still locked: keep encryptedPayload intact.
+      return working;
     }
-    return rec.copyWith(clearEncryptedPayload: true);
+    // Safety guard: never drop encryptedPayload if values were not decrypted.
+    if (working.isEncrypted && working.values.isEmpty) {
+      return working;
+    }
+    return working.copyWith(clearEncryptedPayload: true);
   }
 
   Future<void> _loadVault() async {
@@ -741,6 +779,14 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
       if (!enabled) {
         finalTpl = finalTpl.copyWith(isLocked: false);
       }
+    } else if (existing != null &&
+        existing.isLocked &&
+        !finalTpl.isLocked &&
+        _security.isSecurityEnabled &&
+        !_security.isUnlocked) {
+      final unlocked = await _showUnlockModal();
+      if (!unlocked || !mounted) return;
+      await _loadVault();
     }
 
     setState(() {
@@ -772,6 +818,9 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
       final unlocked = await _showUnlockModal();
       if (!unlocked || !mounted) return;
     }
+    // Ensure records in memory are decrypted before changing lock state & re-encrypting.
+    await _loadVault();
+    if (!mounted) return;
 
     setState(() {
       final idx = _templates.indexWhere((item) => item.id == t.id);
@@ -1124,17 +1173,122 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     );
   }
 
-  String? _expiryBadgeText(VaultFormTemplate tpl, VaultRecord rec) {
+  DateTime? _parseVaultDate(String raw) {
+    if (raw.trim().isEmpty) return null;
+    try {
+      return DateFormat('dd MMM yyyy').parse(raw.trim());
+    } catch (_) {
+      return DateTime.tryParse(raw.trim());
+    }
+  }
+
+  DateTime _advanceDate(DateTime dt, String recurrence) {
+    final monthsToAdd = switch (recurrence) {
+      'Quarterly' => 3,
+      'Yearly' => 12,
+      _ => 1,
+    };
+    final targetYear = dt.year + ((dt.month - 1 + monthsToAdd) ~/ 12);
+    final targetMonth = ((dt.month - 1 + monthsToAdd) % 12) + 1;
+    final lastDayOfMonth = DateTime(targetYear, targetMonth + 1, 0).day;
+    final clampedDay = dt.day > lastDayOfMonth ? lastDayOfMonth : dt.day;
+    return DateTime(targetYear, targetMonth, clampedDay);
+  }
+
+  DateTime? _findExpiryDate(VaultFormTemplate tpl, VaultRecord rec) {
     for (final f in tpl.fields) {
       if (f.type != 'Expiry Date') continue;
-      final raw = rec.values[f.id] ?? '';
-      if (raw.isEmpty) continue;
-      try {
-        final dt = DateFormat('dd MMM yyyy').parse(raw);
-        final days = dt.difference(DateTime.now()).inDays;
-        if (days < 0) return 'Expired';
-        if (days <= 30) return 'Expiring in ${days}d';
-      } catch (_) {}
+      final dt = _parseVaultDate(rec.values[f.id] ?? '');
+      if (dt != null) return dt;
+    }
+    return null;
+  }
+
+  Future<void> _pushFieldToNextDate(VaultRecord rec, VaultFieldDef field) async {
+    final recType = field.recurrence;
+    if (recType == null || recType.isEmpty) return;
+    final currentDt = _parseVaultDate(rec.values[field.id] ?? '') ?? DateTime.now();
+    final nextDt = _advanceDate(currentDt, recType);
+    final formatted = DateFormat('dd MMM yyyy').format(nextDt);
+    final updatedValues = Map<String, String>.from(rec.values)..[field.id] = formatted;
+    setState(() {
+      final idx = _records.indexWhere((r) => r.id == rec.id);
+      if (idx != -1) {
+        _records[idx] = rec.copyWith(values: updatedValues);
+      }
+    });
+    await _persistVault();
+    if (mounted) {
+      TopIslandToast.show(
+        context,
+        message: 'Pushed ${field.label} to $formatted',
+        backgroundColor: const Color(0xFF10B981),
+        icon: Icons.event_repeat_rounded,
+      );
+    }
+  }
+
+  Future<void> _launchPhoneCall(String rawNumber) async {
+    final sanitized = rawNumber.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (sanitized.isEmpty) return;
+    final uri = Uri(scheme: 'tel', path: sanitized);
+    if (!await launchUrl(uri)) {
+      if (mounted) {
+        TopIslandToast.show(
+          context,
+          message: 'Unable to open dialer for $rawNumber',
+          backgroundColor: const Color(0xFFEF4444),
+          icon: Icons.call_rounded,
+        );
+      }
+    }
+  }
+
+  Future<void> _launchExternalUrl(String rawUrl) async {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return;
+    final normalized = trimmed.contains('://') ? trimmed : 'https://$trimmed';
+    final uri = Uri.tryParse(normalized);
+    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (mounted) {
+        TopIslandToast.show(
+          context,
+          message: 'Unable to open link',
+          backgroundColor: const Color(0xFFEF4444),
+          icon: Icons.link_rounded,
+        );
+      }
+    }
+  }
+
+  ({String label, bool isExpired})? _expiryBadgeInfo(VaultFormTemplate tpl, VaultRecord rec) {
+    final exp = _findExpiryDate(tpl, rec);
+    if (exp == null) return null;
+    final today = DateTime.now();
+    final todayDate = DateTime(today.year, today.month, today.day);
+    final expDate = DateTime(exp.year, exp.month, exp.day);
+    final days = expDate.difference(todayDate).inDays;
+    if (days <= 0) return (label: days == 0 ? 'Expires Today' : 'Expired', isExpired: true);
+    if (days <= 30) return (label: 'Expiring in ${days}d', isExpired: false);
+    return null;
+  }
+
+  ({String label, bool reachedExpiry})? _nextRecurringDateInfo(VaultFormTemplate tpl, VaultRecord rec) {
+    final exp = _findExpiryDate(tpl, rec);
+    final today = DateTime.now();
+    final todayDate = DateTime(today.year, today.month, today.day);
+    final expDate = exp != null ? DateTime(exp.year, exp.month, exp.day) : null;
+
+    for (final f in tpl.fields) {
+      if (f.type != 'Date' || f.recurrence == null || f.recurrence!.isEmpty) continue;
+      final dt = _parseVaultDate(rec.values[f.id] ?? '');
+      if (dt == null) continue;
+      final d = DateTime(dt.year, dt.month, dt.day);
+      final reachedExpiry = expDate != null && (!todayDate.isBefore(expDate) || !d.isBefore(expDate));
+      return (
+        label: 'Next: ${DateFormat('dd MMM yyyy').format(dt)}',
+        reachedExpiry: reachedExpiry,
+      );
     }
     return null;
   }
@@ -1180,10 +1334,17 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                     labelText: 'Master PIN / Passphrase',
                     errorText: _unlockError,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    isDense: true,
-                    suffixIcon: IconButton(
-                      icon: Icon(_obscureUnlockPass ? Icons.visibility : Icons.visibility_off, size: 18),
-                      onPressed: () => setState(() => _obscureUnlockPass = !_obscureUnlockPass),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                    suffixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                    suffixIcon: Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: IconButton(
+                        icon: Icon(
+                          _obscureUnlockPass ? Icons.visibility : Icons.visibility_off,
+                          size: 19,
+                        ),
+                        onPressed: () => setState(() => _obscureUnlockPass = !_obscureUnlockPass),
+                      ),
                     ),
                   ),
                   onSubmitted: (_) => _attemptPassphraseUnlock(),
@@ -1561,23 +1722,30 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                                               separatorBuilder: (_, _) => const SizedBox(height: 10),
                                               itemBuilder: (_, idx) {
                                                 final rec = matchingRecords[idx];
-                                                final expiryBadge =
-                                                    _expiryBadgeText(selectedTemplate, rec);
+                                                final expiryInfo =
+                                                    _expiryBadgeInfo(selectedTemplate, rec);
+                                                final nextInfo =
+                                                    _nextRecurringDateInfo(selectedTemplate, rec);
+                                                final isExpanded = _isRecordExpanded(rec.id);
                                                 final primaryTitle = selectedTemplate.fields.isNotEmpty &&
                                                         (rec.values[selectedTemplate.fields.first.id] ?? '')
                                                             .isNotEmpty
                                                     ? rec.values[selectedTemplate.fields.first.id]!
                                                     : selectedTemplate.title;
+                                                final reachedOrExpired = (expiryInfo?.isExpired == true) ||
+                                                    (nextInfo?.reachedExpiry == true);
 
                                                 return Container(
                                                   decoration: BoxDecoration(
                                                     color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
                                                     borderRadius: BorderRadius.circular(18),
                                                     border: Border.all(
-                                                      color: rec.isPinned
-                                                          ? colors.primaryGradStart.withValues(alpha: 0.65)
-                                                          : colors.inputBorder,
-                                                      width: rec.isPinned ? 1.5 : 1.0,
+                                                      color: reachedOrExpired
+                                                          ? const Color(0xFFEF4444).withValues(alpha: 0.70)
+                                                          : (rec.isPinned
+                                                              ? colors.primaryGradStart.withValues(alpha: 0.65)
+                                                              : colors.inputBorder),
+                                                      width: (rec.isPinned || reachedOrExpired) ? 1.5 : 1.0,
                                                     ),
                                                     boxShadow: [
                                                       BoxShadow(
@@ -1588,50 +1756,83 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                                                     ],
                                                   ),
                                                   child: Padding(
-                                                    padding: EdgeInsets.all(_isCompactView ? 11 : 14),
+                                                    padding: EdgeInsets.all(isExpanded ? 14 : 11),
                                                     child: Column(
                                                       crossAxisAlignment: CrossAxisAlignment.start,
                                                       children: [
                                                         Row(
                                                           children: [
                                                             Expanded(
-                                                              child: Row(
-                                                                children: [
-                                                                  Flexible(
-                                                                    child: Text(
+                                                              child: InkWell(
+                                                                borderRadius: BorderRadius.circular(8),
+                                                                onTap: () => _toggleRecordExpanded(rec.id),
+                                                                child: Column(
+                                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                                  children: [
+                                                                    Text(
                                                                       primaryTitle,
                                                                       style: const TextStyle(
                                                                         fontWeight: FontWeight.bold,
                                                                         fontSize: 15,
                                                                       ),
                                                                     ),
-                                                                  ),
-                                                                  if (expiryBadge != null) ...[
-                                                                    const SizedBox(width: 6),
-                                                                    Container(
-                                                                      padding: const EdgeInsets.symmetric(
-                                                                          horizontal: 6, vertical: 2),
-                                                                      decoration: BoxDecoration(
-                                                                        color: (expiryBadge == 'Expired'
-                                                                                ? Colors.red
-                                                                                : Colors.orange)
-                                                                            .withValues(alpha: 0.16),
-                                                                        borderRadius:
-                                                                            BorderRadius.circular(8),
+                                                                    if (expiryInfo != null || nextInfo != null) ...[
+                                                                      const SizedBox(height: 4),
+                                                                      Wrap(
+                                                                        spacing: 6,
+                                                                        runSpacing: 4,
+                                                                        children: [
+                                                                          if (nextInfo != null)
+                                                                            Container(
+                                                                              padding: const EdgeInsets.symmetric(
+                                                                                  horizontal: 7, vertical: 2),
+                                                                              decoration: BoxDecoration(
+                                                                                color: (nextInfo.reachedExpiry
+                                                                                        ? const Color(0xFFEC4899)
+                                                                                        : const Color(0xFF6366F1))
+                                                                                    .withValues(alpha: 0.14),
+                                                                                borderRadius:
+                                                                                    BorderRadius.circular(8),
+                                                                              ),
+                                                                              child: Text(
+                                                                                nextInfo.label,
+                                                                                style: TextStyle(
+                                                                                  fontSize: 10,
+                                                                                  fontWeight: FontWeight.bold,
+                                                                                  color: nextInfo.reachedExpiry
+                                                                                      ? const Color(0xFFDB2777)
+                                                                                      : const Color(0xFF6366F1),
+                                                                                ),
+                                                                              ),
+                                                                            ),
+                                                                          if (expiryInfo != null)
+                                                                            Container(
+                                                                              padding: const EdgeInsets.symmetric(
+                                                                                  horizontal: 7, vertical: 2),
+                                                                              decoration: BoxDecoration(
+                                                                                color: (expiryInfo.isExpired
+                                                                                        ? Colors.red
+                                                                                        : Colors.orange)
+                                                                                    .withValues(alpha: 0.16),
+                                                                                borderRadius:
+                                                                                    BorderRadius.circular(8),
+                                                                              ),
+                                                                              child: Text(
+                                                                                expiryInfo.label,
+                                                                                style: TextStyle(
+                                                                                  fontSize: 10,
+                                                                                  fontWeight: FontWeight.bold,
+                                                                                  color: expiryInfo.isExpired
+                                                                                      ? Colors.red
+                                                                                      : Colors.orange.shade800,
+                                                                                ),
+                                                                              ),
+                                                                            ),
+                                                                        ],
                                                                       ),
-                                                                      child: Text(
-                                                                        expiryBadge,
-                                                                        style: TextStyle(
-                                                                          fontSize: 10,
-                                                                          fontWeight: FontWeight.bold,
-                                                                          color: expiryBadge == 'Expired'
-                                                                              ? Colors.red
-                                                                              : Colors.orange.shade800,
-                                                                        ),
-                                                                      ),
-                                                                    ),
+                                                                    ],
                                                                   ],
-                                                                ],
+                                                                ),
                                                               ),
                                                             ),
                                                             IconButton(
@@ -1675,83 +1876,145 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                                                                 await _persistVault();
                                                               },
                                                             ),
+                                                            IconButton(
+                                                              icon: Icon(
+                                                                isExpanded
+                                                                    ? Icons.keyboard_arrow_up_rounded
+                                                                    : Icons.keyboard_arrow_down_rounded,
+                                                                size: 20,
+                                                                color: colors.textSecondary,
+                                                              ),
+                                                              visualDensity: VisualDensity.compact,
+                                                              tooltip: isExpanded ? 'Collapse' : 'Expand',
+                                                              onPressed: () => _toggleRecordExpanded(rec.id),
+                                                            ),
                                                           ],
                                                         ),
-                                                        if (!_isCompactView) ...[
+                                                        if (isExpanded) ...[
                                                           const Divider(height: 12),
                                                           ...selectedTemplate.fields.map((f) {
                                                             final val = rec.values[f.id] ?? '';
                                                             if (val.isEmpty) return const SizedBox.shrink();
                                                             final isSecret = f.type == 'Secret';
+                                                            final isPhone = f.type == 'Phone';
+                                                            final isUrl = f.type == 'URL';
+                                                            final hasRecurrence = f.type == 'Date' &&
+                                                                (f.recurrence ?? '').isNotEmpty;
                                                             final secretKey = '${rec.id}_${f.id}';
                                                             final isRevealed =
                                                                 _revealedSecrets.contains(secretKey);
-                                                            return Padding(
-                                                              padding:
-                                                                  const EdgeInsets.symmetric(vertical: 4),
-                                                              child: Row(
-                                                                children: [
-                                                                  Icon(_iconForType(f.type),
-                                                                      size: 14,
-                                                                      color: colors.textSecondary),
-                                                                  const SizedBox(width: 6),
-                                                                  SizedBox(
-                                                                    width: 86,
-                                                                    child: Text(
-                                                                      f.label,
-                                                                      style: TextStyle(
-                                                                          fontSize: 11.5,
-                                                                          color: colors.textSecondary),
+                                                            return InkWell(
+                                                              borderRadius: BorderRadius.circular(8),
+                                                              onTap: () => _copyFieldValue(
+                                                                f.label,
+                                                                val,
+                                                                isSecret: isSecret,
+                                                              ),
+                                                              child: Padding(
+                                                                padding: const EdgeInsets.symmetric(
+                                                                    vertical: 5, horizontal: 2),
+                                                                child: Row(
+                                                                  children: [
+                                                                    Icon(_iconForType(f.type),
+                                                                        size: 14,
+                                                                        color: colors.textSecondary),
+                                                                    const SizedBox(width: 6),
+                                                                    SizedBox(
+                                                                      width: 84,
+                                                                      child: Text(
+                                                                        f.label,
+                                                                        style: TextStyle(
+                                                                            fontSize: 11.5,
+                                                                            color: colors.textSecondary),
+                                                                      ),
                                                                     ),
-                                                                  ),
-                                                                  Expanded(
-                                                                    child: Text(
-                                                                      isSecret && !isRevealed
-                                                                          ? '••••••••'
-                                                                          : val,
-                                                                      style: const TextStyle(
+                                                                    Expanded(
+                                                                      child: Text(
+                                                                        isSecret && !isRevealed
+                                                                            ? '••••••••'
+                                                                            : val,
+                                                                        style: TextStyle(
                                                                           fontSize: 12.5,
-                                                                          fontWeight: FontWeight.w600),
-                                                                    ),
-                                                                  ),
-                                                                  if (isSecret)
-                                                                    InkWell(
-                                                                      onTap: () {
-                                                                        setState(() {
-                                                                          if (isRevealed) {
-                                                                            _revealedSecrets
-                                                                                .remove(secretKey);
-                                                                          } else {
-                                                                            _revealedSecrets
-                                                                                .add(secretKey);
-                                                                          }
-                                                                        });
-                                                                      },
-                                                                      child: Padding(
-                                                                        padding: const EdgeInsets.all(4),
-                                                                        child: Icon(
-                                                                          isRevealed
-                                                                              ? Icons.visibility_off
-                                                                              : Icons.visibility,
-                                                                          size: 16,
-                                                                          color: colors.textSecondary,
+                                                                          fontWeight: FontWeight.w600,
+                                                                          color: (f.type == 'Expiry Date' &&
+                                                                                  expiryInfo?.isExpired == true)
+                                                                              ? Colors.red
+                                                                              : null,
                                                                         ),
                                                                       ),
                                                                     ),
-                                                                  InkWell(
-                                                                    onTap: () => _copyFieldValue(
-                                                                      f.label,
-                                                                      val,
-                                                                      isSecret: isSecret,
-                                                                    ),
-                                                                    child: Padding(
-                                                                      padding: const EdgeInsets.all(4),
-                                                                      child: Icon(Icons.copy_rounded,
-                                                                          size: 15,
-                                                                          color: colors.primaryGradStart),
-                                                                    ),
-                                                                  ),
-                                                                ],
+                                                                    if (isSecret)
+                                                                      IconButton(
+                                                                        icon: Icon(
+                                                                          isRevealed
+                                                                              ? Icons.visibility_off
+                                                                              : Icons.visibility,
+                                                                          size: 17,
+                                                                          color: colors.textSecondary,
+                                                                        ),
+                                                                        visualDensity: VisualDensity.compact,
+                                                                        padding: EdgeInsets.zero,
+                                                                        constraints: const BoxConstraints(
+                                                                            minWidth: 32, minHeight: 32),
+                                                                        onPressed: () {
+                                                                          setState(() {
+                                                                            if (isRevealed) {
+                                                                              _revealedSecrets
+                                                                                  .remove(secretKey);
+                                                                            } else {
+                                                                              _revealedSecrets
+                                                                                  .add(secretKey);
+                                                                            }
+                                                                          });
+                                                                        },
+                                                                      ),
+                                                                    if (isPhone)
+                                                                      IconButton(
+                                                                        icon: const Icon(
+                                                                          Icons.call_rounded,
+                                                                          size: 17,
+                                                                          color: Color(0xFF10B981),
+                                                                        ),
+                                                                        tooltip: 'Call $val',
+                                                                        visualDensity: VisualDensity.compact,
+                                                                        padding: EdgeInsets.zero,
+                                                                        constraints: const BoxConstraints(
+                                                                            minWidth: 32, minHeight: 32),
+                                                                        onPressed: () => _launchPhoneCall(val),
+                                                                      ),
+                                                                    if (isUrl)
+                                                                      IconButton(
+                                                                        icon: Icon(
+                                                                          Icons.open_in_new_rounded,
+                                                                          size: 16,
+                                                                          color: colors.primaryGradStart,
+                                                                        ),
+                                                                        tooltip: 'Open URL',
+                                                                        visualDensity: VisualDensity.compact,
+                                                                        padding: EdgeInsets.zero,
+                                                                        constraints: const BoxConstraints(
+                                                                            minWidth: 32, minHeight: 32),
+                                                                        onPressed: () => _launchExternalUrl(val),
+                                                                      ),
+                                                                    if (hasRecurrence)
+                                                                      TextButton.icon(
+                                                                        style: TextButton.styleFrom(
+                                                                          padding: const EdgeInsets.symmetric(
+                                                                              horizontal: 8, vertical: 2),
+                                                                          minimumSize: Size.zero,
+                                                                          tapTargetSize:
+                                                                              MaterialTapTargetSize.shrinkWrap,
+                                                                        ),
+                                                                        onPressed: () =>
+                                                                            _pushFieldToNextDate(rec, f),
+                                                                        icon: const Icon(
+                                                                            Icons.fast_forward_rounded,
+                                                                            size: 14),
+                                                                        label: const Text('Next',
+                                                                            style: TextStyle(fontSize: 11)),
+                                                                      ),
+                                                                  ],
+                                                                ),
                                                               ),
                                                             );
                                                           }),
@@ -1821,7 +2084,13 @@ class _VaultFormBuilderPageState extends State<_VaultFormBuilderPage> {
     _isLocked = widget.existing?.isLocked ?? false;
     _fields = widget.existing != null
         ? widget.existing!.fields
-            .map((f) => VaultFieldDef(id: f.id, label: f.label, type: f.type, options: f.options))
+            .map((f) => VaultFieldDef(
+                  id: f.id,
+                  label: f.label,
+                  type: f.type,
+                  options: f.options,
+                  recurrence: f.recurrence,
+                ))
             .toList()
         : <VaultFieldDef>[
             VaultFieldDef(
@@ -1875,6 +2144,7 @@ class _VaultFormBuilderPageState extends State<_VaultFormBuilderPage> {
         label: lbl.isEmpty ? 'Field' : lbl,
         type: f.type,
         options: opts,
+        recurrence: f.type == 'Date' ? f.recurrence : null,
       );
     }).toList();
 
@@ -1912,169 +2182,235 @@ class _VaultFormBuilderPageState extends State<_VaultFormBuilderPage> {
             ),
           ],
         ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+        body: Column(
           children: [
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1E2240) : Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border(
-                  top: BorderSide(color: colors.purpleAccent, width: 4),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.05),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Column(
-                children: [
-                  TextField(
-                    controller: _titleCtrl,
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                    decoration: InputDecoration(
-                      labelText: 'Form Name (e.g. Bank Logins, Insurance, Docs)',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                      isDense: true,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Material(
-                    color: Colors.transparent,
-                    child: SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      secondary: Icon(
-                        _isLocked ? Icons.lock_rounded : Icons.lock_open_rounded,
-                        size: 19,
-                        color: _isLocked ? colors.purpleAccent : colors.textSecondary,
-                      ),
-                      title: const Text('Lock & Encrypt This Form', style: TextStyle(fontSize: 13)),
-                      subtitle: const Text(
-                        'Require PIN/Biometric to view this form',
-                        style: TextStyle(fontSize: 11),
-                      ),
-                      value: _isLocked,
-                      onChanged: (v) => setState(() => _isLocked = v),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            ...List.generate(_fields.length, (idx) {
-              final f = _fields[idx];
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(12),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Container(
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: isDark ? const Color(0xFF1E2240) : Colors.white,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: colors.inputBorder),
+                  border: Border(
+                    top: BorderSide(color: colors.purpleAccent, width: 4),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
                 ),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    TextField(
+                      controller: _titleCtrl,
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                      decoration: InputDecoration(
+                        labelText: 'Form Name (e.g. Bank Logins, Insurance, Docs)',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Material(
+                      color: Colors.transparent,
+                      child: SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        secondary: Icon(
+                          _isLocked ? Icons.lock_rounded : Icons.lock_open_rounded,
+                          size: 19,
+                          color: _isLocked ? colors.purpleAccent : colors.textSecondary,
+                        ),
+                        title: const Text('Lock & Encrypt This Form', style: TextStyle(fontSize: 13)),
+                        subtitle: const Text(
+                          'Require PIN/Biometric to view this form',
+                          style: TextStyle(fontSize: 11),
+                        ),
+                        value: _isLocked,
+                        onChanged: (v) => setState(() => _isLocked = v),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: ReorderableListView.builder(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                buildDefaultDragHandles: false,
+                itemCount: _fields.length,
+                onReorder: (oldIndex, newIndex) {
+                  setState(() {
+                    if (newIndex > oldIndex) newIndex -= 1;
+                    final moved = _fields.removeAt(oldIndex);
+                    _fields.insert(newIndex, moved);
+                  });
+                },
+                itemBuilder: (ctx, idx) {
+                  final f = _fields[idx];
+                  return Container(
+                    key: ValueKey('builder_field_${f.id}'),
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF1E2240) : Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: colors.inputBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        CircleAvatar(
-                          radius: 11,
-                          backgroundColor: colors.purpleAccent.withValues(alpha: 0.14),
-                          child: Text(
-                            '${idx + 1}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: colors.purpleAccent,
+                        Row(
+                          children: [
+                            ReorderableDragStartListener(
+                              index: idx,
+                              child: Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: Icon(
+                                  Icons.drag_handle_rounded,
+                                  size: 20,
+                                  color: colors.textSecondary,
+                                ),
+                              ),
                             ),
+                            CircleAvatar(
+                              radius: 11,
+                              backgroundColor: colors.purpleAccent.withValues(alpha: 0.14),
+                              child: Text(
+                                '${idx + 1}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: colors.purpleAccent,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: _labelCtrls[f.id],
+                                decoration: InputDecoration(
+                                  hintText: idx == 0 ? 'Title / Label' : 'Field label',
+                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                                  isDense: true,
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                                ),
+                              ),
+                            ),
+                            if (_fields.length > 1)
+                              IconButton(
+                                icon: const Icon(Icons.delete_outline_rounded, color: Colors.red, size: 20),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () {
+                                  setState(() {
+                                    _labelCtrls[f.id]?.dispose();
+                                    _labelCtrls.remove(f.id);
+                                    _optionsCtrls[f.id]?.dispose();
+                                    _optionsCtrls.remove(f.id);
+                                    _fields.removeAt(idx);
+                                  });
+                                },
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: _fieldTypes.map((t) {
+                              final isSel = f.type == t;
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: ChoiceChip(
+                                  avatar: Icon(
+                                    widget.iconForType(t),
+                                    size: 14,
+                                    color: isSel ? Colors.white : colors.textSecondary,
+                                  ),
+                                  label: Text(t, style: const TextStyle(fontSize: 11)),
+                                  labelStyle: TextStyle(
+                                    fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
+                                    color: isSel ? Colors.white : colors.textSecondary,
+                                  ),
+                                  selected: isSel,
+                                  selectedColor: colors.purpleAccent,
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: (_) {
+                                    setState(() {
+                                      _fields[idx] = VaultFieldDef(
+                                        id: f.id,
+                                        label: f.label,
+                                        type: t,
+                                        options: f.options,
+                                        recurrence: t == 'Date' ? f.recurrence : null,
+                                      );
+                                    });
+                                  },
+                                ),
+                              );
+                            }).toList(),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _labelCtrls[f.id],
+                        if (f.type == 'Dropdown') ...[
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: _optionsCtrls[f.id],
                             decoration: InputDecoration(
-                              hintText: idx == 0 ? 'Title / Label' : 'Field label',
+                              labelText: 'Dropdown Options (comma-separated)',
+                              hintText: 'e.g. Personal, Work, Family',
                               border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                               isDense: true,
                               contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
                             ),
                           ),
-                        ),
-                        if (_fields.length > 1)
-                          IconButton(
-                            icon: const Icon(Icons.delete_outline_rounded, color: Colors.red, size: 20),
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () {
-                              setState(() {
-                                _labelCtrls[f.id]?.dispose();
-                                _labelCtrls.remove(f.id);
-                                _optionsCtrls[f.id]?.dispose();
-                                _optionsCtrls.remove(f.id);
-                                _fields.removeAt(idx);
-                              });
-                            },
+                        ],
+                        if (f.type == 'Date') ...[
+                          const SizedBox(height: 8),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                Text(
+                                  'Repeat:',
+                                  style: TextStyle(fontSize: 11, color: colors.textSecondary),
+                                ),
+                                const SizedBox(width: 6),
+                                ...['None', 'Monthly', 'Quarterly', 'Yearly'].map((cycle) {
+                                  final isCycleSel =
+                                      (f.recurrence ?? 'None') == cycle;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: ChoiceChip(
+                                      label: Text(cycle, style: const TextStyle(fontSize: 11)),
+                                      selected: isCycleSel,
+                                      visualDensity: VisualDensity.compact,
+                                      onSelected: (_) {
+                                        setState(() {
+                                          _fields[idx] = VaultFieldDef(
+                                            id: f.id,
+                                            label: f.label,
+                                            type: f.type,
+                                            options: f.options,
+                                            recurrence: cycle == 'None' ? null : cycle,
+                                          );
+                                        });
+                                      },
+                                    ),
+                                  );
+                                }),
+                              ],
+                            ),
                           ),
+                        ],
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: _fieldTypes.map((t) {
-                          final isSel = f.type == t;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: ChoiceChip(
-                              avatar: Icon(
-                                widget.iconForType(t),
-                                size: 14,
-                                color: isSel ? Colors.white : colors.textSecondary,
-                              ),
-                              label: Text(t, style: const TextStyle(fontSize: 11)),
-                              labelStyle: TextStyle(
-                                fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
-                                color: isSel ? Colors.white : colors.textSecondary,
-                              ),
-                              selected: isSel,
-                              selectedColor: colors.purpleAccent,
-                              visualDensity: VisualDensity.compact,
-                              onSelected: (_) {
-                                setState(() {
-                                  _fields[idx] = VaultFieldDef(
-                                    id: f.id,
-                                    label: f.label,
-                                    type: t,
-                                    options: f.options,
-                                  );
-                                });
-                              },
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                    if (f.type == 'Dropdown') ...[
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _optionsCtrls[f.id],
-                        decoration: InputDecoration(
-                          labelText: 'Dropdown Options (comma-separated)',
-                          hintText: 'e.g. Personal, Work, Family',
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              );
-            }),
+                  );
+                },
+              ),
+            ),
           ],
         ),
         bottomNavigationBar: SafeArea(

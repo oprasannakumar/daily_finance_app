@@ -190,7 +190,7 @@ class _JarsScreenState extends State<JarsScreen> {
             ],
           ),
           actions: const [
-            AppNavActions(),
+            AppNavActions(showFormButton: false),
           ],
         ),
         body: _isLoading
