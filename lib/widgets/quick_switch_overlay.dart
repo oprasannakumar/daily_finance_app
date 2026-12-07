@@ -39,6 +39,7 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
     {'emoji': '💰', 'label': 'Balances', 'color': Color(0xFF10B981)},
     {'emoji': '📊', 'label': 'Dashboard', 'color': Color(0xFF8B5CF6)},
     {'emoji': '💳', 'label': 'EMIs', 'color': Color(0xFFF59E0B)},
+    {'emoji': '🏺', 'label': 'Jars', 'color': Color(0xFF10B981)},
     {'emoji': '🤝', 'label': 'Borrowers', 'color': Color(0xFFEC4899)},
     {'emoji': '🧾', 'label': 'Invoices', 'color': Color(0xFF14B8A6)},
     {'emoji': '⚙️', 'label': 'Masters', 'color': Color(0xFF64748B)},
@@ -599,13 +600,18 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
                                         ),
                                       ),
                                       child: Center(
-                                        child: Text(
-                                          emoji,
-                                          style: const TextStyle(
-                                            fontSize: 20,
-                                            decoration: TextDecoration.none,
-                                          ),
-                                        ),
+                                        child: label == 'Jars'
+                                            ? _GlassMoneyJarIcon(
+                                                size: 24,
+                                                isHighlighted: isActive || isHovered,
+                                              )
+                                            : Text(
+                                                emoji,
+                                                style: const TextStyle(
+                                                  fontSize: 20,
+                                                  decoration: TextDecoration.none,
+                                                ),
+                                              ),
                                       ),
                                     ),
                                   ),
@@ -825,4 +831,117 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
       ],
     );
   }
+}
+
+class _GlassMoneyJarIcon extends StatelessWidget {
+  final double size;
+  final bool isHighlighted;
+
+  const _GlassMoneyJarIcon({
+    this.size = 24,
+    this.isHighlighted = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size(size, size),
+      painter: _GlassMoneyJarPainter(isHighlighted: isHighlighted),
+    );
+  }
+}
+
+class _GlassMoneyJarPainter extends CustomPainter {
+  final bool isHighlighted;
+
+  _GlassMoneyJarPainter({required this.isHighlighted});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    // 1. Jar lid (warm amber/gold cap)
+    final lidRect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(w * 0.28, h * 0.08, w * 0.44, h * 0.14),
+      Radius.circular(w * 0.05),
+    );
+    final lidPaint = Paint()..color = const Color(0xFFF59E0B);
+    canvas.drawRRect(lidRect, lidPaint);
+
+    // Lid rim
+    final rimRect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(w * 0.24, h * 0.19, w * 0.52, h * 0.08),
+      Radius.circular(w * 0.04),
+    );
+    canvas.drawRRect(rimRect, Paint()..color = const Color(0xFFD97706));
+
+    // 2. Glass jar body
+    final jarRect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(w * 0.18, h * 0.26, w * 0.64, h * 0.64),
+      Radius.circular(w * 0.14),
+    );
+    final glassFill = Paint()
+      ..color = isHighlighted
+          ? Colors.white.withValues(alpha: 0.25)
+          : const Color(0xFF38BDF8).withValues(alpha: 0.18);
+    canvas.drawRRect(jarRect, glassFill);
+
+    // 3. Money inside the jar (emerald base + gold coins)
+    final moneyFill = RRect.fromRectAndRadius(
+      Rect.fromLTWH(w * 0.23, h * 0.56, w * 0.54, h * 0.29),
+      Radius.circular(w * 0.08),
+    );
+    canvas.drawRRect(moneyFill, Paint()..color = const Color(0xFF10B981).withValues(alpha: 0.85));
+
+    // Gold coins stacked inside
+    final coinPaint = Paint()..color = const Color(0xFFFBBF24);
+    final coinStroke = Paint()
+      ..color = const Color(0xFFB45309)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8;
+    for (final cx in [0.36, 0.52, 0.64]) {
+      final center = Offset(w * cx, h * 0.72);
+      canvas.drawCircle(center, w * 0.09, coinPaint);
+      canvas.drawCircle(center, w * 0.09, coinStroke);
+    }
+
+    // Rupee symbol inside glass above coins
+    final textPainter = TextPainter(
+      text: TextSpan(
+        text: '₹',
+        style: TextStyle(
+          fontSize: w * 0.32,
+          fontWeight: FontWeight.w900,
+          color: isHighlighted ? Colors.white : const Color(0xFF047857),
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    textPainter.paint(
+      canvas,
+      Offset((w - textPainter.width) / 2, h * 0.30),
+    );
+
+    // 4. Glass jar outline & specular highlight streak
+    final glassStroke = Paint()
+      ..color = isHighlighted ? Colors.white : const Color(0xFF0284C7)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    canvas.drawRRect(jarRect, glassStroke);
+
+    final shinePaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.75)
+      ..strokeWidth = 1.3
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      Offset(w * 0.25, h * 0.34),
+      Offset(w * 0.25, h * 0.54),
+      shinePaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _GlassMoneyJarPainter oldDelegate) =>
+      oldDelegate.isHighlighted != isHighlighted;
 }

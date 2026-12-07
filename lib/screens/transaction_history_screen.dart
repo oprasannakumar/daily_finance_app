@@ -12,6 +12,7 @@ import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/faceted_filter_sheet.dart';
 import '../widgets/app_top_bar_controls.dart';
+import '../widgets/bulk_edit_transactions_dialog.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/statement_export_dialog.dart';
 import '../widgets/other_input_dialog.dart';
@@ -431,6 +432,35 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
       Navigator.of(context).popUntil((route) => route.isFirst);
     }
     QuickNavController.instance.requestEditTransactions(txs);
+  }
+
+  Future<void> _bulkEditSelectedTransactions(List<FinanceTransaction> selected) async {
+    if (selected.isEmpty) return;
+    final values = await BulkEditTransactionsDialog.show(
+      context,
+      itemCount: selected.length,
+      itemLabel: selected.length == 1 ? 'log' : 'logs',
+    );
+    if (values == null || !values.hasAnyChange || !mounted) return;
+
+    for (final tx in selected) {
+      final updated = applyBulkEditToTransaction(tx, values);
+      await StorageService.instance.saveTransaction(updated);
+    }
+
+    if (!mounted) return;
+    _clearSelection();
+    await _loadTransactions();
+    if (mounted) {
+      TopIslandToast.showSnack(
+        context,
+        SnackBar(
+          content: Text('Updated ${selected.length} transaction(s)!'),
+          backgroundColor: const Color(0xFF10B981),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   Future<void> _openBulkJarLinkSheet(List<FinanceTransaction> selected) async {
@@ -857,6 +887,18 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
                 final selected = _transactions.where((t) => _selectedIds.contains(t.id)).toList();
                 if (selected.isEmpty) return;
                 _openBulkJarLinkSheet(selected);
+              },
+            ),
+            IconButton(
+              icon: const Icon(Icons.tune_rounded, color: Color(0xFF6366F1), size: 21),
+              tooltip: 'Bulk Edit Fields',
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+              onPressed: () {
+                final selected = _transactions.where((t) => _selectedIds.contains(t.id)).toList();
+                if (selected.isEmpty) return;
+                _bulkEditSelectedTransactions(selected);
               },
             ),
             IconButton(

@@ -1328,13 +1328,11 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
       }
     }
 
-    return RefreshIndicator(
-      onRefresh: _loadInitialData,
-      child: ListView(
-        padding: EdgeInsets.fromLTRB(14, 8, 14, 24 + widget.bottomContentPadding),
-        children: [
-          // Compact, scrollable Credit Cards summary header
-          GlassContainer(
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+          child: GlassContainer(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             borderRadius: BorderRadius.circular(16),
             borderColor: isDark ? const Color(0xFF4F46E5).withValues(alpha: 0.45) : const Color(0xFFC7D2FE),
@@ -1476,7 +1474,13 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
               ],
             ),
           ),
-          const SizedBox(height: 10),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _loadInitialData,
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(14, 6, 14, 24 + widget.bottomContentPadding),
+              children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -1680,50 +1684,34 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                     ),
                     const SizedBox(height: 5),
 
-                    // Limits row: Total Limit & Used Limit
+                    // Row right below usage indicator:
+                    // If shared: show Group Limit & individual card usage ("This Card Used: ₹...")
+                    // Otherwise: show Limit & Used (Available is already in the top badge).
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          '${isShared ? "Grp Limit: " : "Limit: "}₹${IndianCurrency.format(totalLimit)}',
+                          isShared
+                              ? 'Grp: ₹${IndianCurrency.format(usedLimit)} / ₹${IndianCurrency.format(totalLimit)}'
+                              : 'Limit: ₹${IndianCurrency.format(totalLimit)}',
                           style: TextStyle(fontSize: 11, color: textSecondary, fontWeight: FontWeight.w600),
                         ),
                         Text(
-                          '${isShared ? "Grp Used: " : "Used: "}₹${IndianCurrency.format(usedLimit)} (${(utilization * 100).toStringAsFixed(1)}%)',
+                          isShared
+                              ? 'This Card: ₹${IndianCurrency.format(individualUsedLimit)}${totalLimit > 0 ? ' (${((individualUsedLimit / totalLimit) * 100).clamp(0.0, 100.0).toStringAsFixed(1)}%)' : ''}'
+                              : 'Used: ₹${IndianCurrency.format(usedLimit)} (${(utilization * 100).toStringAsFixed(1)}%)',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
-                            color: utilization > 0.8
-                                ? const Color(0xFFEF4444)
-                                : (isDark ? Colors.white70 : const Color(0xFF475569)),
+                            color: isShared
+                                ? const Color(0xFF6366F1)
+                                : (utilization > 0.8
+                                    ? const Color(0xFFEF4444)
+                                    : (isDark ? Colors.white70 : const Color(0xFF475569))),
                           ),
                         ),
                       ],
                     ),
-                    if (isShared && individualUsedLimit > 0.01) ...[
-                      const SizedBox(height: 2),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'This Card Used',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              color: textSecondary,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          Text(
-                            '₹${IndianCurrency.format(individualUsedLimit)}${totalLimit > 0 ? ' (${((individualUsedLimit / totalLimit) * 100).clamp(0.0, 100.0).toStringAsFixed(1)}%)' : ''}',
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF6366F1),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
 
                     // Compact Pills + Billing Cycle combined row
                     if ((liveSummary != null && (individualUsedLimit > 0.01 || liveSummary.interestFreeDays != null)) ||
@@ -2051,6 +2039,9 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
             }),
         ],
       ),
+    ),
+    ),
+    ],
     );
   }
 

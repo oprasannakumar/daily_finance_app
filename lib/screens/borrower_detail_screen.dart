@@ -9,6 +9,7 @@ import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/borrower_export_dialog.dart';
+import '../widgets/bulk_edit_transactions_dialog.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/top_island_toast.dart';
 import '../widgets/transaction_details_dialog.dart';
@@ -31,6 +32,105 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
   static const String _linksKey = 'borrower_settlement_links_v1';
   late List<LoanEntry> _entries;
   Map<String, String> _settlementLinks = {};
+  final Set<String> _selectedRefs = {};
+  bool get _isSelectionActive => _selectedRefs.isNotEmpty;
+
+  String _entryKey(LoanEntry e) => '${e.referenceId}_${e.date.millisecondsSinceEpoch}_${e.amount}_${e.isGiven}';
+
+  void _toggleSelection(LoanEntry entry) {
+    final k = _entryKey(entry);
+    setState(() {
+      if (_selectedRefs.contains(k)) {
+        _selectedRefs.remove(k);
+      } else {
+        _selectedRefs.add(k);
+      }
+    });
+  }
+
+  void _clearSelection() {
+    setState(() => _selectedRefs.clear());
+  }
+
+  void _selectAllEntries() {
+    setState(() {
+      _selectedRefs.addAll(_entries.map(_entryKey));
+    });
+  }
+
+  Future<List<FinanceTransaction>> _resolveTransactionsForEntries(List<LoanEntry> entries) async {
+    final allTxs = await StorageService.instance.getTransactions();
+    final byRef = {for (final t in allTxs) t.referenceId: t};
+    final result = <FinanceTransaction>[];
+    final seenIds = <String>{};
+    for (final entry in entries) {
+      final tx = entry.parentTransaction ?? byRef[entry.referenceId];
+      if (tx != null && seenIds.add(tx.id)) {
+        result.add(tx);
+      }
+    }
+    return result;
+  }
+
+  Future<void> _editBorrowerEntries(List<LoanEntry> entries) async {
+    final txs = await _resolveTransactionsForEntries(entries);
+    if (!mounted) return;
+    if (txs.isEmpty) {
+      TopIslandToast.showSnack(
+        context,
+        const SnackBar(
+          content: Text('No editable transaction found for selected borrower log(s).'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    _clearSelection();
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
+    QuickNavController.instance.requestEditTransactions(txs);
+  }
+
+  Future<void> _bulkEditSelectedEntries() async {
+    final selected = _entries.where((e) => _selectedRefs.contains(_entryKey(e))).toList();
+    if (selected.isEmpty) return;
+    final txs = await _resolveTransactionsForEntries(selected);
+    if (!mounted) return;
+    if (txs.isEmpty) {
+      TopIslandToast.showSnack(
+        context,
+        const SnackBar(
+          content: Text('No editable transactions found for selected logs.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    final values = await BulkEditTransactionsDialog.show(
+      context,
+      itemCount: txs.length,
+      itemLabel: txs.length == 1 ? 'log' : 'logs',
+    );
+    if (values == null || !values.hasAnyChange || !mounted) return;
+
+    for (final tx in txs) {
+      final updated = applyBulkEditToTransaction(tx, values);
+      await StorageService.instance.saveTransaction(updated);
+    }
+
+    if (!mounted) return;
+    _clearSelection();
+    _reload();
+    TopIslandToast.showSnack(
+      context,
+      SnackBar(
+        content: Text('Updated ${txs.length} borrower log(s)!'),
+        backgroundColor: const Color(0xFF10B981),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -481,38 +581,69 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
           backgroundColor: Colors.transparent,
           elevation: 0,
           flexibleSpace: buildGlassAppBarFlexibleSpace(context),
-          title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.borrowerName,
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: textPrimary),
-            ),
-            Text(
-              '${_entries.length} entries${lastDate != null ? ' · Last ${DateFormat('dd MMM yy').format(lastDate)}' : ''}',
-              style: TextStyle(fontSize: 11, color: textSecondary),
-            ),
-          ],
+          title: _isSelectionActive
+              ? Text(
+                  '${_selectedRefs.length} selected',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: textPrimary),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.borrowerName,
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: textPrimary),
+                    ),
+                    Text(
+                      '${_entries.length} entries${lastDate != null ? ' · Last ${DateFormat('dd MMM yy').format(lastDate)}' : ''}',
+                      style: TextStyle(fontSize: 11, color: textSecondary),
+                    ),
+                  ],
+                ),
+          actions: _isSelectionActive
+              ? [
+                  IconButton(
+                    icon: const Icon(Icons.tune_rounded, color: Color(0xFF6366F1), size: 21),
+                    tooltip: 'Bulk Edit Fields',
+                    onPressed: _bulkEditSelectedEntries,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.edit_note_rounded, color: Color(0xFF0F766E), size: 22),
+                    tooltip: 'Edit Selected',
+                    onPressed: () {
+                      final selected = _entries.where((e) => _selectedRefs.contains(_entryKey(e))).toList();
+                      _editBorrowerEntries(selected);
+                    },
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.select_all_rounded, size: 21),
+                    tooltip: 'Select All',
+                    onPressed: _selectAllEntries,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, size: 21),
+                    tooltip: 'Cancel Selection',
+                    onPressed: _clearSelection,
+                  ),
+                ]
+              : [
+                  IconButton(
+                    icon: const Icon(Icons.copy_rounded, size: 20),
+                    tooltip: 'Copy Reminder Summary',
+                    onPressed: () => _copyStatementSummary(totalGiven, totalReceived, net),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.picture_as_pdf_outlined, size: 21),
+                    tooltip: 'Export Borrower PDF',
+                    onPressed: () {
+                      BorrowerExportDialog.show(
+                        context,
+                        allEntries: _entries,
+                        initialBorrower: widget.borrowerName,
+                      );
+                    },
+                  ),
+                ],
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.copy_rounded, size: 20),
-            tooltip: 'Copy Reminder Summary',
-            onPressed: () => _copyStatementSummary(totalGiven, totalReceived, net),
-          ),
-          IconButton(
-            icon: const Icon(Icons.picture_as_pdf_outlined, size: 21),
-            tooltip: 'Export Borrower PDF',
-            onPressed: () {
-              BorrowerExportDialog.show(
-                context,
-                allEntries: _entries,
-                initialBorrower: widget.borrowerName,
-              );
-            },
-          ),
-        ],
-      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -769,18 +900,22 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
             final isAlreadySettled = linkedRef != null ||
                 entry.narration.toLowerCase().contains('self-settled') ||
                 entry.narration.toLowerCase().contains('settlement');
+            final isSelected = _selectedRefs.contains(_entryKey(entry));
             return InkWell(
               borderRadius: BorderRadius.circular(12),
-              onTap: () => _openEntryDetails(entry),
+              onLongPress: () => _toggleSelection(entry),
+              onTap: () => _isSelectionActive ? _toggleSelection(entry) : _openEntryDetails(entry),
               child: Container(
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.all(12),
                 decoration: glassTileDecoration(
                   context,
                   borderRadius: BorderRadius.circular(14),
-                  borderColor: linkedRef != null
-                      ? const Color(0xFF8B5CF6).withValues(alpha: 0.4)
-                      : borderColor,
+                  borderColor: isSelected
+                      ? const Color(0xFF6366F1)
+                      : (linkedRef != null
+                          ? const Color(0xFF8B5CF6).withValues(alpha: 0.4)
+                          : borderColor),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -952,6 +1087,36 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
                               ),
                             ),
                           ),
+                        const SizedBox(width: 6),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => _editBorrowerEntries([entry]),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: const Color(0xFF6366F1).withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.edit_outlined, size: 12, color: Color(0xFF6366F1)),
+                                SizedBox(width: 3),
+                                Text(
+                                  'Edit',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF6366F1),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                         ],
                       ),
                     ),

@@ -33,6 +33,7 @@ import '../widgets/top_island_toast.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/due_notifications_sheet.dart';
 import '../widgets/app_top_bar_controls.dart';
+import '../widgets/bulk_edit_transactions_dialog.dart';
 import '../theme/app_theme_colors.dart';
 import 'transaction_history_screen.dart';
 import 'manage_details_screen.dart';
@@ -5036,6 +5037,62 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     );
   }
 
+  Future<void> _openBulkEditAllInForm() async {
+    final isMultiEdit = _multiEditTransactions.length > 1;
+    final count = isMultiEdit ? _multiEditTransactions.length : _draftTransactions.length;
+    if (count <= 1) return;
+
+    final values = await BulkEditTransactionsDialog.show(
+      context,
+      itemCount: count,
+      itemLabel: isMultiEdit ? 'logs' : 'drafts',
+    );
+    if (values == null || !values.hasAnyChange || !mounted) return;
+
+    if (isMultiEdit) {
+      for (int i = 0; i < _multiEditTransactions.length; i++) {
+        final updated = applyBulkEditToTransaction(_multiEditTransactions[i], values);
+        _multiEditTransactions[i] = updated;
+        await _storage.saveTransaction(updated);
+      }
+      if (!mounted) return;
+      _loadTransactionForEditing(
+        _multiEditTransactions[_currentMultiEditIndex],
+        showSnackbar: false,
+      );
+    } else {
+      for (int i = 0; i < _draftTransactions.length; i++) {
+        final d = _draftTransactions[i];
+        _draftTransactions[i] = ParsedTransactionDraft(
+          date: d.date,
+          referenceId: d.referenceId,
+          narration: d.narration,
+          flow: values.flow ?? d.flow,
+          purpose: values.purpose ?? d.purpose,
+          spentFor: values.spentFor ?? d.spentFor,
+          paymentType: values.paymentType ?? d.paymentType,
+          account: values.account ?? d.account,
+          amount: d.amount,
+          charges: d.charges,
+          invoice: d.invoice,
+          app: d.app,
+          rawId: d.rawId,
+        );
+      }
+      if (!mounted) return;
+      await _applyDraft(_draftTransactions[_currentDraftIndex]);
+    }
+
+    if (mounted) {
+      TopIslandToast.show(
+        context,
+        message: 'Updated $count ${isMultiEdit ? 'logs' : 'drafts'}!',
+        backgroundColor: const Color(0xFF10B981),
+        icon: Icons.check_circle_rounded,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
@@ -6685,6 +6742,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                             // Multi-transaction Draft / Multi-Edit Switcher
                             if (_multiEditTransactions.length > 1 || _draftTransactions.length > 1) ...[
                               Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
                                     _multiEditTransactions.length > 1
@@ -6694,6 +6752,33 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                       fontSize: 13,
                                       fontWeight: FontWeight.bold,
                                       color: textPrimary,
+                                    ),
+                                  ),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: _openBulkEditAllInForm,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: purpleAccent.withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(color: purpleAccent.withValues(alpha: 0.4)),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.tune_rounded, size: 13, color: purpleAccent),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            'Bulk Edit All',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              color: purpleAccent,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ],
