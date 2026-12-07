@@ -1087,36 +1087,6 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
                               ),
                             ),
                           ),
-                        const SizedBox(width: 6),
-                        InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: () => _editBorrowerEntries([entry]),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF6366F1).withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: const Color(0xFF6366F1).withValues(alpha: 0.35),
-                              ),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.edit_outlined, size: 12, color: Color(0xFF6366F1)),
-                                SizedBox(width: 3),
-                                Text(
-                                  'Edit',
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF6366F1),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
                         ],
                       ),
                     ),

@@ -1685,20 +1685,20 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
                     const SizedBox(height: 5),
 
                     // Row right below usage indicator:
-                    // If shared: show Group Limit & individual card usage ("This Card Used: ₹...")
-                    // Otherwise: show Limit & Used (Available is already in the top badge).
+                    // If shared: <total limit> on left, <this card used> / <grp used> on right (no labels).
+                    // Otherwise: Limit & Used.
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
                           isShared
-                              ? 'Grp: ₹${IndianCurrency.format(usedLimit)} / ₹${IndianCurrency.format(totalLimit)}'
+                              ? '₹${IndianCurrency.format(totalLimit)}'
                               : 'Limit: ₹${IndianCurrency.format(totalLimit)}',
                           style: TextStyle(fontSize: 11, color: textSecondary, fontWeight: FontWeight.w600),
                         ),
                         Text(
                           isShared
-                              ? 'This Card: ₹${IndianCurrency.format(individualUsedLimit)}${totalLimit > 0 ? ' (${((individualUsedLimit / totalLimit) * 100).clamp(0.0, 100.0).toStringAsFixed(1)}%)' : ''}'
+                              ? '₹${IndianCurrency.format(individualUsedLimit)} / ₹${IndianCurrency.format(usedLimit)}'
                               : 'Used: ₹${IndianCurrency.format(usedLimit)} (${(utilization * 100).toStringAsFixed(1)}%)',
                           style: TextStyle(
                             fontSize: 11,

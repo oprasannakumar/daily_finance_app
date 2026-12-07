@@ -115,18 +115,27 @@ class _BulkEditTransactionsDialogState extends State<BulkEditTransactionsDialog>
     _loadMasters();
   }
 
+  static const List<String> _formPaymentTypes = [
+    'UPI',
+    'Credit',
+    'Debit Card',
+    'Net',
+    'Cash',
+    'Wallets',
+    'Rewards',
+  ];
+
   Future<void> _loadMasters() async {
     final storage = StorageService.instance;
     final purposes = await storage.getPurposes();
     final spentFors = await storage.getSpentFors();
     final catAccounts = await storage.getCategoryAccounts();
-    final paymentTypes = catAccounts.keys.toList();
 
     if (!mounted) return;
     setState(() {
       _purposes = purposes;
       _spentFors = spentFors;
-      _paymentTypes = paymentTypes;
+      _paymentTypes = _formPaymentTypes;
       _categoryAccounts = catAccounts;
       _isLoading = false;
     });
@@ -134,17 +143,26 @@ class _BulkEditTransactionsDialogState extends State<BulkEditTransactionsDialog>
 
   List<String> get _availableAccounts {
     if (_paymentType != _unchanged) {
-      final exact = _categoryAccounts[_paymentType];
-      if (exact != null && exact.isNotEmpty) return exact;
-      // Match by common category aliases
-      for (final entry in _categoryAccounts.entries) {
-        if (entry.key.toLowerCase().contains(_paymentType.toLowerCase()) ||
-            _paymentType.toLowerCase().contains(entry.key.toLowerCase())) {
-          return entry.value;
-        }
+      if (_paymentType == 'Cash' || _paymentType == 'Charges') {
+        return const [];
       }
+      final catKey = (_paymentType == 'Credit' || _paymentType == 'Credit Card')
+          ? 'Credit Cards'
+          : (_paymentType == 'Wallets' || _paymentType == 'Wallet')
+              ? 'Wallets'
+              : (_paymentType == 'Rewards' || _paymentType == 'Reward')
+                  ? 'Rewards'
+                  : 'Bank Accounts';
+      return (_categoryAccounts[catKey] ?? [])
+          .where((a) => a != 'Other')
+          .toList();
     }
-    return _categoryAccounts.values.expand((e) => e).toSet().toList()..sort();
+    return _categoryAccounts.values
+        .expand((e) => e)
+        .where((a) => a != 'Other')
+        .toSet()
+        .toList()
+      ..sort();
   }
 
   @override
@@ -202,10 +220,12 @@ class _BulkEditTransactionsDialogState extends State<BulkEditTransactionsDialog>
                         }
                       });
                     }, colors),
-                    const SizedBox(height: 10),
-                    _buildField('Account', _account, [_unchanged, ..._availableAccounts], (val) {
-                      setState(() => _account = val);
-                    }, colors),
+                    if (_paymentType != 'Cash' && _paymentType != 'Charges') ...[
+                      const SizedBox(height: 10),
+                      _buildField('Account', _account, [_unchanged, ..._availableAccounts], (val) {
+                        setState(() => _account = val);
+                      }, colors),
+                    ],
                   ],
                 ),
               ),

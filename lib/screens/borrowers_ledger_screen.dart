@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/transaction_model.dart';
-import '../services/quick_nav_controller.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
@@ -1711,29 +1710,6 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
               if (item.narration.isNotEmpty) _buildSheetRow('Description', item.narration),
               if (item.invoice.isNotEmpty) _buildSheetRow('Invoice No.', item.invoice),
               if (item.referenceId.isNotEmpty) _buildSheetRow('Reference ID', item.referenceId),
-              const SizedBox(height: 14),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF6366F1),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  label: const Text('Edit Borrower Log', style: TextStyle(fontWeight: FontWeight.bold)),
-                  onPressed: () async {
-                    final allTxs = await StorageService.instance.getTransactions();
-                    final tx = item.parentTransaction ??
-                        allTxs.where((t) => t.referenceId == item.referenceId).firstOrNull;
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    if (tx != null) {
-                      QuickNavController.instance.requestEditTransactions([tx]);
-                    }
-                  },
-                ),
-              ),
             ],
           ),
         );
