@@ -27,21 +27,29 @@ class BulkEditValues {
       account != null;
 }
 
+/// Returns true when [tx] has more than one payment mode (including self-transfer destination modes).
+bool transactionHasMultiplePaymentModes(FinanceTransaction tx) =>
+    tx.breakdowns.length > 1 ||
+    (tx.isSelfTransfer && (tx.toBreakdowns?.length ?? 0) > 1);
+
 /// Applies [values] to an existing [FinanceTransaction] and returns an updated copy.
 FinanceTransaction applyBulkEditToTransaction(
   FinanceTransaction tx,
   BulkEditValues values,
 ) {
-  final updatedBreakdowns = tx.breakdowns.map((b) {
-    final isChargeRow = b.paymentType?.toLowerCase() == 'charges' ||
-        b.account?.toLowerCase() == 'charges';
-    if (isChargeRow) return b;
-    return PaymentBreakdown(
-      paymentType: values.paymentType ?? b.paymentType,
-      account: values.account ?? b.account,
-      amount: b.amount,
-    );
-  }).toList();
+  final hasMultiMode = transactionHasMultiplePaymentModes(tx);
+  final updatedBreakdowns = hasMultiMode
+      ? tx.breakdowns
+      : tx.breakdowns.map((b) {
+          final isChargeRow = b.paymentType?.toLowerCase() == 'charges' ||
+              b.account?.toLowerCase() == 'charges';
+          if (isChargeRow) return b;
+          return PaymentBreakdown(
+            paymentType: values.paymentType ?? b.paymentType,
+            account: values.account ?? b.account,
+            amount: b.amount,
+          );
+        }).toList();
 
   return FinanceTransaction(
     id: tx.id,
@@ -69,23 +77,27 @@ FinanceTransaction applyBulkEditToTransaction(
 class BulkEditTransactionsDialog extends StatefulWidget {
   final int itemCount;
   final String itemLabel;
+  final bool hasMultiplePaymentModes;
 
   const BulkEditTransactionsDialog({
     super.key,
     required this.itemCount,
     this.itemLabel = 'logs',
+    this.hasMultiplePaymentModes = false,
   });
 
   static Future<BulkEditValues?> show(
     BuildContext context, {
     required int itemCount,
     String itemLabel = 'logs',
+    bool hasMultiplePaymentModes = false,
   }) {
     return showDialog<BulkEditValues>(
       context: context,
       builder: (ctx) => BulkEditTransactionsDialog(
         itemCount: itemCount,
         itemLabel: itemLabel,
+        hasMultiplePaymentModes: hasMultiplePaymentModes,
       ),
     );
   }
@@ -212,20 +224,67 @@ class _BulkEditTransactionsDialogState extends State<BulkEditTransactionsDialog>
                       setState(() => _spentFor = val);
                     }, colors),
                     const SizedBox(height: 10),
-                    _buildField('Payment Type', _paymentType, [_unchanged, ..._paymentTypes], (val) {
-                      setState(() {
-                        _paymentType = val;
-                        if (_account != _unchanged && !_availableAccounts.contains(_account)) {
-                          _account = _unchanged;
-                        }
-                      });
-                    }, colors),
-                    if (_paymentType != 'Cash' && _paymentType != 'Charges') ...[
+                    if (widget.hasMultiplePaymentModes) ...[
+                      Container(
+                        key: const Key('bulk_edit_multi_mode_alert'),
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: const Color(0xFFF59E0B).withValues(alpha: 0.5),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(
+                              Icons.warning_amber_rounded,
+                              size: 18,
+                              color: Color(0xFFD97706),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Selected logs contain multiple payment modes. Payment Type and Account cannot be changed in bulk edit.',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                       const SizedBox(height: 10),
-                      _buildField('Account', _account, [_unchanged, ..._availableAccounts], (val) {
-                        setState(() => _account = val);
-                      }, colors),
                     ],
+                    IgnorePointer(
+                      ignoring: widget.hasMultiplePaymentModes,
+                      child: Opacity(
+                        opacity: widget.hasMultiplePaymentModes ? 0.45 : 1.0,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildField('Payment Type', _paymentType, [_unchanged, ..._paymentTypes], (val) {
+                              setState(() {
+                                _paymentType = val;
+                                if (_account != _unchanged && !_availableAccounts.contains(_account)) {
+                                  _account = _unchanged;
+                                }
+                              });
+                            }, colors),
+                            if (_paymentType != 'Cash' && _paymentType != 'Charges') ...[
+                              const SizedBox(height: 10),
+                              _buildField('Account', _account, [_unchanged, ..._availableAccounts], (val) {
+                                setState(() => _account = val);
+                              }, colors),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -250,8 +309,12 @@ class _BulkEditTransactionsDialogState extends State<BulkEditTransactionsDialog>
                     flow: _flow == _unchanged ? null : _flow,
                     purpose: _purpose == _unchanged ? null : _purpose,
                     spentFor: _spentFor == _unchanged ? null : _spentFor,
-                    paymentType: _paymentType == _unchanged ? null : _paymentType,
-                    account: _account == _unchanged ? null : _account,
+                    paymentType: (widget.hasMultiplePaymentModes || _paymentType == _unchanged)
+                        ? null
+                        : _paymentType,
+                    account: (widget.hasMultiplePaymentModes || _account == _unchanged)
+                        ? null
+                        : _account,
                   );
                   Navigator.of(context).pop(values.hasAnyChange ? values : null);
                 },

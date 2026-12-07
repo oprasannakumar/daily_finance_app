@@ -5042,10 +5042,14 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     final count = isMultiEdit ? _multiEditTransactions.length : _draftTransactions.length;
     if (count <= 1) return;
 
+    final hasMultiModes = isMultiEdit
+        ? _multiEditTransactions.any(transactionHasMultiplePaymentModes)
+        : _draftTransactions.any((d) => d.charges > 0);
     final values = await BulkEditTransactionsDialog.show(
       context,
       itemCount: count,
       itemLabel: isMultiEdit ? 'logs' : 'drafts',
+      hasMultiplePaymentModes: hasMultiModes,
     );
     if (values == null || !values.hasAnyChange || !mounted) return;
 

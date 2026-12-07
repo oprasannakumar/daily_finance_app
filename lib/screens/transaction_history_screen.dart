@@ -436,10 +436,12 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
 
   Future<void> _bulkEditSelectedTransactions(List<FinanceTransaction> selected) async {
     if (selected.isEmpty) return;
+    final hasMultiModes = selected.any(transactionHasMultiplePaymentModes);
     final values = await BulkEditTransactionsDialog.show(
       context,
       itemCount: selected.length,
       itemLabel: selected.length == 1 ? 'log' : 'logs',
+      hasMultiplePaymentModes: hasMultiModes,
     );
     if (values == null || !values.hasAnyChange || !mounted) return;
 

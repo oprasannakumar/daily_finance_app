@@ -107,10 +107,12 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
       );
       return;
     }
+    final hasMultiModes = txs.any(transactionHasMultiplePaymentModes);
     final values = await BulkEditTransactionsDialog.show(
       context,
       itemCount: txs.length,
       itemLabel: txs.length == 1 ? 'log' : 'logs',
+      hasMultiplePaymentModes: hasMultiModes,
     );
     if (values == null || !values.hasAnyChange || !mounted) return;
 

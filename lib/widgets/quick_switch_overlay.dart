@@ -539,7 +539,18 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
                                 ),
                                 child: Row(
                                   children: [
-                                    Text(emj, style: const TextStyle(fontSize: 15)),
+                                    SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: Center(
+                                        child: _buildDockItemIcon(
+                                          lbl,
+                                          emj,
+                                          emojiSize: 15,
+                                          jarSize: 18,
+                                        ),
+                                      ),
+                                    ),
                                     const SizedBox(width: 8),
                                     Expanded(
                                       child: Text(
@@ -576,6 +587,28 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
       controller.setQuickSheetOpen(false);
       _resetIdleTimer();
     });
+  }
+
+  Widget _buildDockItemIcon(
+    String label,
+    String emoji, {
+    required double emojiSize,
+    required double jarSize,
+    bool isHighlighted = false,
+  }) {
+    if (label == 'Jars') {
+      return _GlassMoneyJarIcon(
+        size: jarSize,
+        isHighlighted: isHighlighted,
+      );
+    }
+    return Text(
+      emoji,
+      style: TextStyle(
+        fontSize: emojiSize,
+        decoration: TextDecoration.none,
+      ),
+    );
   }
 
   Widget _buildSideDock(
@@ -630,18 +663,13 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
                   ),
                 ),
                 child: Center(
-                  child: label == 'Jars'
-                      ? _GlassMoneyJarIcon(
-                          size: 24,
-                          isHighlighted: isActive || isHovered,
-                        )
-                      : Text(
-                          emoji,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            decoration: TextDecoration.none,
-                          ),
-                        ),
+                  child: _buildDockItemIcon(
+                    label,
+                    emoji,
+                    emojiSize: 20,
+                    jarSize: 24,
+                    isHighlighted: isActive || isHovered,
+                  ),
                 ),
               ),
             ),
