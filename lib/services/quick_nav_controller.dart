@@ -63,6 +63,7 @@ class QuickNavController extends ChangeNotifier {
     'Masters': '⚙️',
     'Balances': '💰',
     'Invoices': '🧾',
+    'Vault': '🔐',
     'Hub': '🧩',
   };
 

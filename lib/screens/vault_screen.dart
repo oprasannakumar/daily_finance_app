@@ -104,6 +104,7 @@ class VaultRecord {
   final String id;
   final String templateId;
   final Map<String, String> values;
+  final Map<String, String> fieldRecurrences; // fieldId -> 'Monthly' | 'Quarterly' | 'Half-Yearly' | 'Yearly' | 'Custom:<count>:<Days|Months>'
   final String? encryptedPayload;
   final bool isPinned;
   final DateTime createdAt;
@@ -112,6 +113,7 @@ class VaultRecord {
     required this.id,
     required this.templateId,
     required this.values,
+    this.fieldRecurrences = const {},
     this.encryptedPayload,
     this.isPinned = false,
     required this.createdAt,
@@ -123,6 +125,7 @@ class VaultRecord {
     String? id,
     String? templateId,
     Map<String, String>? values,
+    Map<String, String>? fieldRecurrences,
     String? encryptedPayload,
     bool clearEncryptedPayload = false,
     bool? isPinned,
@@ -132,6 +135,7 @@ class VaultRecord {
       id: id ?? this.id,
       templateId: templateId ?? this.templateId,
       values: values ?? this.values,
+      fieldRecurrences: fieldRecurrences ?? this.fieldRecurrences,
       encryptedPayload: clearEncryptedPayload ? null : (encryptedPayload ?? this.encryptedPayload),
       isPinned: isPinned ?? this.isPinned,
       createdAt: createdAt ?? this.createdAt,
@@ -143,6 +147,7 @@ class VaultRecord {
         'templateId': templateId,
         // Never write plaintext values when encryptedPayload is present.
         'values': isEncrypted ? <String, String>{} : values,
+        if (!isEncrypted && fieldRecurrences.isNotEmpty) 'fieldRecurrences': fieldRecurrences,
         if (encryptedPayload != null) 'encryptedPayload': encryptedPayload,
         'isEncrypted': isEncrypted,
         if (isPinned) 'isPinned': true,
@@ -153,6 +158,7 @@ class VaultRecord {
         id: json['id']?.toString() ?? '',
         templateId: json['templateId']?.toString() ?? '',
         values: Map<String, String>.from(json['values'] as Map? ?? {}),
+        fieldRecurrences: Map<String, String>.from(json['fieldRecurrences'] as Map? ?? {}),
         encryptedPayload: json['encryptedPayload']?.toString(),
         isPinned: json['isPinned'] == true,
         createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.now(),
@@ -272,6 +278,12 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     if (plainJson == null) return raw;
     try {
       final decoded = Map<String, dynamic>.from(jsonDecode(plainJson) as Map);
+      if (decoded['__v'] == 2 && decoded['values'] is Map) {
+        return raw.copyWith(
+          values: Map<String, String>.from(decoded['values'] as Map),
+          fieldRecurrences: Map<String, String>.from(decoded['fieldRecurrences'] as Map? ?? {}),
+        );
+      }
       return raw.copyWith(
         values: decoded.map((k, v) => MapEntry(k, v.toString())),
       );
@@ -285,9 +297,17 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     final working = (rec.isEncrypted && rec.values.isEmpty) ? _decryptRecordIfPossible(rec) : rec;
     if (_shouldEncryptRecord(working)) {
       if (_security.isUnlocked) {
-        final cipher = _security.encryptString(jsonEncode(working.values));
+        final payload = working.fieldRecurrences.isEmpty
+            ? jsonEncode(working.values)
+            : jsonEncode({
+                '__v': 2,
+                'values': working.values,
+                'fieldRecurrences': working.fieldRecurrences,
+              });
+        final cipher = _security.encryptString(payload);
         return working.copyWith(
           values: <String, String>{},
+          fieldRecurrences: const <String, String>{},
           encryptedPayload: cipher,
         );
       }
@@ -1034,6 +1054,23 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
           f.id: f.options.contains(existing?.values[f.id]) ? existing?.values[f.id] : null,
     };
     final secretVisibility = <String, bool>{};
+    final fieldRecurrences = <String, String>{
+      for (final f in template.fields)
+        if (f.type == 'Date')
+          if ((existing?.fieldRecurrences[f.id] ?? '').isNotEmpty)
+            f.id: existing!.fieldRecurrences[f.id]!
+          else if ((f.recurrence ?? '').isNotEmpty)
+            f.id: f.recurrence == 'Custom'
+                ? 'Custom:${f.customRepeatCount ?? 15}:${f.customRepeatUnit ?? 'Days'}'
+                : f.recurrence!,
+    };
+    final customCountCtrls = <String, TextEditingController>{
+      for (final f in template.fields)
+        if (f.type == 'Date')
+          f.id: TextEditingController(
+            text: _parseRecurrenceSpec(fieldRecurrences[f.id]).customCount.toString(),
+          ),
+    };
 
     await showDialog(
       context: context,
@@ -1099,64 +1136,166 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                   final isDate = f.type == 'Date' || f.type == 'Expiry Date';
                   final isSecret = f.type == 'Secret';
                   final revealed = secretVisibility[f.id] == true;
+                  final recSpec = _parseRecurrenceSpec(fieldRecurrences[f.id]);
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: TextField(
-                      controller: ctrls[f.id],
-                      readOnly: isDate,
-                      obscureText: isSecret && !revealed,
-                      maxLines: f.type == 'Notes' ? 3 : 1,
-                      keyboardType: f.type == 'Number'
-                          ? const TextInputType.numberWithOptions(decimal: true)
-                          : (f.type == 'Phone'
-                              ? TextInputType.phone
-                              : (f.type == 'URL' ? TextInputType.url : TextInputType.text)),
-                      inputFormatters: f.type == 'Number'
-                          ? [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))]
-                          : null,
-                      onTap: isDate
-                          ? () async {
-                              final picked = await showDatePicker(
-                                context: dCtx,
-                                initialDate: DateTime.now(),
-                                firstDate: DateTime(1950),
-                                lastDate: DateTime(2100),
-                              );
-                              if (picked != null) {
-                                ctrls[f.id]!.text = DateFormat('dd MMM yyyy').format(picked);
-                              }
-                            }
-                          : null,
-                      decoration: InputDecoration(
-                        labelText: f.label,
-                        labelStyle: TextStyle(fontWeight: FontWeight.w700, color: accent),
-                        filled: true,
-                        fillColor: colors.inputBg,
-                        prefixIcon: Icon(_iconForType(f.type), size: 18, color: accent),
-                        suffixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                        suffixIcon: isSecret
-                            ? Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: IconButton(
-                                  icon: Icon(
-                                    revealed ? Icons.visibility_off : Icons.visibility,
-                                    size: 19,
-                                    color: accent,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextField(
+                          controller: ctrls[f.id],
+                          readOnly: isDate,
+                          obscureText: isSecret && !revealed,
+                          maxLines: f.type == 'Notes' ? 3 : 1,
+                          keyboardType: f.type == 'Number'
+                              ? const TextInputType.numberWithOptions(decimal: true)
+                              : (f.type == 'Phone'
+                                  ? TextInputType.phone
+                                  : (f.type == 'URL' ? TextInputType.url : TextInputType.text)),
+                          inputFormatters: f.type == 'Number'
+                              ? [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))]
+                              : null,
+                          onTap: isDate
+                              ? () async {
+                                  final picked = await showDatePicker(
+                                    context: dCtx,
+                                    initialDate: DateTime.now(),
+                                    firstDate: DateTime(1950),
+                                    lastDate: DateTime(2100),
+                                  );
+                                  if (picked != null) {
+                                    ctrls[f.id]!.text = DateFormat('dd MMM yyyy').format(picked);
+                                  }
+                                }
+                              : null,
+                          decoration: InputDecoration(
+                            labelText: f.label,
+                            labelStyle: TextStyle(fontWeight: FontWeight.w700, color: accent),
+                            filled: true,
+                            fillColor: colors.inputBg,
+                            prefixIcon: Icon(_iconForType(f.type), size: 18, color: accent),
+                            suffixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                            suffixIcon: isSecret
+                                ? Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: IconButton(
+                                      icon: Icon(
+                                        revealed ? Icons.visibility_off : Icons.visibility,
+                                        size: 19,
+                                        color: accent,
+                                      ),
+                                      onPressed: () =>
+                                          setDState(() => secretVisibility[f.id] = !revealed),
+                                    ),
+                                  )
+                                : null,
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(color: colors.inputBorder),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(color: accent, width: 1.6),
+                            ),
+                            contentPadding:
+                                const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                          ),
+                        ),
+                        if (f.type == 'Date') ...[
+                          const SizedBox(height: 6),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                Text(
+                                  'Repeat:',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: colors.textSecondary,
                                   ),
-                                  onPressed: () => setDState(() => secretVisibility[f.id] = !revealed),
                                 ),
-                              )
-                            : null,
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide(color: colors.inputBorder),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide(color: accent, width: 1.6),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                      ),
+                                const SizedBox(width: 6),
+                                ...['None', 'Monthly', 'Quarterly', 'Half-Yearly', 'Yearly', 'Custom']
+                                    .map((cycle) {
+                                  final isSel = recSpec.cycle == cycle;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 5),
+                                    child: ChoiceChip(
+                                      label: Text(cycle, style: const TextStyle(fontSize: 11)),
+                                      selected: isSel,
+                                      visualDensity: VisualDensity.compact,
+                                      onSelected: (_) {
+                                        setDState(() {
+                                          if (cycle == 'None') {
+                                            fieldRecurrences.remove(f.id);
+                                          } else if (cycle == 'Custom') {
+                                            final cnt = int.tryParse(
+                                                    customCountCtrls[f.id]?.text.trim() ?? '') ??
+                                                recSpec.customCount;
+                                            fieldRecurrences[f.id] =
+                                                'Custom:${cnt.clamp(1, 3650)}:${recSpec.customUnit}';
+                                          } else {
+                                            fieldRecurrences[f.id] = cycle;
+                                          }
+                                        });
+                                      },
+                                    ),
+                                  );
+                                }),
+                              ],
+                            ),
+                          ),
+                          if (recSpec.cycle == 'Custom') ...[
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                SizedBox(
+                                  width: 96,
+                                  child: TextField(
+                                    controller: customCountCtrls[f.id],
+                                    keyboardType: TextInputType.number,
+                                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                                    decoration: InputDecoration(
+                                      labelText: 'Every',
+                                      border: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(10)),
+                                      isDense: true,
+                                      contentPadding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 8),
+                                    ),
+                                    onChanged: (v) {
+                                      final cnt = (int.tryParse(v.trim()) ?? 1).clamp(1, 3650);
+                                      fieldRecurrences[f.id] = 'Custom:$cnt:${recSpec.customUnit}';
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                ...['Days', 'Months'].map((unit) {
+                                  final sel = recSpec.customUnit == unit;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: ChoiceChip(
+                                      label: Text(unit, style: const TextStyle(fontSize: 11)),
+                                      selected: sel,
+                                      visualDensity: VisualDensity.compact,
+                                      onSelected: (_) {
+                                        setDState(() {
+                                          final cnt = (int.tryParse(
+                                                      customCountCtrls[f.id]?.text.trim() ?? '') ??
+                                                  recSpec.customCount)
+                                              .clamp(1, 3650);
+                                          fieldRecurrences[f.id] = 'Custom:$cnt:$unit';
+                                        });
+                                      },
+                                    ),
+                                  );
+                                }),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ],
                     ),
                   );
                 }).toList(),
@@ -1170,10 +1309,25 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                 final values = <String, String>{
                   for (final f in template.fields) f.id: ctrls[f.id]?.text.trim() ?? '',
                 };
+                final finalRecurrences = <String, String>{};
+                for (final f in template.fields) {
+                  if (f.type != 'Date') continue;
+                  final spec = _parseRecurrenceSpec(fieldRecurrences[f.id]);
+                  if (spec.cycle == 'None') continue;
+                  if (spec.cycle == 'Custom') {
+                    final cnt = (int.tryParse(customCountCtrls[f.id]?.text.trim() ?? '') ??
+                            spec.customCount)
+                        .clamp(1, 3650);
+                    finalRecurrences[f.id] = 'Custom:$cnt:${spec.customUnit}';
+                  } else {
+                    finalRecurrences[f.id] = spec.cycle;
+                  }
+                }
                 final rec = VaultRecord(
                   id: existing?.id ?? 'rec_${DateTime.now().millisecondsSinceEpoch}',
                   templateId: template.id,
                   values: values,
+                  fieldRecurrences: finalRecurrences,
                   isPinned: existing?.isPinned ?? false,
                   createdAt: existing?.createdAt ?? DateTime.now(),
                 );
@@ -1196,6 +1350,9 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
       ),
     );
     for (final c in ctrls.values) {
+      c.dispose();
+    }
+    for (final c in customCountCtrls.values) {
       c.dispose();
     }
   }
@@ -1226,12 +1383,34 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     }
   }
 
-  DateTime _advanceDate(DateTime dt, VaultFieldDef field) {
-    final recurrence = field.recurrence ?? '';
-    if (recurrence == 'Custom') {
-      final count = (field.customRepeatCount ?? 1).clamp(1, 3650);
-      final unit = field.customRepeatUnit ?? 'Months';
-      if (unit == 'Days') {
+  ({String cycle, int customCount, String customUnit}) _parseRecurrenceSpec(String? spec) {
+    if (spec == null || spec.trim().isEmpty || spec == 'None') {
+      return (cycle: 'None', customCount: 15, customUnit: 'Days');
+    }
+    if (spec.startsWith('Custom:')) {
+      final parts = spec.split(':');
+      final cnt = parts.length >= 2 ? (int.tryParse(parts[1]) ?? 15).clamp(1, 3650) : 15;
+      final unit = parts.length >= 3 && parts[2] == 'Months' ? 'Months' : 'Days';
+      return (cycle: 'Custom', customCount: cnt, customUnit: unit);
+    }
+    return (cycle: spec, customCount: 15, customUnit: 'Days');
+  }
+
+  String? _effectiveRecurrenceSpec(VaultRecord rec, VaultFieldDef field) {
+    final recSpec = rec.fieldRecurrences[field.id];
+    if (recSpec != null && recSpec.isNotEmpty) return recSpec;
+    if ((field.recurrence ?? '').isEmpty) return null;
+    if (field.recurrence == 'Custom') {
+      return 'Custom:${field.customRepeatCount ?? 15}:${field.customRepeatUnit ?? 'Days'}';
+    }
+    return field.recurrence;
+  }
+
+  DateTime _advanceDate(DateTime dt, String recurrenceSpec) {
+    final parsed = _parseRecurrenceSpec(recurrenceSpec);
+    if (parsed.cycle == 'Custom') {
+      final count = parsed.customCount;
+      if (parsed.customUnit == 'Days') {
         return DateTime(dt.year, dt.month, dt.day + count);
       }
       final targetYear = dt.year + ((dt.month - 1 + count) ~/ 12);
@@ -1240,7 +1419,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
       final clampedDay = dt.day > lastDayOfMonth ? lastDayOfMonth : dt.day;
       return DateTime(targetYear, targetMonth, clampedDay);
     }
-    final monthsToAdd = switch (recurrence) {
+    final monthsToAdd = switch (parsed.cycle) {
       'Quarterly' => 3,
       'Half-Yearly' => 6,
       'Yearly' => 12,
@@ -1263,10 +1442,10 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _pushFieldToNextDate(VaultRecord rec, VaultFieldDef field) async {
-    final recType = field.recurrence;
-    if (recType == null || recType.isEmpty) return;
+    final spec = _effectiveRecurrenceSpec(rec, field);
+    if (spec == null || spec.isEmpty) return;
     final currentDt = _parseVaultDate(rec.values[field.id] ?? '') ?? DateTime.now();
-    final nextDt = _advanceDate(currentDt, field);
+    final nextDt = _advanceDate(currentDt, spec);
     final formatted = DateFormat('dd MMM yyyy').format(nextDt);
     final updatedValues = Map<String, String>.from(rec.values)..[field.id] = formatted;
     setState(() {
@@ -1338,7 +1517,9 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     final expDate = exp != null ? DateTime(exp.year, exp.month, exp.day) : null;
 
     for (final f in tpl.fields) {
-      if (f.type != 'Date' || f.recurrence == null || f.recurrence!.isEmpty) continue;
+      if (f.type != 'Date') continue;
+      final spec = _effectiveRecurrenceSpec(rec, f);
+      if (spec == null || spec.isEmpty) continue;
       final dt = _parseVaultDate(rec.values[f.id] ?? '');
       if (dt == null) continue;
       final d = DateTime(dt.year, dt.month, dt.day);
@@ -2096,7 +2277,8 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                                                               final isPhone = f.type == 'Phone';
                                                               final isUrl = f.type == 'URL';
                                                               final hasRecurrence = f.type == 'Date' &&
-                                                                  (f.recurrence ?? '').isNotEmpty;
+                                                                  (_effectiveRecurrenceSpec(rec, f) ?? '')
+                                                                      .isNotEmpty;
                                                               final secretKey = '${rec.id}_${f.id}';
                                                               final isRevealed =
                                                                   _revealedSecrets.contains(secretKey);
@@ -2352,7 +2534,6 @@ class _VaultFormBuilderPageState extends State<_VaultFormBuilderPage> {
   late List<VaultFieldDef> _fields;
   late Map<String, TextEditingController> _labelCtrls;
   late Map<String, TextEditingController> _optionsCtrls;
-  late Map<String, TextEditingController> _customRepeatCountCtrls;
 
   @override
   void initState() {
@@ -2366,9 +2547,6 @@ class _VaultFormBuilderPageState extends State<_VaultFormBuilderPage> {
                   label: f.label,
                   type: f.type,
                   options: f.options,
-                  recurrence: f.recurrence,
-                  customRepeatCount: f.customRepeatCount,
-                  customRepeatUnit: f.customRepeatUnit,
                 ))
             .toList()
         : <VaultFieldDef>[
@@ -2384,10 +2562,6 @@ class _VaultFormBuilderPageState extends State<_VaultFormBuilderPage> {
     _optionsCtrls = {
       for (final f in _fields) f.id: TextEditingController(text: f.options.join(', ')),
     };
-    _customRepeatCountCtrls = {
-      for (final f in _fields)
-        f.id: TextEditingController(text: (f.customRepeatCount ?? 15).toString()),
-    };
   }
 
   @override
@@ -2397,9 +2571,6 @@ class _VaultFormBuilderPageState extends State<_VaultFormBuilderPage> {
       c.dispose();
     }
     for (final c in _optionsCtrls.values) {
-      c.dispose();
-    }
-    for (final c in _customRepeatCountCtrls.values) {
       c.dispose();
     }
     super.dispose();
@@ -2425,18 +2596,11 @@ class _VaultFormBuilderPageState extends State<_VaultFormBuilderPage> {
               .where((s) => s.isNotEmpty)
               .toList()
           : const <String>[];
-      final isCustom = f.type == 'Date' && f.recurrence == 'Custom';
-      final customCnt = isCustom
-          ? (int.tryParse(_customRepeatCountCtrls[f.id]?.text.trim() ?? '') ?? 1).clamp(1, 3650)
-          : null;
       return VaultFieldDef(
         id: f.id,
         label: lbl.isEmpty ? 'Field' : lbl,
         type: f.type,
         options: opts,
-        recurrence: f.type == 'Date' ? f.recurrence : null,
-        customRepeatCount: customCnt,
-        customRepeatUnit: isCustom ? (f.customRepeatUnit ?? 'Days') : null,
       );
     }).toList();
 
@@ -2602,8 +2766,6 @@ class _VaultFormBuilderPageState extends State<_VaultFormBuilderPage> {
                                     _labelCtrls.remove(f.id);
                                     _optionsCtrls[f.id]?.dispose();
                                     _optionsCtrls.remove(f.id);
-                                    _customRepeatCountCtrls[f.id]?.dispose();
-                                    _customRepeatCountCtrls.remove(f.id);
                                     _fields.removeAt(idx);
                                   });
                                 },
@@ -2661,101 +2823,6 @@ class _VaultFormBuilderPageState extends State<_VaultFormBuilderPage> {
                             ),
                           ),
                         ],
-                        if (f.type == 'Date') ...[
-                          const SizedBox(height: 8),
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              children: [
-                                Text(
-                                  'Repeat:',
-                                  style: TextStyle(fontSize: 11, color: colors.textSecondary),
-                                ),
-                                const SizedBox(width: 6),
-                                ...['None', 'Monthly', 'Quarterly', 'Half-Yearly', 'Yearly', 'Custom']
-                                    .map((cycle) {
-                                  final isCycleSel =
-                                      (f.recurrence ?? 'None') == cycle;
-                                  return Padding(
-                                    padding: const EdgeInsets.only(right: 6),
-                                    child: ChoiceChip(
-                                      label: Text(cycle, style: const TextStyle(fontSize: 11)),
-                                      selected: isCycleSel,
-                                      visualDensity: VisualDensity.compact,
-                                      onSelected: (_) {
-                                        setState(() {
-                                          _fields[idx] = VaultFieldDef(
-                                            id: f.id,
-                                            label: f.label,
-                                            type: f.type,
-                                            options: f.options,
-                                            recurrence: cycle == 'None' ? null : cycle,
-                                            customRepeatCount: cycle == 'Custom'
-                                                ? (f.customRepeatCount ?? 15)
-                                                : null,
-                                            customRepeatUnit: cycle == 'Custom'
-                                                ? (f.customRepeatUnit ?? 'Days')
-                                                : null,
-                                          );
-                                        });
-                                      },
-                                    ),
-                                  );
-                                }),
-                              ],
-                            ),
-                          ),
-                          if (f.recurrence == 'Custom') ...[
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                SizedBox(
-                                  width: 110,
-                                  child: TextField(
-                                    controller: _customRepeatCountCtrls[f.id],
-                                    keyboardType: TextInputType.number,
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.digitsOnly,
-                                    ],
-                                    decoration: InputDecoration(
-                                      labelText: 'Every',
-                                      border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(10)),
-                                      isDense: true,
-                                      contentPadding: const EdgeInsets.symmetric(
-                                          horizontal: 10, vertical: 8),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                ...['Days', 'Months'].map((unit) {
-                                  final sel = (f.customRepeatUnit ?? 'Days') == unit;
-                                  return Padding(
-                                    padding: const EdgeInsets.only(right: 6),
-                                    child: ChoiceChip(
-                                      label: Text(unit, style: const TextStyle(fontSize: 11)),
-                                      selected: sel,
-                                      visualDensity: VisualDensity.compact,
-                                      onSelected: (_) {
-                                        setState(() {
-                                          _fields[idx] = VaultFieldDef(
-                                            id: f.id,
-                                            label: f.label,
-                                            type: f.type,
-                                            options: f.options,
-                                            recurrence: 'Custom',
-                                            customRepeatCount: f.customRepeatCount ?? 15,
-                                            customRepeatUnit: unit,
-                                          );
-                                        });
-                                      },
-                                    ),
-                                  );
-                                }),
-                              ],
-                            ),
-                          ],
-                        ],
                       ],
                     ),
                   );
@@ -2780,7 +2847,6 @@ class _VaultFormBuilderPageState extends State<_VaultFormBuilderPage> {
                       _fields.add(VaultFieldDef(id: id, label: '', type: 'Text'));
                       _labelCtrls[id] = TextEditingController();
                       _optionsCtrls[id] = TextEditingController();
-                      _customRepeatCountCtrls[id] = TextEditingController(text: '15');
                     });
                   },
                   icon: const Icon(Icons.add_rounded, size: 18),
