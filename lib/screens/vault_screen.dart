@@ -183,7 +183,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
   final Set<String> _collapsedRecordIds = {};
   final Set<String> _expandedInCompactIds = {};
   bool _isLoading = true;
-  bool _isSideMenuExpanded = true;
+  bool _isSideMenuExpanded = false;
   bool _isCompactView = false;
   Timer? _clipboardClearTimer;
 
@@ -366,29 +366,6 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     }
   }
 
-  Color _colorForType(String type) {
-    switch (type) {
-      case 'Number':
-        return const Color(0xFF0EA5E9);
-      case 'Date':
-        return const Color(0xFF8B5CF6);
-      case 'Expiry Date':
-        return const Color(0xFFF59E0B);
-      case 'Secret':
-        return const Color(0xFFEC4899);
-      case 'Dropdown':
-        return const Color(0xFF14B8A6);
-      case 'URL':
-        return const Color(0xFF3B82F6);
-      case 'Phone':
-        return const Color(0xFF10B981);
-      case 'Notes':
-        return const Color(0xFF64748B);
-      default:
-        return const Color(0xFF6366F1);
-    }
-  }
-
   Future<void> _attemptPassphraseUnlock() async {
     final pass = _unlockPassCtrl.text;
     if (pass.isEmpty) {
@@ -436,7 +413,9 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (dCtx, setDState) => AlertDialog(
+        builder: (dCtx, setDState) {
+          final colors = AppThemeColors.of(dCtx);
+          return AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: const Row(
             children: [
@@ -498,7 +477,8 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
               child: const Text('Unlock'),
             ),
           ],
-        ),
+        );
+        },
       ),
     );
     ctrl.dispose();
@@ -517,7 +497,9 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (dCtx, setDState) => AlertDialog(
+        builder: (dCtx, setDState) {
+          final colors = AppThemeColors.of(dCtx);
+          return AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: const Row(
             children: [
@@ -624,7 +606,8 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
               child: const Text('Enable'),
             ),
           ],
-        ),
+        );
+        },
       ),
     );
     passCtrl.dispose();
@@ -1055,7 +1038,9 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (dCtx, setDState) => AlertDialog(
+        builder: (dCtx, setDState) {
+          final colors = AppThemeColors.of(dCtx);
+          return AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: Row(
             children: [
@@ -1075,7 +1060,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: template.fields.map((f) {
-                  final typeColor = _colorForType(f.type);
+                  final accent = colors.purpleAccent;
                   if (f.type == 'Dropdown') {
                     final items = f.options.isEmpty ? ['Option 1'] : f.options;
                     return Padding(
@@ -1084,17 +1069,17 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                         initialValue: items.contains(dropdownValues[f.id]) ? dropdownValues[f.id] : null,
                         decoration: InputDecoration(
                           labelText: f.label,
-                          labelStyle: TextStyle(fontWeight: FontWeight.w700, color: typeColor),
+                          labelStyle: TextStyle(fontWeight: FontWeight.w700, color: accent),
                           filled: true,
-                          fillColor: typeColor.withValues(alpha: 0.06),
-                          prefixIcon: Icon(_iconForType(f.type), size: 18, color: typeColor),
+                          fillColor: colors.inputBg,
+                          prefixIcon: Icon(_iconForType(f.type), size: 18, color: accent),
                           enabledBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(14),
-                            borderSide: BorderSide(color: typeColor.withValues(alpha: 0.35)),
+                            borderSide: BorderSide(color: colors.inputBorder),
                           ),
                           focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(14),
-                            borderSide: BorderSide(color: typeColor, width: 1.6),
+                            borderSide: BorderSide(color: accent, width: 1.6),
                           ),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                         ),
@@ -1144,10 +1129,10 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                           : null,
                       decoration: InputDecoration(
                         labelText: f.label,
-                        labelStyle: TextStyle(fontWeight: FontWeight.w700, color: typeColor),
+                        labelStyle: TextStyle(fontWeight: FontWeight.w700, color: accent),
                         filled: true,
-                        fillColor: typeColor.withValues(alpha: 0.06),
-                        prefixIcon: Icon(_iconForType(f.type), size: 18, color: typeColor),
+                        fillColor: colors.inputBg,
+                        prefixIcon: Icon(_iconForType(f.type), size: 18, color: accent),
                         suffixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                         suffixIcon: isSecret
                             ? Padding(
@@ -1156,7 +1141,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                                   icon: Icon(
                                     revealed ? Icons.visibility_off : Icons.visibility,
                                     size: 19,
-                                    color: typeColor,
+                                    color: accent,
                                   ),
                                   onPressed: () => setDState(() => secretVisibility[f.id] = !revealed),
                                 ),
@@ -1164,11 +1149,11 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                             : null,
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide(color: typeColor.withValues(alpha: 0.35)),
+                          borderSide: BorderSide(color: colors.inputBorder),
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide(color: typeColor, width: 1.6),
+                          borderSide: BorderSide(color: accent, width: 1.6),
                         ),
                         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                       ),
@@ -1206,7 +1191,8 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
               child: const Text('Save'),
             ),
           ],
-        ),
+        );
+        },
       ),
     );
     for (final c in ctrls.values) {
@@ -1451,121 +1437,141 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildCollapsibleSideMenu(AppThemeColors colors, bool isDark) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-      width: _isSideMenuExpanded ? 168 : 0,
-      clipBehavior: Clip.hardEdge,
+    return Container(
+      width: 244,
+      height: double.infinity,
       decoration: BoxDecoration(
-        color: (isDark ? const Color(0xFF151932) : Colors.white).withValues(alpha: 0.78),
-        border: Border(
-          right: BorderSide(color: colors.inputBorder),
-        ),
+        color: isDark ? const Color(0xFF151932) : Colors.white,
+        borderRadius: const BorderRadius.horizontal(right: Radius.circular(22)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.18),
+            blurRadius: 18,
+            offset: const Offset(4, 0),
+          ),
+        ],
       ),
-      child: _isSideMenuExpanded
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [colors.primaryGradStart, colors.purpleAccent],
+              ),
+              borderRadius: const BorderRadius.only(topRight: Radius.circular(22)),
+            ),
+            child: Row(
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 6, 6),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'FORMS',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.8,
-                            color: colors.textSecondary,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.add_rounded, size: 18),
-                        visualDensity: VisualDensity.compact,
-                        tooltip: 'New Form',
-                        onPressed: () => _openFormBuilder(),
-                      ),
-                    ],
+                const Icon(Icons.folder_special_rounded, size: 18, color: Colors.white),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'VAULT FORMS',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.8,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
-                Expanded(
-                  child: ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(8, 2, 8, 16),
-                    itemCount: _templates.length,
-                    itemBuilder: (_, idx) {
-                      final t = _templates[idx];
-                      final isSel = t.id == _selectedTemplateId;
-                      final count = _records.where((r) => r.templateId == t.id).length;
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: () {
-                            _security.touchActivity();
-                            setState(() => _selectedTemplateId = t.id);
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                            decoration: BoxDecoration(
-                              color: isSel
-                                  ? colors.primaryGradStart.withValues(alpha: 0.16)
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: isSel ? colors.primaryGradStart : Colors.transparent,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                if (t.isLocked) ...[
-                                  Icon(
-                                    Icons.lock_rounded,
-                                    size: 13,
-                                    color: isSel ? colors.primaryGradStart : colors.textSecondary,
-                                  ),
-                                  const SizedBox(width: 5),
-                                ],
-                                Expanded(
-                                  child: Text(
-                                    t.title,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: isSel ? FontWeight.bold : FontWeight.w600,
-                                      color: isSel ? colors.primaryGradStart : colors.textPrimary,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: colors.inputBg,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    '$count',
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.bold,
-                                      color: colors.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+                IconButton(
+                  icon: const Icon(Icons.add_circle_outline_rounded, size: 20, color: Colors.white),
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'New Form',
+                  onPressed: () {
+                    setState(() => _isSideMenuExpanded = false);
+                    _openFormBuilder();
+                  },
                 ),
               ],
-            )
-          : const SizedBox.shrink(),
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 16),
+              itemCount: _templates.length,
+              itemBuilder: (_, idx) {
+                final t = _templates[idx];
+                final isSel = t.id == _selectedTemplateId;
+                final count = _records.where((r) => r.templateId == t.id).length;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () {
+                      _security.touchActivity();
+                      setState(() {
+                        _selectedTemplateId = t.id;
+                        _isSideMenuExpanded = false;
+                      });
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        gradient: isSel
+                            ? LinearGradient(
+                                colors: [
+                                  colors.primaryGradStart.withValues(alpha: 0.16),
+                                  colors.purpleAccent.withValues(alpha: 0.12),
+                                ],
+                              )
+                            : null,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isSel ? colors.purpleAccent : colors.inputBorder,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          if (t.isLocked) ...[
+                            Icon(
+                              Icons.lock_rounded,
+                              size: 14,
+                              color: isSel ? colors.purpleAccent : colors.textSecondary,
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Expanded(
+                            child: Text(
+                              t.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: isSel ? FontWeight.bold : FontWeight.w600,
+                                color: isSel ? colors.purpleAccent : colors.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: isSel ? colors.purpleAccent : colors.inputBg,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '$count',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: isSel ? Colors.white : colors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1686,338 +1692,434 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                             ),
                           ),
                         )
-                      : Row(
+                      : Stack(
                           children: [
-                            _buildCollapsibleSideMenu(colors, isDark),
-                            Expanded(
-                              child: Column(
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(10, 8, 12, 4),
-                                    child: Row(
-                                      children: [
-                                        IconButton(
-                                          key: const Key('vault_side_menu_toggle'),
-                                          icon: Icon(
-                                            _isSideMenuExpanded
-                                                ? Icons.menu_open_rounded
-                                                : Icons.menu_rounded,
-                                            size: 22,
-                                          ),
-                                          tooltip: _isSideMenuExpanded ? 'Collapse Forms Menu' : 'Expand Forms Menu',
-                                          onPressed: () =>
-                                              setState(() => _isSideMenuExpanded = !_isSideMenuExpanded),
+                            Column(
+                              children: [
+                                if (selectedTemplate != null)
+                                  Container(
+                                    margin: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                        colors: [
+                                          colors.primaryGradStart,
+                                          colors.purpleAccent,
+                                        ],
+                                      ),
+                                      borderRadius: BorderRadius.circular(20),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: colors.purpleAccent.withValues(alpha: 0.28),
+                                          blurRadius: 14,
+                                          offset: const Offset(0, 6),
                                         ),
-                                        if (selectedTemplate != null) ...[
-                                          Expanded(
-                                            child: Row(
-                                              children: [
-                                                Flexible(
-                                                  child: Text(
-                                                    selectedTemplate.title,
-                                                    maxLines: 1,
-                                                    overflow: TextOverflow.ellipsis,
-                                                    style: const TextStyle(
-                                                      fontSize: 15,
-                                                      fontWeight: FontWeight.w800,
-                                                    ),
+                                      ],
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Material(
+                                              color: Colors.white.withValues(alpha: 0.20),
+                                              borderRadius: BorderRadius.circular(12),
+                                              child: InkWell(
+                                                key: const Key('vault_side_menu_toggle'),
+                                                borderRadius: BorderRadius.circular(12),
+                                                onTap: () => setState(
+                                                    () => _isSideMenuExpanded = !_isSideMenuExpanded),
+                                                child: Padding(
+                                                  padding: const EdgeInsets.all(8),
+                                                  child: Icon(
+                                                    _isSideMenuExpanded
+                                                        ? Icons.menu_open_rounded
+                                                        : Icons.menu_rounded,
+                                                    size: 20,
+                                                    color: Colors.white,
                                                   ),
                                                 ),
-                                                if (selectedTemplate.isLocked) ...[
-                                                  const SizedBox(width: 6),
-                                                  const Icon(
-                                                    Icons.lock_rounded,
-                                                    size: 14,
-                                                    color: Color(0xFF6366F1),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  Row(
+                                                    children: [
+                                                      Flexible(
+                                                        child: Text(
+                                                          selectedTemplate.title,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow.ellipsis,
+                                                          style: const TextStyle(
+                                                            fontSize: 16.5,
+                                                            fontWeight: FontWeight.w800,
+                                                            color: Colors.white,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      if (selectedTemplate.isLocked) ...[
+                                                        const SizedBox(width: 6),
+                                                        const Icon(
+                                                          Icons.lock_rounded,
+                                                          size: 14,
+                                                          color: Colors.white,
+                                                        ),
+                                                      ],
+                                                    ],
+                                                  ),
+                                                  Text(
+                                                    '${matchingRecords.length} ${matchingRecords.length == 1 ? 'entry' : 'entries'} • ${selectedTemplate.fields.length} fields',
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      color: Colors.white.withValues(alpha: 0.85),
+                                                    ),
                                                   ),
                                                 ],
-                                              ],
+                                              ),
                                             ),
-                                          ),
-                                          IconButton(
-                                            icon: Icon(
-                                              _isCompactView
-                                                  ? Icons.view_agenda_outlined
-                                                  : Icons.view_headline_rounded,
-                                              size: 20,
+                                            IconButton(
+                                              icon: Icon(
+                                                _isCompactView
+                                                    ? Icons.view_agenda_outlined
+                                                    : Icons.view_headline_rounded,
+                                                size: 20,
+                                                color: Colors.white,
+                                              ),
+                                              tooltip: _isCompactView ? 'Expanded View' : 'Compact View',
+                                              onPressed: () =>
+                                                  setState(() => _isCompactView = !_isCompactView),
                                             ),
-                                            tooltip: _isCompactView ? 'Expanded View' : 'Compact View',
-                                            onPressed: () => setState(() => _isCompactView = !_isCompactView),
-                                          ),
-                                          IconButton(
-                                            icon: const Icon(Icons.edit_note_rounded, size: 22),
-                                            tooltip: 'Edit Form Fields',
-                                            onPressed: () => _openFormBuilder(existing: selectedTemplate),
+                                            IconButton(
+                                              icon: const Icon(Icons.edit_note_rounded,
+                                                  size: 22, color: Colors.white),
+                                              tooltip: 'Edit Form Fields',
+                                              onPressed: () =>
+                                                  _openFormBuilder(existing: selectedTemplate),
+                                            ),
+                                          ],
+                                        ),
+                                        if (!isSelectedFormLocked) ...[
+                                          const SizedBox(height: 10),
+                                          TextField(
+                                            style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                                            decoration: InputDecoration(
+                                              hintText: 'Search ${selectedTemplate.title}...',
+                                              hintStyle: TextStyle(
+                                                color: Colors.white.withValues(alpha: 0.78),
+                                                fontSize: 13,
+                                              ),
+                                              prefixIcon: Icon(
+                                                Icons.search,
+                                                size: 18,
+                                                color: Colors.white.withValues(alpha: 0.90),
+                                              ),
+                                              isDense: true,
+                                              filled: true,
+                                              fillColor: Colors.white.withValues(alpha: 0.18),
+                                              enabledBorder: OutlineInputBorder(
+                                                borderRadius: BorderRadius.circular(14),
+                                                borderSide: BorderSide(
+                                                    color: Colors.white.withValues(alpha: 0.25)),
+                                              ),
+                                              focusedBorder: OutlineInputBorder(
+                                                borderRadius: BorderRadius.circular(14),
+                                                borderSide: const BorderSide(color: Colors.white),
+                                              ),
+                                              contentPadding: const EdgeInsets.symmetric(
+                                                  vertical: 9, horizontal: 12),
+                                            ),
+                                            onChanged: (v) => setState(() => _searchQuery = v.trim()),
                                           ),
                                         ],
                                       ],
                                     ),
                                   ),
-                                  if (selectedTemplate != null && isSelectedFormLocked)
-                                    Expanded(
-                                      child: _buildLockGate(
-                                        title: '${selectedTemplate.title} is Locked',
-                                        subtitle:
-                                            'This form contains encrypted data. Authenticate to view or edit entries.',
-                                        colors: colors,
-                                        isDark: isDark,
-                                      ),
-                                    )
-                                  else if (selectedTemplate != null) ...[
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-                                      child: TextField(
-                                        decoration: InputDecoration(
-                                          hintText: 'Search ${selectedTemplate.title}...',
-                                          prefixIcon: const Icon(Icons.search, size: 18),
-                                          isDense: true,
-                                          filled: true,
-                                          fillColor: colors.inputBg,
-                                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                                          contentPadding:
-                                              const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
-                                        ),
-                                        onChanged: (v) => setState(() => _searchQuery = v.trim()),
-                                      ),
+                                if (selectedTemplate != null && isSelectedFormLocked)
+                                  Expanded(
+                                    child: _buildLockGate(
+                                      title: '${selectedTemplate.title} is Locked',
+                                      subtitle:
+                                          'This form contains encrypted data. Authenticate to view or edit entries.',
+                                      colors: colors,
+                                      isDark: isDark,
                                     ),
-                                    Expanded(
-                                      child: matchingRecords.isEmpty
-                                          ? Center(
-                                              child: Text(
-                                                'No entries yet. Tap + to add one.',
-                                                style: TextStyle(color: colors.textSecondary),
-                                              ),
-                                            )
-                                          : ListView.separated(
-                                              padding: const EdgeInsets.fromLTRB(12, 6, 12, 88),
-                                              itemCount: matchingRecords.length,
-                                              separatorBuilder: (_, _) => const SizedBox(height: 10),
-                                              itemBuilder: (_, idx) {
-                                                final rec = matchingRecords[idx];
-                                                final expiryInfo =
-                                                    _expiryBadgeInfo(selectedTemplate, rec);
-                                                final nextInfo =
-                                                    _nextRecurringDateInfo(selectedTemplate, rec);
-                                                final isExpanded = _isRecordExpanded(rec.id);
-                                                final primaryTitle = selectedTemplate.fields.isNotEmpty &&
-                                                        (rec.values[selectedTemplate.fields.first.id] ?? '')
-                                                            .isNotEmpty
-                                                    ? rec.values[selectedTemplate.fields.first.id]!
-                                                    : selectedTemplate.title;
-                                                final reachedOrExpired = (expiryInfo?.isExpired == true) ||
-                                                    (nextInfo?.reachedExpiry == true);
+                                  )
+                                else if (selectedTemplate != null)
+                                  Expanded(
+                                    child: matchingRecords.isEmpty
+                                        ? Center(
+                                            child: Text(
+                                              'No entries yet. Tap + to add one.',
+                                              style: TextStyle(color: colors.textSecondary),
+                                            ),
+                                          )
+                                        : ListView.separated(
+                                            padding: const EdgeInsets.fromLTRB(14, 4, 14, 92),
+                                            itemCount: matchingRecords.length,
+                                            separatorBuilder: (_, _) => const SizedBox(height: 10),
+                                            itemBuilder: (_, idx) {
+                                              final rec = matchingRecords[idx];
+                                              final expiryInfo =
+                                                  _expiryBadgeInfo(selectedTemplate, rec);
+                                              final nextInfo =
+                                                  _nextRecurringDateInfo(selectedTemplate, rec);
+                                              final isExpanded = _isRecordExpanded(rec.id);
+                                              final primaryTitle = selectedTemplate.fields.isNotEmpty &&
+                                                      (rec.values[selectedTemplate.fields.first.id] ??
+                                                              '')
+                                                          .isNotEmpty
+                                                  ? rec.values[selectedTemplate.fields.first.id]!
+                                                  : selectedTemplate.title;
+                                              final reachedOrExpired = (expiryInfo?.isExpired == true) ||
+                                                  (nextInfo?.reachedExpiry == true);
+                                              final cardAccent = reachedOrExpired
+                                                  ? const Color(0xFFEF4444)
+                                                  : colors.purpleAccent;
 
-                                                return Container(
-                                                  decoration: BoxDecoration(
-                                                    color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-                                                    borderRadius: BorderRadius.circular(18),
-                                                    border: Border.all(
-                                                      color: reachedOrExpired
-                                                          ? const Color(0xFFEF4444).withValues(alpha: 0.70)
-                                                          : (rec.isPinned
-                                                              ? colors.primaryGradStart.withValues(alpha: 0.65)
-                                                              : colors.inputBorder),
-                                                      width: (rec.isPinned || reachedOrExpired) ? 1.5 : 1.0,
-                                                    ),
-                                                    boxShadow: [
-                                                      BoxShadow(
-                                                        color: Colors.black.withValues(alpha: 0.04),
-                                                        blurRadius: 8,
-                                                        offset: const Offset(0, 2),
-                                                      ),
-                                                    ],
+                                              return Container(
+                                                decoration: BoxDecoration(
+                                                  color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                                                  borderRadius: BorderRadius.circular(18),
+                                                  border: Border.all(
+                                                    color: reachedOrExpired
+                                                        ? const Color(0xFFEF4444).withValues(alpha: 0.70)
+                                                        : (rec.isPinned
+                                                            ? colors.primaryGradStart
+                                                                .withValues(alpha: 0.65)
+                                                            : colors.inputBorder),
+                                                    width: (rec.isPinned || reachedOrExpired) ? 1.5 : 1.0,
                                                   ),
-                                                  child: Padding(
-                                                    padding: EdgeInsets.all(isExpanded ? 14 : 11),
-                                                    child: Column(
-                                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                                      children: [
-                                                        Row(
-                                                          children: [
-                                                            Expanded(
-                                                              child: InkWell(
-                                                                borderRadius: BorderRadius.circular(8),
-                                                                onTap: () => _toggleRecordExpanded(rec.id),
-                                                                child: Column(
-                                                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                                                  children: [
-                                                                    Text(
-                                                                      primaryTitle,
-                                                                      style: const TextStyle(
-                                                                        fontWeight: FontWeight.bold,
-                                                                        fontSize: 15,
+                                                  boxShadow: [
+                                                    BoxShadow(
+                                                      color: cardAccent.withValues(alpha: 0.08),
+                                                      blurRadius: 10,
+                                                      offset: const Offset(0, 3),
+                                                    ),
+                                                  ],
+                                                ),
+                                                child: Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Container(
+                                                      height: 4,
+                                                      decoration: BoxDecoration(
+                                                        gradient: LinearGradient(
+                                                          colors: reachedOrExpired
+                                                              ? const [
+                                                                  Color(0xFFEF4444),
+                                                                  Color(0xFFEC4899)
+                                                                ]
+                                                              : [
+                                                                  colors.primaryGradStart,
+                                                                  colors.purpleAccent
+                                                                ],
+                                                        ),
+                                                        borderRadius: const BorderRadius.vertical(
+                                                            top: Radius.circular(18)),
+                                                      ),
+                                                    ),
+                                                    Padding(
+                                                      padding: EdgeInsets.all(isExpanded ? 14 : 11),
+                                                      child: Column(
+                                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                                        children: [
+                                                          Row(
+                                                            children: [
+                                                              Expanded(
+                                                                child: InkWell(
+                                                                  borderRadius:
+                                                                      BorderRadius.circular(8),
+                                                                  onTap: () =>
+                                                                      _toggleRecordExpanded(rec.id),
+                                                                  child: Column(
+                                                                    crossAxisAlignment:
+                                                                        CrossAxisAlignment.start,
+                                                                    children: [
+                                                                      Text(
+                                                                        primaryTitle,
+                                                                        style: const TextStyle(
+                                                                          fontWeight: FontWeight.bold,
+                                                                          fontSize: 15.5,
+                                                                        ),
                                                                       ),
-                                                                    ),
-                                                                    if (expiryInfo != null || nextInfo != null) ...[
-                                                                      const SizedBox(height: 4),
-                                                                      Wrap(
-                                                                        spacing: 6,
-                                                                        runSpacing: 4,
-                                                                        children: [
-                                                                          if (nextInfo != null)
-                                                                            Container(
-                                                                              padding: const EdgeInsets.symmetric(
-                                                                                  horizontal: 7, vertical: 2),
-                                                                              decoration: BoxDecoration(
-                                                                                color: (nextInfo.reachedExpiry
-                                                                                        ? const Color(0xFFEC4899)
-                                                                                        : const Color(0xFF6366F1))
-                                                                                    .withValues(alpha: 0.14),
-                                                                                borderRadius:
-                                                                                    BorderRadius.circular(8),
-                                                                              ),
-                                                                              child: Text(
-                                                                                nextInfo.label,
-                                                                                style: TextStyle(
-                                                                                  fontSize: 10,
-                                                                                  fontWeight: FontWeight.bold,
-                                                                                  color: nextInfo.reachedExpiry
-                                                                                      ? const Color(0xFFDB2777)
-                                                                                      : const Color(0xFF6366F1),
+                                                                      if (expiryInfo != null ||
+                                                                          nextInfo != null) ...[
+                                                                        const SizedBox(height: 5),
+                                                                        Wrap(
+                                                                          spacing: 6,
+                                                                          runSpacing: 4,
+                                                                          children: [
+                                                                            if (nextInfo != null)
+                                                                              Container(
+                                                                                padding: const EdgeInsets
+                                                                                    .symmetric(
+                                                                                    horizontal: 8,
+                                                                                    vertical: 3),
+                                                                                decoration: BoxDecoration(
+                                                                                  color: (nextInfo
+                                                                                              .reachedExpiry
+                                                                                          ? const Color(
+                                                                                              0xFFEC4899)
+                                                                                          : const Color(
+                                                                                              0xFF6366F1))
+                                                                                      .withValues(
+                                                                                          alpha: 0.14),
+                                                                                  borderRadius:
+                                                                                      BorderRadius
+                                                                                          .circular(8),
+                                                                                ),
+                                                                                child: Text(
+                                                                                  nextInfo.label,
+                                                                                  style: TextStyle(
+                                                                                    fontSize: 10.5,
+                                                                                    fontWeight:
+                                                                                        FontWeight.bold,
+                                                                                    color: nextInfo
+                                                                                            .reachedExpiry
+                                                                                        ? const Color(
+                                                                                            0xFFDB2777)
+                                                                                        : const Color(
+                                                                                            0xFF6366F1),
+                                                                                  ),
                                                                                 ),
                                                                               ),
-                                                                            ),
-                                                                          if (expiryInfo != null)
-                                                                            Container(
-                                                                              padding: const EdgeInsets.symmetric(
-                                                                                  horizontal: 7, vertical: 2),
-                                                                              decoration: BoxDecoration(
-                                                                                color: (expiryInfo.isExpired
+                                                                            if (expiryInfo != null)
+                                                                              Container(
+                                                                                padding: const EdgeInsets
+                                                                                    .symmetric(
+                                                                                    horizontal: 8,
+                                                                                    vertical: 3),
+                                                                                decoration: BoxDecoration(
+                                                                                  color: (expiryInfo
+                                                                                              .isExpired
+                                                                                          ? Colors.red
+                                                                                          : Colors.orange)
+                                                                                      .withValues(
+                                                                                          alpha: 0.16),
+                                                                                  borderRadius:
+                                                                                      BorderRadius
+                                                                                          .circular(8),
+                                                                                ),
+                                                                                child: Text(
+                                                                                  expiryInfo.label,
+                                                                                  style: TextStyle(
+                                                                                    fontSize: 10.5,
+                                                                                    fontWeight:
+                                                                                        FontWeight.bold,
+                                                                                    color: expiryInfo
+                                                                                            .isExpired
                                                                                         ? Colors.red
-                                                                                        : Colors.orange)
-                                                                                    .withValues(alpha: 0.16),
-                                                                                borderRadius:
-                                                                                    BorderRadius.circular(8),
-                                                                              ),
-                                                                              child: Text(
-                                                                                expiryInfo.label,
-                                                                                style: TextStyle(
-                                                                                  fontSize: 10,
-                                                                                  fontWeight: FontWeight.bold,
-                                                                                  color: expiryInfo.isExpired
-                                                                                      ? Colors.red
-                                                                                      : Colors.orange.shade800,
+                                                                                        : Colors.orange
+                                                                                            .shade800,
+                                                                                  ),
                                                                                 ),
                                                                               ),
-                                                                            ),
-                                                                        ],
-                                                                      ),
+                                                                          ],
+                                                                        ),
+                                                                      ],
                                                                     ],
-                                                                  ],
+                                                                  ),
                                                                 ),
                                                               ),
-                                                            ),
-                                                            IconButton(
-                                                              icon: Icon(
-                                                                rec.isPinned
-                                                                    ? Icons.push_pin_rounded
-                                                                    : Icons.push_pin_outlined,
-                                                                size: 17,
-                                                                color: rec.isPinned
-                                                                    ? colors.primaryGradStart
-                                                                    : colors.textSecondary,
+                                                              IconButton(
+                                                                icon: Icon(
+                                                                  rec.isPinned
+                                                                      ? Icons.push_pin_rounded
+                                                                      : Icons.push_pin_outlined,
+                                                                  size: 17,
+                                                                  color: rec.isPinned
+                                                                      ? colors.primaryGradStart
+                                                                      : colors.textSecondary,
+                                                                ),
+                                                                visualDensity: VisualDensity.compact,
+                                                                tooltip: rec.isPinned
+                                                                    ? 'Unpin'
+                                                                    : 'Pin to top',
+                                                                onPressed: () async {
+                                                                  setState(() {
+                                                                    final i = _records
+                                                                        .indexWhere((r) => r.id == rec.id);
+                                                                    if (i != -1) {
+                                                                      _records[i] = rec.copyWith(
+                                                                          isPinned: !rec.isPinned);
+                                                                    }
+                                                                  });
+                                                                  await _persistVault();
+                                                                },
                                                               ),
-                                                              visualDensity: VisualDensity.compact,
-                                                              tooltip: rec.isPinned ? 'Unpin' : 'Pin to top',
-                                                              onPressed: () async {
-                                                                setState(() {
-                                                                  final i = _records
-                                                                      .indexWhere((r) => r.id == rec.id);
-                                                                  if (i != -1) {
-                                                                    _records[i] = rec.copyWith(
-                                                                        isPinned: !rec.isPinned);
-                                                                  }
-                                                                });
-                                                                await _persistVault();
-                                                              },
-                                                            ),
-                                                            IconButton(
-                                                              icon: const Icon(Icons.edit_outlined, size: 18),
-                                                              visualDensity: VisualDensity.compact,
-                                                              onPressed: () => _openRecordEntryDialog(
-                                                                  selectedTemplate,
-                                                                  existing: rec),
-                                                            ),
-                                                            IconButton(
-                                                              icon: const Icon(Icons.delete_outline,
-                                                                  size: 18, color: Colors.red),
-                                                              visualDensity: VisualDensity.compact,
-                                                              onPressed: () async {
-                                                                setState(() => _records
-                                                                    .removeWhere((r) => r.id == rec.id));
-                                                                await _persistVault();
-                                                              },
-                                                            ),
-                                                            IconButton(
-                                                              icon: Icon(
-                                                                isExpanded
-                                                                    ? Icons.keyboard_arrow_up_rounded
-                                                                    : Icons.keyboard_arrow_down_rounded,
-                                                                size: 20,
-                                                                color: colors.textSecondary,
+                                                              IconButton(
+                                                                icon: const Icon(Icons.edit_outlined,
+                                                                    size: 18),
+                                                                visualDensity: VisualDensity.compact,
+                                                                onPressed: () => _openRecordEntryDialog(
+                                                                    selectedTemplate,
+                                                                    existing: rec),
                                                               ),
-                                                              visualDensity: VisualDensity.compact,
-                                                              tooltip: isExpanded ? 'Collapse' : 'Expand',
-                                                              onPressed: () => _toggleRecordExpanded(rec.id),
-                                                            ),
-                                                          ],
-                                                        ),
-                                                        if (isExpanded) ...[
-                                                          const Divider(height: 12),
-                                                          ...selectedTemplate.fields.map((f) {
-                                                            final val = rec.values[f.id] ?? '';
-                                                            if (val.isEmpty) return const SizedBox.shrink();
-                                                            final isSecret = f.type == 'Secret';
-                                                            final isPhone = f.type == 'Phone';
-                                                            final isUrl = f.type == 'URL';
-                                                            final hasRecurrence = f.type == 'Date' &&
-                                                                (f.recurrence ?? '').isNotEmpty;
-                                                            final secretKey = '${rec.id}_${f.id}';
-                                                            final isRevealed =
-                                                                _revealedSecrets.contains(secretKey);
-                                                            final typeColor = _colorForType(f.type);
-                                                            return Padding(
-                                                              padding: const EdgeInsets.only(bottom: 6),
-                                                              child: InkWell(
-                                                                borderRadius: BorderRadius.circular(12),
+                                                              IconButton(
+                                                                icon: const Icon(Icons.delete_outline,
+                                                                    size: 18, color: Colors.red),
+                                                                visualDensity: VisualDensity.compact,
+                                                                onPressed: () async {
+                                                                  setState(() => _records
+                                                                      .removeWhere((r) => r.id == rec.id));
+                                                                  await _persistVault();
+                                                                },
+                                                              ),
+                                                              IconButton(
+                                                                icon: Icon(
+                                                                  isExpanded
+                                                                      ? Icons.keyboard_arrow_up_rounded
+                                                                      : Icons.keyboard_arrow_down_rounded,
+                                                                  size: 20,
+                                                                  color: colors.textSecondary,
+                                                                ),
+                                                                visualDensity: VisualDensity.compact,
+                                                                tooltip:
+                                                                    isExpanded ? 'Collapse' : 'Expand',
+                                                                onPressed: () =>
+                                                                    _toggleRecordExpanded(rec.id),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                          if (isExpanded) ...[
+                                                            const Divider(height: 14),
+                                                            ...selectedTemplate.fields.map((f) {
+                                                              final val = rec.values[f.id] ?? '';
+                                                              if (val.isEmpty) {
+                                                                return const SizedBox.shrink();
+                                                              }
+                                                              final isSecret = f.type == 'Secret';
+                                                              final isPhone = f.type == 'Phone';
+                                                              final isUrl = f.type == 'URL';
+                                                              final hasRecurrence = f.type == 'Date' &&
+                                                                  (f.recurrence ?? '').isNotEmpty;
+                                                              final secretKey = '${rec.id}_${f.id}';
+                                                              final isRevealed =
+                                                                  _revealedSecrets.contains(secretKey);
+                                                              return InkWell(
+                                                                borderRadius: BorderRadius.circular(10),
                                                                 onTap: () => _copyFieldValue(
                                                                   f.label,
                                                                   val,
                                                                   isSecret: isSecret,
                                                                 ),
-                                                                child: Container(
+                                                                child: Padding(
                                                                   padding: const EdgeInsets.symmetric(
-                                                                      vertical: 8, horizontal: 10),
-                                                                  decoration: BoxDecoration(
-                                                                    color: typeColor.withValues(
-                                                                        alpha: isDark ? 0.10 : 0.06),
-                                                                    borderRadius:
-                                                                        BorderRadius.circular(12),
-                                                                    border: Border.all(
-                                                                      color: typeColor.withValues(
-                                                                          alpha: 0.18),
-                                                                    ),
-                                                                  ),
+                                                                      vertical: 6, horizontal: 4),
                                                                   child: Row(
                                                                     children: [
-                                                                      Container(
-                                                                        width: 24,
-                                                                        height: 24,
-                                                                        decoration: BoxDecoration(
-                                                                          color: typeColor.withValues(
-                                                                              alpha: 0.16),
-                                                                          borderRadius:
-                                                                              BorderRadius.circular(7),
-                                                                        ),
-                                                                        child: Icon(
-                                                                          _iconForType(f.type),
-                                                                          size: 14,
-                                                                          color: typeColor,
-                                                                        ),
+                                                                      Icon(
+                                                                        _iconForType(f.type),
+                                                                        size: 15,
+                                                                        color: colors.purpleAccent,
                                                                       ),
                                                                       const SizedBox(width: 8),
                                                                       SizedBox(
-                                                                        width: 88,
+                                                                        width: 96,
                                                                         child: Text(
                                                                           f.label,
                                                                           style: TextStyle(
@@ -2083,7 +2185,8 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                                                                                             .visibility_off
                                                                                         : Icons.visibility,
                                                                                     size: 17,
-                                                                                    color: typeColor,
+                                                                                    color: colors
+                                                                                        .purpleAccent,
                                                                                   ),
                                                                                 ),
                                                                               ),
@@ -2099,7 +2202,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                                                                                 child: Container(
                                                                                   padding:
                                                                                       const EdgeInsets
-                                                                                          .all(5),
+                                                                                          .all(4),
                                                                                   decoration: BoxDecoration(
                                                                                     color: const Color(
                                                                                             0xFF10B981)
@@ -2107,7 +2210,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                                                                                             alpha: 0.14),
                                                                                     borderRadius:
                                                                                         BorderRadius
-                                                                                            .circular(8),
+                                                                                            .circular(7),
                                                                                   ),
                                                                                   child: const Icon(
                                                                                     Icons.call_rounded,
@@ -2135,7 +2238,8 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                                                                                     Icons
                                                                                         .open_in_new_rounded,
                                                                                     size: 16,
-                                                                                    color: typeColor,
+                                                                                    color: colors
+                                                                                        .purpleAccent,
                                                                                   ),
                                                                                 ),
                                                                               ),
@@ -2172,21 +2276,36 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                                                                     ],
                                                                   ),
                                                                 ),
-                                                              ),
-                                                            );
-                                                          }),
+                                                              );
+                                                            }),
+                                                          ],
                                                         ],
-                                                      ],
+                                                      ),
                                                     ),
-                                                  ),
-                                                );
-                                              },
-                                            ),
-                                    ),
-                                  ],
-                                ],
-                              ),
+                                                  ],
+                                                ),
+                                              );
+                                            },
+                                          ),
+                                  ),
+                              ],
                             ),
+                            if (_isSideMenuExpanded) ...[
+                              Positioned.fill(
+                                child: GestureDetector(
+                                  onTap: () => setState(() => _isSideMenuExpanded = false),
+                                  child: Container(
+                                    color: Colors.black.withValues(alpha: 0.28),
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                left: 0,
+                                top: 0,
+                                bottom: 0,
+                                child: _buildCollapsibleSideMenu(colors, isDark),
+                              ),
+                            ],
                           ],
                         ),
           floatingActionButton: (selectedTemplate == null || isVaultEntryLocked || isSelectedFormLocked)
