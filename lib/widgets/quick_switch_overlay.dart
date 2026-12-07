@@ -8,10 +8,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/quick_actions_service.dart';
 import '../services/quick_nav_controller.dart';
 
-/// Sleek Android Smart-Sidebar style Side Edge Pill overlay:
-/// - Vertical translucent pill docked on the right or left screen edge
-/// - Tap or swipe inward to slide out a vertical dock of all 9 screens
-/// - Drag vertically along the edge (or across to switch Left/Right side)
+enum _PillEdge { left, right, top, bottom }
+
+/// Sleek Android Smart-Sidebar style Edge Pill overlay:
+/// - Translucent pill docked on any of the 4 screen edges (Left, Right, Top, Bottom)
+/// - Drag anywhere on the screen; on release it snaps to the nearest edge
+/// - Tap or hold & slide to switch between any screen in 1 gesture
 /// - Inverted Transparency slider (higher % = more transparent), Auto-Hide, and 5s Screenshot Hide
 class QuickSwitchOverlay extends StatefulWidget {
   final Widget child;
@@ -24,13 +26,16 @@ class QuickSwitchOverlay extends StatefulWidget {
 
 class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
   static const String _prefKeyY = 'quick_switch_edge_pill_y';
+  static const String _prefKeyX = 'quick_switch_edge_pill_x';
   static const String _prefKeyIsRight = 'quick_switch_edge_pill_right';
+  static const String _prefKeyEdge = 'quick_switch_edge_pill_side';
   static const String _prefKeyTransparency = 'quick_switch_edge_pill_transparency';
   static const String _prefKeyAutoHide = 'quick_switch_trackball_autohide';
   static const String _prefKeyOrder = 'quick_switch_dock_order';
 
-  static const double _pillWidth = 22.0;
-  static const double _pillHeight = 76.0;
+  static const double _pillThickness = 22.0;
+  static const double _pillLength = 76.0;
+  static const double _dragSize = 44.0;
   static const double _dockWidth = 72.0;
 
   static const List<Map<String, dynamic>> _dockItems = [
@@ -47,11 +52,16 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
   ];
 
   double? _pillTop;
-  bool _isRightEdge = true;
-  final bool _isDragging = false;
+  double? _pillLeft;
+  _PillEdge _edge = _PillEdge.right;
+  bool _isDragging = false;
+  Offset? _dragCenter;
   bool _isDockOpen = false;
   bool _isHoldSelecting = false;
   int? _hoveredDockIndex;
+
+  bool get _isHorizontalEdge => _edge == _PillEdge.top || _edge == _PillEdge.bottom;
+  bool get _isRightEdge => _edge == _PillEdge.right;
 
   List<String> _orderedLabels = _dockItems.map((e) => e['label'] as String).toList();
   final Map<int, GlobalKey> _dockItemKeys = {};
@@ -98,6 +108,8 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final y = prefs.getDouble(_prefKeyY);
+      final x = prefs.getDouble(_prefKeyX);
+      final edgeStr = prefs.getString(_prefKeyEdge);
       final isRight = prefs.getBool(_prefKeyIsRight);
       final trans = prefs.getDouble(_prefKeyTransparency);
       final autoHide = prefs.getBool(_prefKeyAutoHide);
@@ -106,7 +118,15 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
       if (!mounted) return;
       setState(() {
         if (y != null) _pillTop = y;
-        if (isRight != null) _isRightEdge = isRight;
+        if (x != null) _pillLeft = x;
+        if (edgeStr != null) {
+          _edge = _PillEdge.values.firstWhere(
+            (e) => e.name == edgeStr,
+            orElse: () => _PillEdge.right,
+          );
+        } else if (isRight != null) {
+          _edge = isRight ? _PillEdge.right : _PillEdge.left;
+        }
         if (trans != null) _transparency = trans.clamp(0.10, 0.90);
         if (autoHide != null) _autoHide = autoHide;
         if (order != null && order.isNotEmpty) _orderedLabels = order;
@@ -120,7 +140,10 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setDouble(_prefKeyTransparency, _transparency);
       await prefs.setBool(_prefKeyAutoHide, _autoHide);
-      await prefs.setBool(_prefKeyIsRight, _isRightEdge);
+      await prefs.setString(_prefKeyEdge, _edge.name);
+      await prefs.setBool(_prefKeyIsRight, _edge == _PillEdge.right);
+      if (_pillTop != null) await prefs.setDouble(_prefKeyY, _pillTop!);
+      if (_pillLeft != null) await prefs.setDouble(_prefKeyX, _pillLeft!);
       await prefs.setStringList(_prefKeyOrder, _orderedLabels);
     } catch (_) {}
   }
@@ -135,9 +158,16 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
       final ro = ctx.findRenderObject();
       if (ro is RenderBox && ro.hasSize) {
         final topLeft = ro.localToGlobal(Offset.zero);
-        if (globalPos.dy >= topLeft.dy && globalPos.dy <= topLeft.dy + ro.size.height) {
-          hit = i;
-          break;
+        if (_isHorizontalEdge) {
+          if (globalPos.dx >= topLeft.dx && globalPos.dx <= topLeft.dx + ro.size.width) {
+            hit = i;
+            break;
+          }
+        } else {
+          if (globalPos.dy >= topLeft.dy && globalPos.dy <= topLeft.dy + ro.size.height) {
+            hit = i;
+            break;
+          }
         }
       }
     }
@@ -179,9 +209,68 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
 
   double _clampTop(double rawTop, Size screenSize, EdgeInsets padding) {
     final minY = padding.top + 60.0;
-    final maxY = (screenSize.height - padding.bottom - _pillHeight - 60.0)
+    final maxY = (screenSize.height - padding.bottom - _pillLength - 60.0)
         .clamp(minY, double.infinity);
     return rawTop.clamp(minY, maxY);
+  }
+
+  double _clampLeft(double rawLeft, Size screenSize, EdgeInsets padding) {
+    final minX = padding.left + 24.0;
+    final maxX = (screenSize.width - padding.right - _pillLength - 24.0)
+        .clamp(minX, double.infinity);
+    return rawLeft.clamp(minX, maxX);
+  }
+
+  Offset _currentDockedCenter(Size screenSize, EdgeInsets padding) {
+    final defaultTop = screenSize.height * 0.34;
+    final defaultLeft = (screenSize.width - _pillLength) / 2;
+    switch (_edge) {
+      case _PillEdge.left:
+        final top = _clampTop(_pillTop ?? defaultTop, screenSize, padding);
+        return Offset(padding.left + _pillThickness / 2, top + _pillLength / 2);
+      case _PillEdge.right:
+        final top = _clampTop(_pillTop ?? defaultTop, screenSize, padding);
+        return Offset(screenSize.width - padding.right - _pillThickness / 2, top + _pillLength / 2);
+      case _PillEdge.top:
+        final left = _clampLeft(_pillLeft ?? defaultLeft, screenSize, padding);
+        return Offset(left + _pillLength / 2, padding.top + _pillThickness / 2);
+      case _PillEdge.bottom:
+        final left = _clampLeft(_pillLeft ?? defaultLeft, screenSize, padding);
+        return Offset(left + _pillLength / 2, screenSize.height - padding.bottom - _pillThickness / 2);
+    }
+  }
+
+  void _snapToNearestEdge(Offset center, Size screenSize, EdgeInsets padding) {
+    final distLeft = (center.dx - padding.left).abs();
+    final distRight = ((screenSize.width - padding.right) - center.dx).abs();
+    final distTop = (center.dy - padding.top).abs();
+    final distBottom = ((screenSize.height - padding.bottom) - center.dy).abs();
+
+    final minDist = [distLeft, distRight, distTop, distBottom].reduce((a, b) => a < b ? a : b);
+    _PillEdge nextEdge;
+    if (minDist == distTop) {
+      nextEdge = _PillEdge.top;
+    } else if (minDist == distBottom) {
+      nextEdge = _PillEdge.bottom;
+    } else if (minDist == distLeft) {
+      nextEdge = _PillEdge.left;
+    } else {
+      nextEdge = _PillEdge.right;
+    }
+
+    setState(() {
+      _isDragging = false;
+      _dragCenter = null;
+      _edge = nextEdge;
+      if (nextEdge == _PillEdge.top || nextEdge == _PillEdge.bottom) {
+        _pillLeft = _clampLeft(center.dx - _pillLength / 2, screenSize, padding);
+      } else {
+        _pillTop = _clampTop(center.dy - _pillLength / 2, screenSize, padding);
+      }
+    });
+    HapticFeedback.lightImpact();
+    unawaited(_saveCustomization());
+    _resetIdleTimer();
   }
 
   void _navigateTo(String label) {
@@ -327,31 +416,28 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: tileBorder),
                     ),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           'Edge Side',
                           style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: textPrimary),
                         ),
-                        const Spacer(),
-                        ChoiceChip(
-                          label: const Text('Left'),
-                          selected: !_isRightEdge,
-                          onSelected: (_) {
-                            setSheetState(() => _isRightEdge = false);
-                            setState(() => _isRightEdge = false);
-                            unawaited(_saveCustomization());
-                          },
-                        ),
-                        const SizedBox(width: 8),
-                        ChoiceChip(
-                          label: const Text('Right'),
-                          selected: _isRightEdge,
-                          onSelected: (_) {
-                            setSheetState(() => _isRightEdge = true);
-                            setState(() => _isRightEdge = true);
-                            unawaited(_saveCustomization());
-                          },
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          children: _PillEdge.values.map((edgeOpt) {
+                            final label = edgeOpt.name[0].toUpperCase() + edgeOpt.name.substring(1);
+                            return ChoiceChip(
+                              label: Text(label),
+                              selected: _edge == edgeOpt,
+                              onSelected: (_) {
+                                setSheetState(() => _edge = edgeOpt);
+                                setState(() => _edge = edgeOpt);
+                                unawaited(_saveCustomization());
+                              },
+                            );
+                          }).toList(),
                         ),
                       ],
                     ),
@@ -506,20 +592,85 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
     final borderColor = colors.inputBorder;
     final textSecondary = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
     final maxDockHeight = (screenSize.height - padding.top - padding.bottom - 36).clamp(240.0, 620.0);
+    final maxDockWidth = (screenSize.width - padding.left - padding.right - 24).clamp(220.0, 560.0);
+    final isHorizontal = _isHorizontalEdge;
+
+    Widget buildDockItem(MapEntry<int, Map<String, dynamic>> entry) {
+      final idx = entry.key;
+      final item = entry.value;
+      final label = item['label'] as String;
+      final emoji = item['emoji'] as String;
+      final color = item['color'] as Color;
+      final isActive = controller.currentScreen == label;
+      final isHovered = _isHoldSelecting && _hoveredDockIndex == idx;
+      final itemKey = _dockItemKeys.putIfAbsent(idx, () => GlobalKey());
+      return Padding(
+        key: itemKey,
+        padding: EdgeInsets.only(
+          bottom: isHorizontal ? 0 : 8,
+          right: isHorizontal ? 8 : 0,
+        ),
+        child: Tooltip(
+          message: label,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => _navigateTo(label),
+            child: AnimatedScale(
+              scale: isHovered ? 1.14 : 1.0,
+              duration: const Duration(milliseconds: 90),
+              child: Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: (isActive || isHovered) ? accent : tileBg,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: (isActive || isHovered) ? Colors.white : color.withValues(alpha: 0.35),
+                    width: (isActive || isHovered) ? 1.8 : 1.0,
+                  ),
+                ),
+                child: Center(
+                  child: label == 'Jars'
+                      ? _GlassMoneyJarIcon(
+                          size: 24,
+                          isHighlighted: isActive || isHovered,
+                        )
+                      : Text(
+                          emoji,
+                          style: const TextStyle(
+                            fontSize: 20,
+                            decoration: TextDecoration.none,
+                          ),
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final dockItemsList = _orderedDockItems.asMap().entries.map(buildDockItem).toList();
 
     return Positioned(
-      right: _isRightEdge ? 10.0 : null,
-      left: _isRightEdge ? null : 10.0,
-      top: padding.top + 18.0,
-      bottom: padding.bottom + 18.0,
+      right: isHorizontal ? 12.0 : (_isRightEdge ? 10.0 : null),
+      left: isHorizontal ? 12.0 : (_isRightEdge ? null : 10.0),
+      top: isHorizontal
+          ? (_edge == _PillEdge.top ? padding.top + 10.0 : null)
+          : padding.top + 18.0,
+      bottom: isHorizontal
+          ? (_edge == _PillEdge.bottom ? padding.bottom + 10.0 : null)
+          : padding.bottom + 18.0,
       child: Center(
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0.90, end: 1.0),
           duration: const Duration(milliseconds: 150),
           curve: Curves.easeOutCubic,
           builder: (context, val, child) {
+            final dx = isHorizontal ? 0.0 : (_isRightEdge ? 1 : -1) * (1.0 - val) * 24;
+            final dy = !isHorizontal ? 0.0 : (_edge == _PillEdge.bottom ? 1 : -1) * (1.0 - val) * 24;
             return Transform.translate(
-              offset: Offset((_isRightEdge ? 1 : -1) * (1.0 - val) * 24, 0),
+              offset: Offset(dx, dy),
               child: Opacity(
                 opacity: ((val - 0.90) / 0.10).clamp(0.0, 1.0),
                 child: child,
@@ -530,9 +681,14 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
             key: const Key('quick_switch_side_dock'),
             type: MaterialType.transparency,
             child: GlassContainer(
-              width: _dockWidth,
-              constraints: BoxConstraints(maxHeight: maxDockHeight),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+              width: isHorizontal ? null : _dockWidth,
+              constraints: isHorizontal
+                  ? BoxConstraints(maxWidth: maxDockWidth, minHeight: 72.0, maxHeight: 72.0)
+                  : BoxConstraints(maxHeight: maxDockHeight),
+              padding: EdgeInsets.symmetric(
+                horizontal: isHorizontal ? 12 : 10,
+                vertical: isHorizontal ? 10 : 12,
+              ),
               borderRadius: BorderRadius.circular(26),
               blurSigma: 22,
               borderColor: borderColor,
@@ -540,117 +696,125 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
                 dockBg.withValues(alpha: 0.92),
                 colors.glassSurfaceBottom.withValues(alpha: 0.84),
               ],
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: GestureDetector(
-                      onVerticalDragStart: (details) {
-                        setState(() => _isHoldSelecting = true);
-                        _updateHoveredDockIndex(details.globalPosition);
-                      },
-                      onVerticalDragUpdate: (details) {
-                        if (_isHoldSelecting) {
-                          _updateHoveredDockIndex(details.globalPosition);
-                        }
-                      },
-                      onVerticalDragEnd: (_) {
-                        final chosen = _hoveredDockIndex;
-                        final items = _orderedDockItems;
-                        setState(() {
-                          _isHoldSelecting = false;
-                          _hoveredDockIndex = null;
-                        });
-                        if (chosen != null && chosen >= 0 && chosen < items.length) {
-                          _navigateTo(items[chosen]['label'] as String);
-                        }
-                      },
-                      child: SingleChildScrollView(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: _orderedDockItems.asMap().entries.map((entry) {
-                            final idx = entry.key;
-                            final item = entry.value;
-                            final label = item['label'] as String;
-                            final emoji = item['emoji'] as String;
-                            final color = item['color'] as Color;
-                            final isActive = controller.currentScreen == label;
-                            final isHovered = _isHoldSelecting && _hoveredDockIndex == idx;
-                            final itemKey = _dockItemKeys.putIfAbsent(idx, () => GlobalKey());
-                            return Padding(
-                              key: itemKey,
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Tooltip(
-                                message: label,
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(14),
-                                  onTap: () => _navigateTo(label),
-                                  child: AnimatedScale(
-                                    scale: isHovered ? 1.14 : 1.0,
-                                    duration: const Duration(milliseconds: 90),
-                                    child: Container(
-                                      width: 46,
-                                      height: 46,
-                                      decoration: BoxDecoration(
-                                        color: (isActive || isHovered) ? accent : tileBg,
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                          color: (isActive || isHovered) ? Colors.white : color.withValues(alpha: 0.35),
-                                          width: (isActive || isHovered) ? 1.8 : 1.0,
-                                        ),
-                                      ),
-                                      child: Center(
-                                        child: label == 'Jars'
-                                            ? _GlassMoneyJarIcon(
-                                                size: 24,
-                                                isHighlighted: isActive || isHovered,
-                                              )
-                                            : Text(
-                                                emoji,
-                                                style: const TextStyle(
-                                                  fontSize: 20,
-                                                  decoration: TextDecoration.none,
-                                                ),
-                                              ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
+              child: isHorizontal
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: GestureDetector(
+                            onHorizontalDragStart: (details) {
+                              setState(() => _isHoldSelecting = true);
+                              _updateHoveredDockIndex(details.globalPosition);
+                            },
+                            onHorizontalDragUpdate: (details) {
+                              if (_isHoldSelecting) {
+                                _updateHoveredDockIndex(details.globalPosition);
+                              }
+                            },
+                            onHorizontalDragEnd: (_) {
+                              final chosen = _hoveredDockIndex;
+                              final items = _orderedDockItems;
+                              setState(() {
+                                _isHoldSelecting = false;
+                                _hoveredDockIndex = null;
+                              });
+                              if (chosen != null && chosen >= 0 && chosen < items.length) {
+                                _navigateTo(items[chosen]['label'] as String);
+                              }
+                            },
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: dockItemsList,
                               ),
-                            );
-                          }).toList(),
+                            ),
+                          ),
                         ),
-                      ),
+                        VerticalDivider(width: 12, color: borderColor),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: _hideTemporarilyForScreenshot,
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: Icon(Icons.visibility_off_outlined, size: 18, color: textSecondary),
+                          ),
+                        ),
+                        InkWell(
+                          key: const Key('quick_switch_menu_settings_btn'),
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () {
+                            setState(() => _isDockOpen = false);
+                            _openCustomizeSheet();
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: Icon(Icons.tune_rounded, size: 18, color: accent),
+                          ),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: GestureDetector(
+                            onVerticalDragStart: (details) {
+                              setState(() => _isHoldSelecting = true);
+                              _updateHoveredDockIndex(details.globalPosition);
+                            },
+                            onVerticalDragUpdate: (details) {
+                              if (_isHoldSelecting) {
+                                _updateHoveredDockIndex(details.globalPosition);
+                              }
+                            },
+                            onVerticalDragEnd: (_) {
+                              final chosen = _hoveredDockIndex;
+                              final items = _orderedDockItems;
+                              setState(() {
+                                _isHoldSelecting = false;
+                                _hoveredDockIndex = null;
+                              });
+                              if (chosen != null && chosen >= 0 && chosen < items.length) {
+                                _navigateTo(items[chosen]['label'] as String);
+                              }
+                            },
+                            child: SingleChildScrollView(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: dockItemsList,
+                              ),
+                            ),
+                          ),
+                        ),
+                        Divider(height: 12, color: borderColor),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            InkWell(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: _hideTemporarilyForScreenshot,
+                              child: Padding(
+                                padding: const EdgeInsets.all(6),
+                                child: Icon(Icons.visibility_off_outlined, size: 18, color: textSecondary),
+                              ),
+                            ),
+                            InkWell(
+                              key: const Key('quick_switch_menu_settings_btn'),
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: () {
+                                setState(() => _isDockOpen = false);
+                                _openCustomizeSheet();
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.all(6),
+                                child: Icon(Icons.tune_rounded, size: 18, color: accent),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                  ),
-                  Divider(height: 12, color: borderColor),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: _hideTemporarilyForScreenshot,
-                        child: Padding(
-                          padding: const EdgeInsets.all(6),
-                          child: Icon(Icons.visibility_off_outlined, size: 18, color: textSecondary),
-                        ),
-                      ),
-                      InkWell(
-                        key: const Key('quick_switch_menu_settings_btn'),
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () {
-                          setState(() => _isDockOpen = false);
-                          _openCustomizeSheet();
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.all(6),
-                          child: Icon(Icons.tune_rounded, size: 18, color: accent),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
             ),
           ),
         ),
@@ -667,7 +831,62 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
     final padding = mq.padding;
 
     final defaultTop = screenSize.height * 0.34;
+    final defaultLeft = (screenSize.width - _pillLength) / 2;
     final effectiveTop = _clampTop(_pillTop ?? defaultTop, screenSize, padding);
+    final effectiveLeft = _clampLeft(_pillLeft ?? defaultLeft, screenSize, padding);
+
+    final double pillW = _isDragging
+        ? _dragSize
+        : (_isHorizontalEdge ? _pillLength : _pillThickness);
+    final double pillH = _isDragging
+        ? _dragSize
+        : (_isHorizontalEdge ? _pillThickness : _pillLength);
+
+    double dockedLeft;
+    double dockedTop;
+    switch (_edge) {
+      case _PillEdge.left:
+        dockedLeft = padding.left;
+        dockedTop = effectiveTop;
+        break;
+      case _PillEdge.right:
+        dockedLeft = screenSize.width - padding.right - _pillThickness;
+        dockedTop = effectiveTop;
+        break;
+      case _PillEdge.top:
+        dockedLeft = effectiveLeft;
+        dockedTop = padding.top;
+        break;
+      case _PillEdge.bottom:
+        dockedLeft = effectiveLeft;
+        dockedTop = screenSize.height - padding.bottom - _pillThickness;
+        break;
+    }
+
+    final double pillPosLeft = _isDragging && _dragCenter != null
+        ? (_dragCenter!.dx - pillW / 2).clamp(padding.left, screenSize.width - padding.right - pillW)
+        : dockedLeft;
+    final double pillPosTop = _isDragging && _dragCenter != null
+        ? (_dragCenter!.dy - pillH / 2).clamp(padding.top, screenSize.height - padding.bottom - pillH)
+        : dockedTop;
+
+    final BorderRadius pillRadius = _isDragging
+        ? BorderRadius.circular(_dragSize / 2)
+        : switch (_edge) {
+            _PillEdge.left => const BorderRadius.horizontal(right: Radius.circular(14)),
+            _PillEdge.right => const BorderRadius.horizontal(left: Radius.circular(14)),
+            _PillEdge.top => const BorderRadius.vertical(bottom: Radius.circular(14)),
+            _PillEdge.bottom => const BorderRadius.vertical(top: Radius.circular(14)),
+          };
+
+    final Offset pillShadowOffset = _isDragging
+        ? const Offset(0, 4)
+        : switch (_edge) {
+            _PillEdge.left => const Offset(2, 2),
+            _PillEdge.right => const Offset(-2, 2),
+            _PillEdge.top => const Offset(0, 2),
+            _PillEdge.bottom => const Offset(0, -2),
+          };
 
     return Stack(
       children: [
@@ -708,10 +927,13 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
                   ),
                   _buildSideDock(context, controller, screenSize, padding, isDark, accent),
                 ],
-                Positioned(
-                  right: _isRightEdge ? 0 : null,
-                  left: _isRightEdge ? null : 0,
-                  top: effectiveTop,
+                AnimatedPositioned(
+                  duration: _isDragging
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  left: pillPosLeft,
+                  top: pillPosTop,
                   child: IgnorePointer(
                     ignoring: _isDockOpen && !_isHoldSelecting,
                     child: Material(
@@ -725,6 +947,33 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
                             _resetIdleTimer();
                             HapticFeedback.selectionClick();
                             setState(() => _isDockOpen = true);
+                          },
+                          onPanStart: (details) {
+                            _idleTimer?.cancel();
+                            HapticFeedback.selectionClick();
+                            setState(() {
+                              _isDragging = true;
+                              _isIdleFaded = false;
+                              _dragCenter = _currentDockedCenter(screenSize, padding);
+                            });
+                          },
+                          onPanUpdate: (details) {
+                            if (!_isDragging) return;
+                            setState(() {
+                              final base = _dragCenter ?? details.globalPosition;
+                              _dragCenter = base + details.delta;
+                            });
+                          },
+                          onPanEnd: (_) {
+                            if (!_isDragging) return;
+                            final center = _dragCenter ?? _currentDockedCenter(screenSize, padding);
+                            _snapToNearestEdge(center, screenSize, padding);
+                          },
+                          onPanCancel: () {
+                            if (_isDragging) {
+                              final center = _dragCenter ?? _currentDockedCenter(screenSize, padding);
+                              _snapToNearestEdge(center, screenSize, padding);
+                            }
                           },
                           onLongPressStart: (details) {
                             _resetIdleTimer();
@@ -765,27 +1014,23 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
                             });
                           },
                           child: ClipRRect(
-                            borderRadius: _isRightEdge
-                                ? const BorderRadius.horizontal(left: Radius.circular(14))
-                                : const BorderRadius.horizontal(right: Radius.circular(14)),
+                            borderRadius: pillRadius,
                             child: BackdropFilter(
                               filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
                               child: Container(
-                                width: _pillWidth,
-                                height: _pillHeight,
+                                width: pillW,
+                                height: pillH,
                                 decoration: BoxDecoration(
                                   gradient: LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
+                                    begin: _isHorizontalEdge ? Alignment.centerLeft : Alignment.topCenter,
+                                    end: _isHorizontalEdge ? Alignment.centerRight : Alignment.bottomCenter,
                                     colors: [
                                       pillBg.withValues(alpha: isDark ? 0.84 : 0.90),
                                       (isDark ? const Color(0xFF0E1330) : const Color(0xFFFFF1EC))
                                           .withValues(alpha: 0.80),
                                     ],
                                   ),
-                                  borderRadius: _isRightEdge
-                                      ? const BorderRadius.horizontal(left: Radius.circular(14))
-                                      : const BorderRadius.horizontal(right: Radius.circular(14)),
+                                  borderRadius: pillRadius,
                                   border: Border.all(
                                     color: _isDragging ? accent : borderColor,
                                     width: _isDragging ? 1.8 : 1.1,
@@ -795,24 +1040,28 @@ class _QuickSwitchOverlayState extends State<QuickSwitchOverlay> {
                                       color: (isDark ? accent : Colors.black)
                                           .withValues(alpha: isDark ? 0.30 : 0.14),
                                       blurRadius: 10,
-                                      offset: Offset(_isRightEdge ? -2 : 2, 2),
+                                      offset: pillShadowOffset,
                                     ),
                                   ],
                                 ),
                                 child: Center(
                                   child: Container(
-                                    width: 4,
-                                    height: 30,
+                                    width: _isDragging
+                                        ? 14
+                                        : (_isHorizontalEdge ? 30 : 4),
+                                    height: _isDragging
+                                        ? 14
+                                        : (_isHorizontalEdge ? 4 : 30),
                                     decoration: BoxDecoration(
                                       gradient: LinearGradient(
-                                        begin: Alignment.topCenter,
-                                        end: Alignment.bottomCenter,
+                                        begin: _isHorizontalEdge ? Alignment.centerLeft : Alignment.topCenter,
+                                        end: _isHorizontalEdge ? Alignment.centerRight : Alignment.bottomCenter,
                                         colors: [
                                           accent,
                                           AppThemeColors.of(context).primaryGradEnd,
                                         ],
                                       ),
-                                      borderRadius: BorderRadius.circular(4),
+                                      borderRadius: BorderRadius.circular(_isDragging ? 7 : 4),
                                     ),
                                   ),
                                 ),
