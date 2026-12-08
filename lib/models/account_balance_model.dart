@@ -883,8 +883,18 @@ class LiveAccountBalanceSummary {
       );
     }
 
+    final activeBankKeys = <String>{
+      ...(categories['Bank Accounts'] ?? const <String>[]),
+      ...config.bankOpeningBalances.keys,
+    };
+    final filteredBankBalances = activeBankKeys.isEmpty
+        ? currentBankBalances
+        : Map<String, double>.fromEntries(
+            currentBankBalances.entries.where((e) => activeBankKeys.contains(e.key)),
+          );
+
     return LiveAccountBalanceSummary(
-      bankBalances: currentBankBalances,
+      bankBalances: filteredBankBalances,
       creditCardSummaries: ccSummaries,
       cashDenominations: currentCashDenoms,
       totalCashInHand: currentCashTotal,
