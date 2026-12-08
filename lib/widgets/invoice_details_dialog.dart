@@ -155,7 +155,9 @@ class _InvoiceDetailsDialogState extends State<InvoiceDetailsDialog> {
         constraints: const BoxConstraints(maxHeight: 620, maxWidth: 460),
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          color: colors.cardBg,
+          color: isDark
+              ? const Color(0xFF0F172A).withValues(alpha: 0.97)
+              : Colors.white.withValues(alpha: 0.97),
           borderRadius: BorderRadius.circular(24),
           border: Border.all(color: borderColor),
           boxShadow: [
