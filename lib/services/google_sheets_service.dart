@@ -2051,8 +2051,11 @@ class GoogleSheetsService {
           rowsToAppend.add(formatTransactionRow(tx));
         }
 
-        // 1. Full Statement: Logs full payment details
-        await _appendRows(token, sheetId, _txTitle, rowsToAppend);
+        // 1. Full Statement: Logs full payment details (skip synthetic ₹0 Self-Settled logs)
+        final isZeroSelfSettle = tx.purpose == 'Self-Settled' && tx.totalAmount == 0.0;
+        if (!isZeroSelfSettle) {
+          await _appendRows(token, sheetId, _txTitle, rowsToAppend);
+        }
 
         // 2. Monthly Transaction: Logs ONLY personal share amount
         final personalShare = _findPersonalShare(tx.splitRecipients);
@@ -2392,7 +2395,99 @@ class GoogleSheetsService {
     }
   }
 
+  int? _gidForTitle(String title) {
+    if (title == _txTitle) return _txGid;
+    if (title == _monthlyTitle) return _monthlyGid;
+    if (title == _selfTransferTitle) return _selfTransferGid;
+    if (title == _loanTitle) return _loanGid;
+    if (title == _cashTitle) return _cashGid;
+    if (title == _creditTitle) return _creditGid;
+    if (title == _billingTitle) return _billingGid;
+    if (title == _balancesTitle) return _balancesGid;
+    if (title == _configTitle) return _configGid;
+    if (title == _emiTitle) return _emiGid;
+    return null;
+  }
+
+  int _colLettersToIndex(String letters) {
+    var col = 0;
+    for (final unit in letters.toUpperCase().codeUnits) {
+      if (unit >= 65 && unit <= 90) {
+        col = col * 26 + (unit - 64);
+      }
+    }
+    return col;
+  }
+
+  Future<void> _applyBordersToAppendedRange(
+    String token,
+    String sheetId,
+    String title,
+    String responseBody,
+    List<List<dynamic>> rows,
+  ) async {
+    try {
+      final gid = _gidForTitle(title);
+      if (gid == null) return;
+      final decoded = jsonDecode(responseBody);
+      final updates = decoded is Map ? decoded['updates'] : null;
+      final updatedRange = updates is Map ? updates['updatedRange']?.toString() : null;
+      if (updatedRange == null || updatedRange.isEmpty) return;
+
+      final match = RegExp(r'!([A-Z]+)(\d+):([A-Z]+)(\d+)$', caseSensitive: false)
+          .firstMatch(updatedRange);
+      if (match == null) return;
+
+      final startRow1 = int.tryParse(match.group(2) ?? '');
+      final endRow1 = int.tryParse(match.group(4) ?? '');
+      if (startRow1 == null || endRow1 == null) return;
+
+      final maxCols = rows.fold<int>(1, (prev, r) => r.length > prev ? r.length : prev);
+      final endColFromRange = _colLettersToIndex(match.group(3) ?? 'A');
+      final endCol = maxCols > endColFromRange ? maxCols : endColFromRange;
+
+      final borderSide = {
+        'style': 'SOLID',
+        'width': 1,
+        'color': {'red': 0.78, 'green': 0.82, 'blue': 0.88},
+      };
+
+      final batchUrl = Uri.parse(
+        'https://sheets.googleapis.com/v4/spreadsheets/$sheetId:batchUpdate',
+      );
+      await http.post(
+        batchUrl,
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'requests': [
+            {
+              'updateBorders': {
+                'range': {
+                  'sheetId': gid,
+                  'startRowIndex': startRow1 - 1,
+                  'endRowIndex': endRow1,
+                  'startColumnIndex': 0,
+                  'endColumnIndex': endCol,
+                },
+                'top': borderSide,
+                'bottom': borderSide,
+                'left': borderSide,
+                'right': borderSide,
+                'innerHorizontal': borderSide,
+                'innerVertical': borderSide,
+              },
+            },
+          ],
+        }),
+      );
+    } catch (_) {}
+  }
+
   Future<void> _appendRows(String token, String sheetId, String title, List<List<dynamic>> rows) async {
+    if (rows.isEmpty) return;
     final encodedRange = Uri.encodeComponent("'$title'!A:A");
     final appendUrl = Uri.parse(
       'https://sheets.googleapis.com/v4/spreadsheets/$sheetId/values/$encodedRange:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',
@@ -2409,6 +2504,7 @@ class GoogleSheetsService {
       debugPrint('Append to $title failed (${res.statusCode}): ${res.body}');
     } else {
       debugPrint('Successfully appended ${rows.length} row(s) to $title');
+      await _applyBordersToAppendedRange(token, sheetId, title, res.body, rows);
     }
   }
 

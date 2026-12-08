@@ -27,9 +27,11 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
   bool _isLoading = true;
   bool _isFabExpanded = false;
   FinancialHealthSummary? _healthSummary;
+  FinancialHealthSummary? _fullHealthSummary;
   LiveAccountBalanceSummary? _balanceSummary;
   List<FinanceTransaction> _transactions = [];
   List<FinanceTransaction> _monthlyTransactions = [];
+  bool _useMonthlySheet = false;
   Map<String, double> _budgets = {};
   List<String> _purposes = [];
   List<EmiPlan> _emiPlans = [];
@@ -77,15 +79,22 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
     final emiPlans = await storage.getCachedEmiPlans();
     final recurrings = await storage.getRecurringTransactions();
 
-    final health = FinancialHealthSummary.calculate(
+    final fullHealth = FinancialHealthSummary.calculate(
       balanceSummary: balanceSummary,
       transactions: txs,
+      selectedMonth: _selectedMonth,
+    );
+    final activeTxs = _useMonthlySheet ? monthlyTxs : txs;
+    final health = FinancialHealthSummary.calculate(
+      balanceSummary: balanceSummary,
+      transactions: activeTxs,
       selectedMonth: _selectedMonth,
     );
 
     if (mounted) {
       setState(() {
         _balanceSummary = balanceSummary;
+        _fullHealthSummary = fullHealth;
         _healthSummary = health;
         _transactions = txs;
         _monthlyTransactions = monthlyTxs;
@@ -98,6 +107,21 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
     }
   }
 
+  void _recalculateActiveHealth() {
+    if (_balanceSummary == null) return;
+    _fullHealthSummary = FinancialHealthSummary.calculate(
+      balanceSummary: _balanceSummary!,
+      transactions: _transactions,
+      selectedMonth: _selectedMonth,
+    );
+    final activeTxs = _useMonthlySheet ? _monthlyTransactions : _transactions;
+    _healthSummary = FinancialHealthSummary.calculate(
+      balanceSummary: _balanceSummary!,
+      transactions: activeTxs,
+      selectedMonth: _selectedMonth,
+    );
+  }
+
   void _changeMonth(DateTime targetMonth) {
     final normalized = DateTime(targetMonth.year, targetMonth.month, 1);
     final nowMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
@@ -105,13 +129,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
 
     setState(() {
       _selectedMonth = normalized;
-      if (_balanceSummary != null) {
-        _healthSummary = FinancialHealthSummary.calculate(
-          balanceSummary: _balanceSummary!,
-          transactions: _transactions,
-          selectedMonth: _selectedMonth,
-        );
-      }
+      _recalculateActiveHealth();
     });
   }
 
@@ -230,8 +248,13 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
                     children: [
                       // 0. Pinned Net Liquidity & Liquid Asset Allocation Hero Card (Items #18, #23)
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
                         child: _buildMergedLiquidityCard(isDark),
+                      ),
+                      // Data Source Switcher: Full Statement vs Monthly Transaction Sheet
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+                        child: _buildSheetSourceSwitcher(isDark),
                       ),
                       Expanded(
                         child: RefreshIndicator(
@@ -484,11 +507,83 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
     );
   }
 
+  Widget _buildSheetSourceSwitcher(bool isDark) {
+    final colors = AppThemeColors.of(context);
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: colors.inputBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.inputBorder),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              onTap: () {
+                if (_useMonthlySheet) {
+                  setState(() {
+                    _useMonthlySheet = false;
+                    _recalculateActiveHealth();
+                  });
+                }
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                decoration: BoxDecoration(
+                  color: !_useMonthlySheet ? colors.purpleAccent : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  'Full Statement',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: !_useMonthlySheet ? Colors.white : colors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: GestureDetector(
+              onTap: () {
+                if (!_useMonthlySheet) {
+                  setState(() {
+                    _useMonthlySheet = true;
+                    _recalculateActiveHealth();
+                  });
+                }
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                decoration: BoxDecoration(
+                  color: _useMonthlySheet ? colors.purpleAccent : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  'Monthly Sheet',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: _useMonthlySheet ? Colors.white : colors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   // =========================================================================
   // 1. MERGED NET LIQUIDITY + LIQUID ASSET ALLOCATION CARD (Items #18, #23)
   // =========================================================================
   Widget _buildMergedLiquidityCard(bool isDark) {
-    final h = _healthSummary!;
+    final h = _fullHealthSummary ?? _healthSummary!;
     final isPositive = h.netLiquidity >= 0;
     final total = h.totalLiquidAssets;
     final bankPct = total > 0 ? (h.totalBankBalance / total) : 0.0;
@@ -956,7 +1051,9 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
 
   List<({String label, DateTime? monthDate, double inflow, double outflow})> _computeTrendSeries() {
     final now = DateTime.now();
-    final sourceTxs = _monthlyTransactions.isNotEmpty ? _monthlyTransactions : _transactions;
+    final sourceTxs = _useMonthlySheet && _monthlyTransactions.isNotEmpty
+        ? _monthlyTransactions
+        : _transactions;
     if (_isYearlyTrend) {
       final endYear = now.year - (_trendPageOffset * 5);
       final years = List.generate(5, (i) => endYear - (4 - i));

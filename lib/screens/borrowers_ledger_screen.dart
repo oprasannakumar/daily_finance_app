@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/transaction_model.dart';
+import '../services/quick_nav_controller.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/app_top_bar_controls.dart';
 import '../widgets/borrower_faceted_filter_sheet.dart';
+import '../widgets/bulk_edit_transactions_dialog.dart';
 import '../widgets/glass_surface.dart';
+import '../widgets/top_island_toast.dart';
 import '../widgets/transaction_details_dialog.dart';
 import '../widgets/borrower_export_dialog.dart';
 import 'borrower_detail_screen.dart';
@@ -46,6 +49,112 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
   // Search Query
   String _searchQuery = '';
   final TextEditingController _searchCtrl = TextEditingController();
+
+  // Multi-select state for Entries tab
+  final Set<String> _selectedEntryKeys = {};
+  bool get _isSelectionMode => _selectedEntryKeys.isNotEmpty;
+
+  String _entryKey(LoanEntry e) => '${e.referenceId}_${e.borrower}_${e.isGiven}_${e.amount}';
+
+  void _toggleEntrySelection(LoanEntry entry) {
+    final key = _entryKey(entry);
+    setState(() {
+      if (_selectedEntryKeys.contains(key)) {
+        _selectedEntryKeys.remove(key);
+      } else {
+        _selectedEntryKeys.add(key);
+      }
+    });
+  }
+
+  void _clearSelection() {
+    setState(() => _selectedEntryKeys.clear());
+  }
+
+  void _selectAllEntries(List<LoanEntry> entries) {
+    setState(() {
+      _selectedEntryKeys.addAll(entries.map(_entryKey));
+    });
+  }
+
+  Future<List<FinanceTransaction>> _resolveTransactionsForEntries(List<LoanEntry> entries) async {
+    final allTxs = await StorageService.instance.getTransactions();
+    final byRef = {for (final t in allTxs) t.referenceId: t};
+    final result = <FinanceTransaction>[];
+    final seenIds = <String>{};
+    for (final entry in entries) {
+      final tx = entry.parentTransaction ?? byRef[entry.referenceId];
+      if (tx != null && seenIds.add(tx.id)) {
+        result.add(tx);
+      }
+    }
+    return result;
+  }
+
+  Future<void> _editSelectedEntries(List<LoanEntry> filtered) async {
+    final selected = filtered.where((e) => _selectedEntryKeys.contains(_entryKey(e))).toList();
+    if (selected.isEmpty) return;
+    final txs = await _resolveTransactionsForEntries(selected);
+    if (!mounted) return;
+    if (txs.isEmpty) {
+      TopIslandToast.showSnack(
+        context,
+        const SnackBar(
+          content: Text('No editable transaction found for selected borrower log(s).'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    _clearSelection();
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
+    QuickNavController.instance.requestEditTransactions(txs);
+  }
+
+  Future<void> _bulkEditSelectedEntries(List<LoanEntry> filtered) async {
+    final selected = filtered.where((e) => _selectedEntryKeys.contains(_entryKey(e))).toList();
+    if (selected.isEmpty) return;
+    final txs = await _resolveTransactionsForEntries(selected);
+    if (!mounted) return;
+    if (txs.isEmpty) {
+      TopIslandToast.showSnack(
+        context,
+        const SnackBar(
+          content: Text('No editable transactions found for selected logs.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    final hasMultiModes = txs.any(transactionHasMultiplePaymentModes);
+    final values = await BulkEditTransactionsDialog.show(
+      context,
+      itemCount: txs.length,
+      itemLabel: txs.length == 1 ? 'log' : 'logs',
+      hasMultiplePaymentModes: hasMultiModes,
+    );
+    if (values == null || !values.hasAnyChange || !mounted) return;
+
+    for (final tx in txs) {
+      final updated = applyBulkEditToTransaction(tx, values);
+      await StorageService.instance.saveTransaction(updated);
+    }
+
+    if (!mounted) return;
+    _clearSelection();
+    await _loadEntries(forceRefresh: true);
+    if (!mounted) return;
+    TopIslandToast.showSnack(
+      context,
+      SnackBar(
+        content: Text('Updated ${txs.length} borrower log(s)!'),
+        backgroundColor: const Color(0xFF10B981),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -624,6 +733,63 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
                     textSecondary: textSecondary,
                     borderColor: borderColor,
                   ),
+
+                  if (_isSelectionMode)
+                    Container(
+                      margin: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: primaryColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: primaryColor.withValues(alpha: 0.35)),
+                      ),
+                      child: Row(
+                        children: [
+                          Text(
+                            '${_selectedEntryKeys.length} selected',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                              color: primaryColor,
+                            ),
+                          ),
+                          const Spacer(),
+                          TextButton(
+                            onPressed: () => _selectAllEntries(filtered),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
+                            child: const Text('Select All', style: TextStyle(fontSize: 11.5)),
+                          ),
+                          TextButton.icon(
+                            onPressed: () => _bulkEditSelectedEntries(filtered),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
+                            icon: const Icon(Icons.tune_rounded, size: 15),
+                            label: const Text('Bulk Edit', style: TextStyle(fontSize: 11.5)),
+                          ),
+                          TextButton.icon(
+                            onPressed: () => _editSelectedEntries(filtered),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
+                            icon: const Icon(Icons.edit_rounded, size: 15),
+                            label: const Text('Form', style: TextStyle(fontSize: 11.5)),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                            onPressed: _clearSelection,
+                          ),
+                        ],
+                      ),
+                    ),
 
                   // List of Loan Records
                   Expanded(
@@ -1484,9 +1650,19 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
   }) {
     final dateFmt = DateFormat('dd MMM yyyy');
     final isGiven = item.isGiven;
+    final isSelected = _selectedEntryKeys.contains(_entryKey(item));
+    final primaryColor = AppThemeColors.of(context).purpleAccent;
 
     return InkWell(
+      onLongPress: () {
+        HapticFeedback.selectionClick();
+        _toggleEntrySelection(item);
+      },
       onTap: () {
+        if (_isSelectionMode) {
+          _toggleEntrySelection(item);
+          return;
+        }
         if (item.parentTransaction != null) {
           TransactionDetailsDialog.show(context, item.parentTransaction!);
         } else {
@@ -1499,7 +1675,9 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
         decoration: glassTileDecoration(
           context,
           borderRadius: BorderRadius.circular(18),
-          borderColor: borderColor,
+          borderColor: isSelected ? primaryColor : borderColor,
+        ).copyWith(
+          border: isSelected ? Border.all(color: primaryColor, width: 1.8) : null,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1507,6 +1685,14 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
             // Top Row: Borrower Avatar & Name + Status Badge + Amount
             Row(
               children: [
+                if (_isSelectionMode) ...[
+                  Icon(
+                    isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                    color: isSelected ? primaryColor : textSecondary,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 Container(
                   width: 36,
                   height: 36,

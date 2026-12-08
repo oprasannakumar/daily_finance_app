@@ -151,7 +151,6 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
     final isCharges = type == 'Charges';
     final hasType = type != null && type.isNotEmpty;
     final showAccount = hasType && !isCash && !isCharges;
-    final isOtherAccount = widget.breakdown.account == 'Other';
 
     final themeColors = AppThemeColors.of(context);
     final Color amtFillColor = isDark
@@ -312,35 +311,6 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
                 ],
               ),
             ),
-
-            // If 'Other' is selected in Account: show small custom text box in next row (46px height)
-            if (showAccount && isOtherAccount) ...[
-              const SizedBox(height: 6),
-              SizedBox(
-                height: 46,
-                child: TextFormField(
-                  controller: _otherAccountController,
-                  style: TextStyle(fontSize: 13, color: isDark ? Colors.white : const Color(0xFF1E293B)),
-                  decoration: InputDecoration(
-                    labelText: 'Enter Custom Account Name',
-                    labelStyle: TextStyle(fontSize: 12, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
-                    isDense: true,
-                    filled: true,
-                    fillColor: themeColors.inputBg,
-                    constraints: const BoxConstraints(minHeight: 46, maxHeight: 46),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: amtBorderColor, width: 1.2),
-                    ),
-                  ),
-                  onChanged: (val) {
-                    widget.breakdown.otherAccountText = val;
-                    widget.onChanged();
-                  },
-                ),
-              ),
-            ],
 
             // Cash: EXACT 3x3 Grid design matching reference image
             if (isCash) ...[

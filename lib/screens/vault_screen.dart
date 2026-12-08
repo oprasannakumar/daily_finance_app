@@ -10,6 +10,7 @@ import '../services/vault_security_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../widgets/app_top_bar_controls.dart';
 import '../widgets/glass_surface.dart';
+import '../widgets/popup_select_field.dart';
 import '../widgets/top_island_toast.dart';
 
 class VaultFieldDef {
@@ -1100,35 +1101,31 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                   final accent = colors.purpleAccent;
                   if (f.type == 'Dropdown') {
                     final items = f.options.isEmpty ? ['Option 1'] : f.options;
+                    final currentVal = items.contains(dropdownValues[f.id]) ? dropdownValues[f.id] : null;
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: DropdownButtonFormField<String>(
-                        initialValue: items.contains(dropdownValues[f.id]) ? dropdownValues[f.id] : null,
-                        decoration: InputDecoration(
-                          labelText: f.label,
-                          labelStyle: TextStyle(fontWeight: FontWeight.w700, color: accent),
-                          filled: true,
-                          fillColor: colors.inputBg,
-                          prefixIcon: Icon(_iconForType(f.type), size: 18, color: accent),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            borderSide: BorderSide(color: colors.inputBorder),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            borderSide: BorderSide(color: accent, width: 1.6),
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                      child: SizedBox(
+                        height: 48,
+                        child: PopupSelectField(
+                          key: ValueKey('vault_dd_${f.id}_$currentVal'),
+                          label: f.label,
+                          placeholder: 'Select ${f.label}',
+                          items: items,
+                          selectedValue: currentVal,
+                          enableSearch: items.length > 6,
+                          onSelected: (val) {
+                            setDState(() {
+                              dropdownValues[f.id] = val;
+                              ctrls[f.id]?.text = val;
+                            });
+                          },
+                          onCleared: () {
+                            setDState(() {
+                              dropdownValues[f.id] = null;
+                              ctrls[f.id]?.clear();
+                            });
+                          },
                         ),
-                        items: items
-                            .map((opt) => DropdownMenuItem<String>(value: opt, child: Text(opt)))
-                            .toList(),
-                        onChanged: (val) {
-                          setDState(() {
-                            dropdownValues[f.id] = val;
-                            ctrls[f.id]?.text = val ?? '';
-                          });
-                        },
                       ),
                     );
                   }
@@ -2085,24 +2082,6 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                                                 child: Column(
                                                   crossAxisAlignment: CrossAxisAlignment.start,
                                                   children: [
-                                                    Container(
-                                                      height: 4,
-                                                      decoration: BoxDecoration(
-                                                        gradient: LinearGradient(
-                                                          colors: reachedOrExpired
-                                                              ? const [
-                                                                  Color(0xFFEF4444),
-                                                                  Color(0xFFEC4899)
-                                                                ]
-                                                              : [
-                                                                  colors.primaryGradStart,
-                                                                  colors.purpleAccent
-                                                                ],
-                                                        ),
-                                                        borderRadius: const BorderRadius.vertical(
-                                                            top: Radius.circular(18)),
-                                                      ),
-                                                    ),
                                                     Padding(
                                                       padding: EdgeInsets.all(isExpanded ? 14 : 11),
                                                       child: Column(
