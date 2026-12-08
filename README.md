@@ -2,162 +2,164 @@
 
 [![Download APK](https://img.shields.io/badge/Download-Latest%20Release%20APK-FF5C38?style=for-the-badge&logo=android)](https://github.com/oprasannakumar/daily_finance_app/releases/latest/download/SmartLedger-Release.apk)
 [![Latest Release](https://img.shields.io/github/v/release/oprasannakumar/daily_finance_app?style=for-the-badge&color=00D2B4)](https://github.com/oprasannakumar/daily_finance_app/releases/latest)
-[![Flutter](https://img.shields.io/badge/Flutter-3.47.7-02569B?style=for-the-badge&logo=flutter)](https://flutter.dev)
+[![Flutter](https://img.shields.io/badge/Flutter-3.29%2B-02569B?style=for-the-badge&logo=flutter)](https://flutter.dev)
 [![Google Sheets API](https://img.shields.io/badge/Google%20Sheets-API%20v4-34A853?style=for-the-badge&logo=googlesheets)](https://developers.google.com/sheets/api)
-[![Gemini Vision AI](https://img.shields.io/badge/Gemini%20AI-Vision%20OCR-4285F4?style=for-the-badge&logo=google)](https://ai.google.dev/)
+[![Gemini & Groq AI](https://img.shields.io/badge/AI-Gemini%20%26%20Groq-4285F4?style=for-the-badge&logo=google)](https://ai.google.dev/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](LICENSE)
 
-An intelligent, privacy-first personal finance tracking, debt ledger, and invoice management mobile application built with Flutter. Deeply integrated with **Google Sheets** (dual-spreadsheet synchronization), **AI Voice & Narration Parsing** (Gemini & Groq), and **Android App Shortcuts**.
+An intelligent, offline-first personal finance tracker, debt ledger, encrypted vault, EMI manager, and itemized invoice studio built with Flutter. Synchronizes directly with **Google Sheets** (dual-spreadsheet architecture), supports **AI Voice / SMS / UPI Auto-Fill** (Gemini & Groq), and features **AES-256 Encrypted Vault** storage and a **4-Edge Quick-Switch Floating Pill**.
 
 ---
 
 ## 📥 Direct Download & Installation
 
-You can download and install the pre-compiled Android release APK directly without cloning the code:
+Download and install the pre-compiled Android release APK directly:
 
 👉 **[Download SmartLedger-Release.apk (Latest)](https://github.com/oprasannakumar/daily_finance_app/releases/latest/download/SmartLedger-Release.apk)**
 
-*(You can also find all versions under the [GitHub Releases](https://github.com/oprasannakumar/daily_finance_app/releases) tab).*
+*(All versions are also available under [GitHub Releases](https://github.com/oprasannakumar/daily_finance_app/releases)).*
 
 ---
 
 ## 🌟 Comprehensive Feature Set
 
 ### 1. ⚡ Smart Entry Form
-- **Natural Language Voice Input**: Tap the microphone button to dictate expenses (e.g., *"Paid 450 rupees for dinner from HDFC credit card"*).
-- **Dual AI Narration Parsing**: Backed by **Gemini (gemini-3.6-flash)** and **Groq (qwen/qwen3.8-27b)** API engines with a zero-latency local fallback rule engine to instantly auto-fill Amount, Purpose, Spent For, and Account.
-- **Smart Clipboard Auto-Fill**: Automatically parses banking SMS, Google Pay, PhonePe, and Paytm transaction notifications copied to clipboard.
-- **Dual-Flow Accounting**: Toggle between **Withdraw** (Expense) and **Deposit** (Income) flows.
-- **Self Transfer Mode**: Dedicated account-to-account transfer system (e.g. ATM cash withdrawal, moving funds from Bank to Wallet) formatted cleanly as balanced double-entry rows.
-- **Multi-Account Split Payments**: Pay a single bill using multiple sources (e.g., ₹500 Cash + ₹478 HDFC UPI).
-- **Fast Date Navigation**: Swipeable horizontal date picker with calendar picker dialog.
-
-### 2. 🧾 Invoice Manager & Multi-Recipient Splitter
-- **Itemized Invoice Creator**: Add and manage invoices with store/dealer name, bill number, bill date, line items, quantities, and prices.
-- **Multi-Recipient Bill Splitting**: Assign individual items on a grocery bill to different people (e.g. `Self`, `Grand Father`, `Mother`).
-- **Dealer Price Catalog Sync**: Tracks historical prices by dealer in the `"Dealer_Prices"` sheet of `"Grocery_DB"`; automatically updates unit prices if they change.
-- **Swipe-to-Delete**: Clean swipe gestures with confirmation to remove individual line items or entire borrower groups.
-- **Interactive Search & Date-Filtered Picker**: Main form features a date-matched dropdown modal with live search to attach any invoice directly to a transaction.
-- **Automated "Loan Given" Switch**: When an invoice with borrower splits is selected in the main form, the Purpose is automatically switched to **`Loan Given`**, and exact shares are populated in split mode.
-
-### 3. 🤝 Borrowers Ledger & Debt Statement Generator
-- **Detailed Loan Tracking**: Separate tracking for loans given and repayments received by borrower.
-- **Faceted Multi-Filter Sheet**: Filter by date range, individual borrower, transaction type, or reference ID.
-- **Borrower PDF Export**: Generate dedicated PDF statements for individual borrowers showing their net outstanding balance, itemized breakdown, and date-wise ledger.
-- **Share & Print**: Native Android sharing sheet and PDF printing.
-
-### 4. 💳 Multi-Account Balances & Asset Management
-- **Complete Asset Coverage**: Tracks **Cash**, **Bank Accounts**, **Credit Cards**, **Wallets**, and **Rewards**.
-- **View / Edit Mode**: Toggle edit mode to add new accounts, remove duplicate accounts/cards, or manually adjust baseline balances.
-- **Real-Time Auditing**: Automatically deducts expenses and credits deposits across active balances.
-
-### 5. 💳 Credit Card EMI Conversion & Amortization Manager
-- **Partial Conversion Support**: Convert either the full swipe amount or only a specific portion into EMI (e.g. ₹72,272.47 swipe with ₹10,236.49 booked into EMI), keeping the remaining non-EMI balance tracked for the immediate statement cycle.
-- **Precision Amortization Engine**: Built-in reducing-balance amortization calculator supporting variable tenure (3, 6, 9, 12, 18, 24, 36 months) with 18% GST calculation on interest.
-- **Full Manual Schedule Customization**: Edit any individual installment (MRA, Principal, Interest, GST, or Billing Date) to match bank-specific broken-period interest down to the exact paise.
-- **Bank-Specific Processing Fees**: Enter custom one-time bank processing fees and fee taxes.
-- **1-Tap Payment Tracking**: View overall repayment progress, remaining principal debt, and toggle monthly installment payments with 1 tap.
-- **Direct Conversion from Ledger**: Open any recorded credit card expense in the ledger and convert it into an EMI plan in seconds.
-- **Google Sheets Cloud Sync**: Automatically backs up and synchronizes all active EMI plans and full schedule JSON to the `"Active_EMIs"` sheet.
-
-### 6. ☁️ Google Sheets Dual-Database Sync
-- **Primary Finance Spreadsheet**: Syncs main transaction logs, loan splits, account balances, and recurring templates.
-- **`Grocery_DB` Spreadsheet**: Syncs `"Invoice"` records (itemized lines) and `"Dealer_Prices"` catalog.
-- **Offline-First Resilience**: Local-first caching via `SharedPreferences`; background sync with pending delete queue ensures zero data loss offline.
+- **Natural Language Voice Input**: Dictate transactions hands-free using `speech_to_text`.
+- **Dual AI Narration & SMS/UPI Parsing**: Powered by **Gemini** and **Groq** APIs with a zero-latency local rule & mapping fallback (`AccountNumberMapping` & `PurposeMapping`) to auto-fill Amount, Flow, Purpose, Spent For, and Account.
+- **Tap-to-Auto-Fill & Share-to-Auto-Fill**: Automatically parse copied banking SMS / UPI notifications or text shared from other apps.
+- **Dual-Flow & Self Transfer Accounting**: Log **Withdraw** (Expense), **Deposit** (Income), or **Self Transfer** (account-to-account transfers such as Bank → Cash ATM withdrawal or Bank → Wallet) as balanced double-entry rows.
+- **Multi-Account Split Payments & Charges**: Split a single payment across multiple modes (`UPI`, `Credit`, `Debit Card`, `Net`, `Cash` with 3×3 denomination grid, `Wallets`, `Rewards`, `Charges`), with payment-type-filtered Account selectors and inline `Other` custom account entry.
+- **Jars Tagging, Templates & Recurring Logs**: Allocate transactions to pooled Jars, save reusable Templates, or schedule Recurring logs (with due-bell notifications).
+- **Multi-Edit & Bulk Edit**: Edit multiple queued/selected transactions sequentially in the form or bulk-update `Flow`, `Purpose`, `Spent For`, `Payment Type`, and `Account` at once.
 
 ---
 
-## 📖 How to Use the Application
-
-### Walkthrough 1: Logging a Quick Expense
-1. Open the app — the **Smart Entry** form loads with today's date pre-selected.
-2. In the **Narration** box, type or tap the **✨ Auto-Fill** button.
-   - *Example*: `"Grocery 978 Babu oil mill HDFC"`
-3. The app auto-populates **Flow** (`Withdraw`), **Purpose** (`Grocery`), **Spent For** (`Self`), and the **Payment Breakdown** (`HDFC: ₹978`).
-4. Tap **Save** — the transaction is recorded locally and synced to Google Sheets.
+### 2. 📊 Financial Health & Liquidity Dashboard
+- **Pinned Net Liquidity & Allocation Hero Card**: Always computed from **Full Statement** and active **Bank Accounts**, **Cash In Hand**, **Wallets**, and **Credit Card Liabilities**.
+- **Full Statement vs Monthly Sheet Switcher**: Toggle all dashboard analytics between `Full Statement` and `Monthly Sheet` while keeping `NET LIQUIDITY & ALLOCATION` anchored to Full Statement.
+- **Telemetry Pulse & Cash Flow Grid**: Dual radial gauges for **Savings Rate** and **Credit Usage**, plus Month Inflow, Outflow, Net Savings, Daily Burn Rate, and Month-over-Month (MoM) deltas.
+- **Interactive Trend Charts & Breakdowns**: Swipeable 6-Month / 5-Year Cash Flow line chart, Top Spending Purposes, Monthly Budgets progress, Payment Modes breakdown, 30-Day Upcoming Obligations, and Credit Cards & Dues Matrix.
+- **Statement Export**: Export formatted **PDF** or **CSV/Excel** reports for any date range.
 
 ---
 
-### Walkthrough 2: Creating an Invoice & Managing Grocery Bills
-1. Tap **🧾 INVOICE (OPT)** on the main form, then tap **Invoice Manager** at the bottom.
-2. In the **Create Invoice** tab, enter the Dealer/Shop Name (e.g. `Babu oil mill`), Date, and items with quantities and unit prices.
-3. To assign specific items to family members or friends (e.g. `Grand Father`), tap **+ Add Recipient Group (Borrower)** and add items under their section.
-4. Tap **Save Invoice** — items are appended to `"Invoice"` in `"Grocery_DB"`, and new item prices are cataloged in `"Dealer_Prices"`.
+### 3. 💰 Balances & Limits
+- **Complete Asset Coverage**: Tracks **Bank Accounts**, **Credit Cards**, **Cash In Hand**, **Wallets**, and **Rewards**.
+- **Shared Credit Limit Groups**: Group multiple credit cards under a shared limit; displays total group limit, individual card vs group usage (`Used: ₹card / ₹group`), interest-free days, billing/due dates, `Mark Paid` / `Mark Unpaid`, and spend milestones.
+- **Cash Denomination Audit**: Physical vs expected denomination grid (`₹500`, `₹200`, `₹100`, `₹50`, `₹20`, `₹10`, `₹5`, `₹2`, `₹1`) with audit status.
+- **View / Edit Mode & Live Search**: Search across accounts and toggle edit mode to update opening balances, card limits, or billing cycles.
 
 ---
 
-### Walkthrough 3: Linking an Invoice with Borrower Splits in the Main Form
-1. On the main form, tap **🧾 INVOICE (OPT)**.
-2. The picker displays invoices matching the selected form date (e.g. `24-Nov-2026: Babu oil mill - ₹978.00 | Grand Father: ₹895.50`).
-3. Tap the invoice:
-   - **Narration** updates to `Babu oil mill`.
-   - **Total Amount** updates to `₹978.00`.
-   - **Purpose** automatically changes to **`Loan Given`**.
-   - **Spent For** automatically changes to **`Split`**.
-   - **Split Breakdown** automatically allocates `My Share (Self): ₹82.50` and `Grand Father: ₹895.50`.
-4. Select your payment account (e.g. `HDFC New`) and tap **Save**.
-5. The transaction is logged in the main statement and Grand Father's loan ledger is updated!
+### 4. 📜 Transaction History
+- **Faceted Search & Filters**: Filter by date range, account, payment type, flow, purpose, or narration.
+- **Multi-Select Bulk Edit & Form Edit**: Long-press any log to select multiple transactions and either **Bulk Edit** fields in one dialog (automatically protecting multi-payment-mode logs with an alert) or open them in **Multi-Edit Form** mode.
 
 ---
 
-### Walkthrough 4: Exporting a PDF Report for a Borrower
-1. Tap the ledger icon in the header or use the **Borrowers Ledger** shortcut.
-2. Tap on any borrower (e.g., `Grand Father`).
-3. View their total loan balance, itemized grocery items, and payment dates.
-4. Tap **📄 Export PDF Statement**.
-5. Select the date range and tap **Generate PDF** — preview, print, or share via WhatsApp!
+### 5. 🤝 Borrowers Ledger & Debt Settlement
+- **3-Tab Workspace**: Switch between **Dashboard** (Pending / Settled borrower summaries & recovery progress), **Entries** (itemized loan logs with faceted filters & multi-select Bulk/Form Edit), and **Events** (grouped event tags).
+- **Settle Up & Revoke**: Record a repayment transaction OR mark **"I'm Settling It (No Payment)"** (updates the `Loans` ledger without logging a `₹0` row to `Full Statement`), with 1-tap **Revoke** support.
+- **Borrower PDF Statements**: Generate and share date-filtered PDF statements for any borrower.
 
 ---
 
-### Walkthrough 5: Using Android App Shortcuts
-- Touch and hold the **Daily Finance** app icon on your phone's home screen.
-- A menu pops up with: `➕ Quick Add` and `👥 Borrowers Ledger`.
-- Drag any shortcut onto your home screen to create a dedicated 1-tap launcher icon.
+### 6. 🏺 Jars (Pooled & Goal Funds)
+- **Track Earmarked & Pooled Money**: Create Jars (e.g. *Apartment Maintenance*, *Emergency Fund*) with optional opening balances and target amounts.
+- **Automatic In/Out Tracking**: Allocate Deposits or Withdrawals to any Jar directly from the Entry Form and inspect Jar-wise logs and progress bars.
 
 ---
 
-## 🗄️ Google Sheets Architecture
+### 7. 🔐 Encrypted Custom Vault
+- **AES-256-CTR + HMAC-SHA256 Encryption**: Optional user-controlled security that encrypts sensitive form records on **both the device (`SharedPreferences`) and Google Sheets (`Config` sheet)**.
+- **Biometric + Master PIN / Passphrase**: Unlock with Fingerprint/Face (`local_auth`) or Master PIN/Passphrase, with **Auto-Lock** on inactivity (`30s` / `1m` / `5m`) and app backgrounding, plus seamless re-encryption when toggling security.
+- **Per-Form or Vault-Wide Locking**: Lock only specific sensitive forms (e.g. *Bank Logins*) while keeping non-sensitive forms immediately accessible without authentication.
+- **Collapsible Overlay Forms Drawer**: Slide-out **VAULT FORMS** menu to switch forms without compressing entry cards.
+- **Rich Reorderable Form Fields**: Build forms with drag-to-reorder fields of type `Text`, `Number`, `Date`, `Expiry Date`, `Secret`, `Dropdown` (themed `PopupSelectField`), `URL`, `Phone`, and `Notes`.
+- **Smart Entry Actions**:
+  - **Per-Record Date Repeat**: Set `Monthly`, `Quarterly`, `Half-Yearly`, `Yearly`, or `Custom` (days/months) repeat per entry while filling the form, with a 1-tap **Next** button and automatic alert colors when reaching `Expiry Date`.
+  - **Tap-to-Copy**: Tap any field row to copy its value (with 30s automatic clipboard clear for `Secret` fields).
+  - **One-Tap Call & Open Link**: Dial `Phone` numbers or launch `URL`s directly from the entry card.
+  - **Pin to Top, Compact View & Per-Entry Collapse/Expand**.
+
+---
+
+### 8. 🧾 Invoice Studio & `Grocery_DB`
+- **Itemized Invoice Creator**: Record store/dealer name, bill number, date, line items, quantities, and unit prices.
+- **Multi-Recipient Item Splits**: Assign items on a single receipt to `Self` and borrowers; linking an invoice in the Entry Form auto-fills Narration, Amount, `Loan Given`, and Split shares.
+- **Dealer Price Catalog**: Syncs historical unit prices by store to `"Dealer_Prices"` in `"Grocery_DB"`.
+
+---
+
+### 9. 💳 Credit Card EMI Manager
+- **Full or Partial EMI Conversion**: Convert an entire card swipe or only a partial amount into an EMI plan.
+- **Amortization & 18% GST**: Reducing-balance EMI schedule across 3–36 months with editable installment rows, processing fees, 1-tap installment payment toggles, and Google Sheets `"Active_EMIs"` sync.
+
+---
+
+### 10. 🧩 Command Hub & 4-Edge Quick-Switch Pill
+- **Floating 4-Edge Quick-Switch Pill**: Drag anywhere on screen to snap to **Left**, **Right**, **Top**, or **Bottom** edges; tap or hold-and-slide through an adaptive vertical/horizontal dock (`Entry`, `History`, `Balances`, `Dashboard`, `EMIs`, `Jars`, `Vault`, `Borrowers`, `Invoices`, `Masters`, `API Keys`), with reorderable items, transparency slider, auto-hide, and 5s screenshot hide.
+- **10-Workspace Command Hub**: Unified 2-column Bento launcher with quick statement export.
+
+---
+
+## 📖 Quick Usage Walkthroughs
+
+### 1. Logging a Quick Expense (SMS / Voice / Manual)
+1. Open the **Entry** form (today's date is pre-selected).
+2. Tap **✨ Auto-Fill** (or paste/dictate text in **Narration**).
+3. Review auto-filled **Flow**, **Purpose**, **Spent For**, and **Payment Breakdown**, then tap **Save**.
+
+### 2. Using the Encrypted Vault
+1. Open **Vault** from the Command Hub or Quick-Switch Side Pill.
+2. Tap **Create Form Template** (`+`), name your form, add/reorder fields, and toggle **Lock & Encrypt This Form** if it holds sensitive data.
+3. Tap the shield icon in the top bar anytime to enable/disable **Vault Security**, set your Master PIN/Passphrase, toggle **Biometric Unlock**, or configure **Auto-Lock**.
+4. Tap **Add `<Form>`** to fill entries (including per-entry `Repeat` schedules on `Date` fields). Tap any field row to copy, or tap the phone icon to call.
+
+### 3. Settling a Borrower Balance
+1. Open **Borrowers** → select a borrower → tap **Settle Up** (or settle an individual entry).
+2. Choose **Record Repayment** to log an actual cash/bank inflow, or **"I'm Settling It (No Payment)"** to clear the borrower balance cleanly without affecting `Full Statement` or account balances.
+
+---
+
+## 🗄️ Google Sheets Dual-Database Architecture
 
 ### 1. Primary Finance Spreadsheet
-| Sheet Name | Columns / Headers | Purpose |
-| :--- | :--- | :--- |
-| **`Transactions`** | `Date` \| `Narration` \| `Invoice No.` \| `Purpose` \| `Spent for/Earned by` \| `Transaction Type` \| `From/ To` \| `Withdrawn Amount` \| `Deposit Amount` \| `Balance` \| `Reference` | Main statement and master journal |
-| **`Account Balances`** | `Category` \| `Account Name` \| `Current Balance` \| `Updated Date` | Real-time balance of Cash, Banks, Cards, Wallets, Rewards |
-| **`Borrowers` / Loans** | `Date` \| `Borrower` \| `Narration` \| `Invoice No.` \| `Transaction Type` \| `Account` \| `Given Amount` \| `Received Amount` \| `Reference` | Itemized debt ledger per person |
+| Sheet Name | Purpose |
+| :--- | :--- |
+| **`Full Statement`** | Master transaction journal (all flows, split breakdowns, self-transfers, references, jar & settlement metadata) |
+| **`Monthly Transaction`** | Personal P&L statement (personal shares & standard transactions) |
+| **`Self Transfer`** | Dedicated account-to-account transfer log |
+| **`Loans`** | Borrower-wise given/received debt ledger |
+| **`Cash Matrix`** | Cash denomination inflow/outflow ledger |
+| **`Credit Cards`** | Credit card spend & repayment log |
+| **`Billing`** | Credit card statement billing & paid status |
+| **`Account Balances`** | Live & opening balances across Banks, Cards, Cash, Wallets, and Rewards |
+| **`Active_EMIs`** | Active EMI plans and full amortization schedules |
+| **`Config`** | Purposes, Spent For, Accounts, Templates, Recurring rules, Jars, Account/Purpose Mappings, Vault Templates/Records (encrypted when enabled), and Vault Security metadata |
+
+> Every appended log row across sheets automatically receives clean solid cell borders via Google Sheets `batchUpdate` (`updateBorders`).
 
 ### 2. `Grocery_DB` Spreadsheet
-| Sheet Name | Columns / Headers | Purpose |
-| :--- | :--- | :--- |
-| **`Invoice`** | `Bill Date` \| `Shop Name` \| `Bill No` \| `Item Name` \| `Quantity` \| `Price` \| `Total` \| `Recipient` | Itemized invoice lines with borrower attribution |
-| **`Dealer_Prices`** | `Item` \| `Dealer` \| `Price` \| `LastUpdated` | Historical pricing catalog per store/dealer |
+| Sheet Name | Purpose |
+| :--- | :--- |
+| **`Invoice`** | Itemized receipt lines with borrower attribution |
+| **`Dealer_Prices`** | Historical item pricing catalog per dealer |
 
 ---
 
-## 🏗️ Technical Architecture & Stack
+## 🏗️ Technical Stack
 
-- **Framework**: [Flutter 3.29.0](https://flutter.dev) / [Dart 3.7.0](https://dart.dev)
-- **UI Design System**: Illustrative Warm Playful Theme (`#FF7A5C` Coral, `#4ECDC4` Mint Teal, `#FFD93D` Gold, `#A78BFA` Lavender) with full Dark Mode support.
-- **State Management & Caching**: Local-first architecture with `SharedPreferences`, `ValueNotifier` reactives, and zero-latency UI updates.
-- **AI & Cloud Services**:
-  - **Gemini API**: `gemini-2.5-flash` for multimodal receipt OCR and text parsing.
-  - **Google Sheets API v4**: REST client using OAuth2 Bearer tokens from `google_sign_in`.
-- **Hardware Integrations**:
-  - `image_picker`: Camera & gallery capture.
-  - `speech_to_text`: Real-time voice dictation.
-  - `quick_actions`: Android App Shortcuts (Quick Add, Scan Receipt, Borrowers Ledger).
-  - `share_plus`: Native shopping list and report sharing sheet.
-  - `pdf` & `printing`: Vector-based PDF generation and printing.
+- **Framework**: Flutter / Dart (`>=3.7.0 <4.0.0`)
+- **Local Persistence**: `shared_preferences` with `ValueNotifier` reactive state & offline sync queues
+- **Security & Auth**: `local_auth` (Biometric) + pure-Dart FIPS-197 **AES-256-CTR** & **HMAC-SHA256** (`crypto`) with PBKDF2-HMAC-SHA256 key derivation
+- **AI & Cloud**: Gemini & Groq REST APIs, Google Sign-In (`google_sign_in`), Google Sheets API v4 (`http`)
+- **Utilities & Hardware**: `speech_to_text`, `google_mlkit_text_recognition`, `image_picker`, `file_picker`, `flutter_contacts`, `url_launcher`, `pdf`, `printing`, `share_plus`, `quick_actions`
 
 ---
 
 ## 💻 Building from Source
 
-### Prerequisites
-- Flutter SDK `^3.29.0`
-- Android SDK with API Level 34+
-- Java JDK 17
-
-### Steps
 ```bash
 # 1. Clone the repository
 git clone https://github.com/oprasannakumar/daily_finance_app.git
@@ -166,17 +168,17 @@ cd daily_finance_app
 # 2. Install dependencies
 flutter pub get
 
-# 3. Run unit tests
-flutter test
+# 3. Run static analysis
+flutter analyze --no-fatal-infos
 
-# 4. Run static analysis
-flutter analyze
+# 4. Run tests
+flutter test
 
 # 5. Build Release APK (ARM64)
 flutter build apk --release --target-platform android-arm64
 ```
-The output APK will be generated at:
-`build/app/outputs/flutter-apk/app-release.apk`
+
+Output APK: `build/app/outputs/flutter-apk/app-release.apk`
 
 ---
 
