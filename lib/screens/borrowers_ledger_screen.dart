@@ -10,6 +10,7 @@ import '../widgets/app_top_bar_controls.dart';
 import '../widgets/borrower_faceted_filter_sheet.dart';
 import '../widgets/bulk_edit_transactions_dialog.dart';
 import '../widgets/glass_surface.dart';
+import '../widgets/invoice_details_dialog.dart';
 import '../widgets/top_island_toast.dart';
 import '../widgets/transaction_details_dialog.dart';
 import '../widgets/borrower_export_dialog.dart';
@@ -754,6 +755,35 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
                             ),
                           ),
                           const Spacer(),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.picture_as_pdf_outlined,
+                              size: 19,
+                              color: Color(0xFFEF4444),
+                            ),
+                            tooltip: 'Export Selected PDF',
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 30, minHeight: 28),
+                            onPressed: () {
+                              final selected = filtered
+                                  .where((e) => _selectedEntryKeys.contains(_entryKey(e)))
+                                  .toList();
+                              if (selected.isEmpty) return;
+                              final uniqueBorrowers = selected
+                                  .map((e) => e.borrower.trim())
+                                  .where((b) => b.isNotEmpty)
+                                  .toSet();
+                              BorrowerExportDialog.show(
+                                context,
+                                allEntries: _entries,
+                                filteredEntries: selected,
+                                initialBorrower: uniqueBorrowers.length == 1
+                                    ? uniqueBorrowers.first
+                                    : widget.initialBorrowerName,
+                              );
+                            },
+                          ),
                           TextButton(
                             onPressed: () => _selectAllEntries(filtered),
                             style: TextButton.styleFrom(
@@ -1849,6 +1879,17 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
                   ),
               ],
             ),
+            if (InvoiceDetailsDialog.hasValidInvoice(item.invoice))
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: InvoiceBadgePill(
+                    invoiceText: item.invoice,
+                    transactionDate: item.date,
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -1894,7 +1935,22 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
               _buildSheetRow('Amount', '₹${IndianCurrency.format(item.amount)}'),
               if (item.account.isNotEmpty) _buildSheetRow('Account / Card', item.account),
               if (item.narration.isNotEmpty) _buildSheetRow('Description', item.narration),
-              if (item.invoice.isNotEmpty) _buildSheetRow('Invoice No.', item.invoice),
+              if (item.invoice.isNotEmpty)
+                InvoiceDetailsDialog.hasValidInvoice(item.invoice)
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('Invoice No.', style: TextStyle(fontSize: 13, color: Colors.grey)),
+                            InvoiceBadgePill(
+                              invoiceText: item.invoice,
+                              transactionDate: item.date,
+                            ),
+                          ],
+                        ),
+                      )
+                    : _buildSheetRow('Invoice No.', item.invoice),
               if (item.referenceId.isNotEmpty) _buildSheetRow('Reference ID', item.referenceId),
             ],
           ),

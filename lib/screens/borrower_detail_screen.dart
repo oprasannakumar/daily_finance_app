@@ -11,6 +11,7 @@ import '../utils/currency_formatter.dart';
 import '../widgets/borrower_export_dialog.dart';
 import '../widgets/bulk_edit_transactions_dialog.dart';
 import '../widgets/glass_surface.dart';
+import '../widgets/invoice_details_dialog.dart';
 import '../widgets/top_island_toast.dart';
 import '../widgets/transaction_details_dialog.dart';
 
@@ -604,6 +605,20 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
           actions: _isSelectionActive
               ? [
                   IconButton(
+                    icon: const Icon(Icons.picture_as_pdf_outlined, color: Color(0xFFEF4444), size: 21),
+                    tooltip: 'Export Selected PDF',
+                    onPressed: () {
+                      final selected = _entries.where((e) => _selectedRefs.contains(_entryKey(e))).toList();
+                      if (selected.isEmpty) return;
+                      BorrowerExportDialog.show(
+                        context,
+                        allEntries: _entries,
+                        filteredEntries: selected,
+                        initialBorrower: widget.borrowerName,
+                      );
+                    },
+                  ),
+                  IconButton(
                     icon: const Icon(Icons.tune_rounded, color: Color(0xFF6366F1), size: 21),
                     tooltip: 'Bulk Edit Fields',
                     onPressed: _bulkEditSelectedEntries,
@@ -954,6 +969,14 @@ class _BorrowerDetailScreenState extends State<BorrowerDetailScreen> {
                                 '${DateFormat('dd MMM yyyy').format(entry.date)}${entry.account.isNotEmpty ? ' · ${entry.account}' : ''}',
                                 style: TextStyle(fontSize: 11, color: textSecondary),
                               ),
+                              if (InvoiceDetailsDialog.hasValidInvoice(entry.invoice))
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 5),
+                                  child: InvoiceBadgePill(
+                                    invoiceText: entry.invoice,
+                                    transactionDate: entry.date,
+                                  ),
+                                ),
                             ],
                           ),
                         ),

@@ -2058,10 +2058,12 @@ class GoogleSheetsService {
         }
 
         // 2. Monthly Transaction: Logs ONLY personal share amount
-        final personalShare = _findPersonalShare(tx.splitRecipients);
-        if (personalShare != null && personalShare.amount > 0) {
-          final monthlyRow = formatMonthlyTransactionRow(tx, personalShare);
-          await _appendRows(token, sheetId, _monthlyTitle, [monthlyRow]);
+        if (!tx.excludeFromMonthly) {
+          final personalShare = _findPersonalShare(tx.splitRecipients);
+          if (personalShare != null && personalShare.amount > 0) {
+            final monthlyRow = formatMonthlyTransactionRow(tx, personalShare);
+            await _appendRows(token, sheetId, _monthlyTitle, [monthlyRow]);
+          }
         }
 
         // 3. Loan Sheet: Loops through recipients and logs a row for each borrower
@@ -2127,7 +2129,9 @@ class GoogleSheetsService {
         await _appendRows(token, sheetId, _txTitle, rowsToAppend);
 
         // 2. Monthly Transaction: Logs complete transaction details (personal P&L)
-        await _appendRows(token, sheetId, _monthlyTitle, rowsToAppend);
+        if (!tx.excludeFromMonthly) {
+          await _appendRows(token, sheetId, _monthlyTitle, rowsToAppend);
+        }
 
         // Sub-flow: Cash Matrix for Standard Transaction
         for (final b in tx.breakdowns) {
@@ -2395,6 +2399,8 @@ class GoogleSheetsService {
     }
   }
 
+  final Map<String, Map<String, int>> _sheetGidCache = {};
+
   int? _gidForTitle(String title) {
     if (title == _txTitle) return _txGid;
     if (title == _monthlyTitle) return _monthlyGid;
@@ -2407,6 +2413,44 @@ class GoogleSheetsService {
     if (title == _configTitle) return _configGid;
     if (title == _emiTitle) return _emiGid;
     return null;
+  }
+
+  Future<int?> _resolveSheetGid(String token, String sheetId, String title) async {
+    final cached = _sheetGidCache[sheetId]?[title];
+    if (cached != null) return cached;
+
+    try {
+      final metaUrl = Uri.parse(
+        'https://sheets.googleapis.com/v4/spreadsheets/$sheetId?fields=sheets.properties(sheetId,title)',
+      );
+      final resp = await http.get(
+        metaUrl,
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      if (resp.statusCode == 200) {
+        final decoded = jsonDecode(resp.body);
+        final sheets = decoded is Map ? decoded['sheets'] : null;
+        if (sheets is List) {
+          final map = <String, int>{};
+          for (final item in sheets) {
+            final props = item is Map ? item['properties'] : null;
+            if (props is Map) {
+              final t = props['title']?.toString();
+              final id = props['sheetId'];
+              if (t != null && id is int) {
+                map[t] = id;
+              }
+            }
+          }
+          if (map.isNotEmpty) {
+            _sheetGidCache[sheetId] = map;
+            if (map[title] != null) return map[title];
+          }
+        }
+      }
+    } catch (_) {}
+
+    return _gidForTitle(title);
   }
 
   int _colLettersToIndex(String letters) {
@@ -2427,23 +2471,25 @@ class GoogleSheetsService {
     List<List<dynamic>> rows,
   ) async {
     try {
-      final gid = _gidForTitle(title);
+      final gid = await _resolveSheetGid(token, sheetId, title);
       if (gid == null) return;
       final decoded = jsonDecode(responseBody);
       final updates = decoded is Map ? decoded['updates'] : null;
       final updatedRange = updates is Map ? updates['updatedRange']?.toString() : null;
       if (updatedRange == null || updatedRange.isEmpty) return;
 
-      final match = RegExp(r'!([A-Z]+)(\d+):([A-Z]+)(\d+)$', caseSensitive: false)
-          .firstMatch(updatedRange);
+      final match = RegExp(
+        r'!([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$',
+        caseSensitive: false,
+      ).firstMatch(updatedRange);
       if (match == null) return;
 
       final startRow1 = int.tryParse(match.group(2) ?? '');
-      final endRow1 = int.tryParse(match.group(4) ?? '');
+      final endRow1 = int.tryParse(match.group(4) ?? match.group(2) ?? '');
       if (startRow1 == null || endRow1 == null) return;
 
       final maxCols = rows.fold<int>(1, (prev, r) => r.length > prev ? r.length : prev);
-      final endColFromRange = _colLettersToIndex(match.group(3) ?? 'A');
+      final endColFromRange = _colLettersToIndex(match.group(3) ?? match.group(1) ?? 'A');
       final endCol = maxCols > endColFromRange ? maxCols : endColFromRange;
 
       final borderSide = {
@@ -2455,7 +2501,7 @@ class GoogleSheetsService {
       final batchUrl = Uri.parse(
         'https://sheets.googleapis.com/v4/spreadsheets/$sheetId:batchUpdate',
       );
-      await http.post(
+      final batchResp = await http.post(
         batchUrl,
         headers: {
           'Authorization': 'Bearer $token',
@@ -2483,6 +2529,10 @@ class GoogleSheetsService {
           ],
         }),
       );
+      if (batchResp.statusCode != 200) {
+        // Invalidate cached GIDs in case tabs were recreated or re-indexed
+        _sheetGidCache.remove(sheetId);
+      }
     } catch (_) {}
   }
 

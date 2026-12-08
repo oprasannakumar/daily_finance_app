@@ -347,6 +347,7 @@ class FinanceTransaction {
   final List<JarAllocation> jarAllocations;
   final String? settledReferenceId; // Points to original entry settled by this log
   final String? settledByReferenceId; // Points to settlement log that settled this entry
+  final bool excludeFromMonthly;
 
   FinanceTransaction({
     String? id,
@@ -366,6 +367,7 @@ class FinanceTransaction {
     this.jarAllocations = const [],
     this.settledReferenceId,
     this.settledByReferenceId,
+    this.excludeFromMonthly = false,
   })  : id = id ?? DateTime.now().microsecondsSinceEpoch.toString(),
         date = sanitizeDateYear(date);
 
@@ -412,6 +414,7 @@ class FinanceTransaction {
       if (jarAllocations.isNotEmpty) 'jarAllocations': jarAllocations.map((j) => j.toJson()).toList(),
       if (settledReferenceId != null && settledReferenceId!.isNotEmpty) 'settledReferenceId': settledReferenceId,
       if (settledByReferenceId != null && settledByReferenceId!.isNotEmpty) 'settledByReferenceId': settledByReferenceId,
+      if (excludeFromMonthly) 'excludeFromMonthly': true,
     };
   }
 
@@ -446,6 +449,7 @@ class FinanceTransaction {
           .toList(),
       settledReferenceId: json['settledReferenceId'] as String?,
       settledByReferenceId: json['settledByReferenceId'] as String?,
+      excludeFromMonthly: json['excludeFromMonthly'] as bool? ?? false,
     );
   }
 

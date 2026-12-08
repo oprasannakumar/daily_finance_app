@@ -5,6 +5,7 @@ import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/glass_surface.dart';
+import '../widgets/invoice_details_dialog.dart';
 import '../widgets/transaction_details_dialog.dart';
 
 class JarDetailScreen extends StatefulWidget {
@@ -376,6 +377,14 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
                               '${DateFormat('dd MMM yyyy').format(tx.date)} • ${tx.fromSummary} • ${tx.referenceId}',
                               style: TextStyle(fontSize: 11, color: colors.textSecondary),
                             ),
+                            if (InvoiceDetailsDialog.hasValidInvoice(tx.invoice))
+                              Padding(
+                                padding: const EdgeInsets.only(top: 5),
+                                child: InvoiceBadgePill(
+                                  invoiceText: tx.invoice,
+                                  transactionDate: tx.date,
+                                ),
+                              ),
                           ],
                         ),
                       ),

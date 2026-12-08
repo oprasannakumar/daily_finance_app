@@ -6,6 +6,7 @@ import '../services/quick_nav_controller.dart';
 import '../services/storage_service.dart';
 import '../utils/currency_formatter.dart';
 import 'emi_conversion_sheet.dart';
+import 'invoice_details_dialog.dart';
 import 'jar_link_section.dart';
 import 'top_island_toast.dart';
 
@@ -274,7 +275,35 @@ class _TransactionDetailsDialogState extends State<TransactionDetailsDialog> {
           const SizedBox(height: 12),
 
           _buildDetailRow(Icons.notes, 'Description', tx.narration),
-          if (tx.invoice.isNotEmpty) _buildDetailRow(Icons.receipt, 'Invoice', tx.invoice),
+          if (tx.invoice.isNotEmpty)
+            InvoiceDetailsDialog.hasValidInvoice(tx.invoice)
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Icon(Icons.receipt, size: 18, color: Colors.grey.shade500),
+                        const SizedBox(width: 12),
+                        SizedBox(
+                          width: 95,
+                          child: Text(
+                            'Invoice',
+                            style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+                          ),
+                        ),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: InvoiceBadgePill(
+                              invoiceText: tx.invoice,
+                              transactionDate: tx.date,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : _buildDetailRow(Icons.receipt, 'Invoice', tx.invoice),
           if (!isTransfer) ...[
             _buildDetailRow(Icons.category, 'Purpose', tx.purpose),
             _buildDetailRow(Icons.person, 'Spent For', tx.spentFor),

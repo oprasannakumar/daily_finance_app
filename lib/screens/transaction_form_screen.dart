@@ -128,6 +128,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
   List<JarDefinition> _availableJars = [];
   List<JarAllocation> _jarAllocations = [];
   bool _isJarSectionEnabled = false;
+  bool _excludeFromMonthly = false;
   List<String> _historicalPurposes = [];
   List<String> _historicalSpentFors = [];
   List<String> _historicalAccounts = [];
@@ -2009,6 +2010,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       _narrationController.text = tx.narration;
       _invoiceController.text = tx.invoice;
       _flow = tx.flow;
+      _excludeFromMonthly = tx.excludeFromMonthly;
 
       if (_purposes.contains(tx.purpose)) {
         _selectedPurpose = tx.purpose;
@@ -2156,6 +2158,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       _matchingRecurrings = [];
       _jarAllocations = [];
       _isJarSectionEnabled = false;
+      _excludeFromMonthly = false;
       _editingSettledReferenceId = null;
       _editingSettledByReferenceId = null;
     });
@@ -2185,6 +2188,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       _matchingRecurrings = [];
       _jarAllocations = [];
       _isJarSectionEnabled = false;
+      _excludeFromMonthly = false;
       _editingSettledReferenceId = null;
       _editingSettledByReferenceId = null;
       if (isEdit) {
@@ -2787,6 +2791,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       _matchingRecurrings = [];
       _jarAllocations = [];
       _isJarSectionEnabled = false;
+      _excludeFromMonthly = false;
       _editingSettledReferenceId = null;
       _editingSettledByReferenceId = null;
       _multiEditTransactions.clear();
@@ -3620,6 +3625,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       jarAllocations: validJarAllocations,
       settledReferenceId: _editingSettledReferenceId,
       settledByReferenceId: _editingSettledByReferenceId,
+      excludeFromMonthly: _excludeFromMonthly,
     );
 
     await _storage.saveTransaction(transaction);
@@ -6945,6 +6951,57 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                     ),
                                   ),
                                 ],
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+
+                            if (!_isSelfTransferMode) ...[
+                              GlassContainer(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                borderRadius: BorderRadius.circular(16),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      _excludeFromMonthly
+                                          ? Icons.event_busy_rounded
+                                          : Icons.calendar_month_rounded,
+                                      size: 20,
+                                      color: _excludeFromMonthly
+                                          ? Colors.orange.shade600
+                                          : colors.primaryGradStart,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Log to Monthly Sheet',
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: colors.textPrimary,
+                                            ),
+                                          ),
+                                          Text(
+                                            _excludeFromMonthly
+                                                ? 'Excluded from Monthly Transaction sheet (Full Statement only)'
+                                                : 'Included in Full Statement & Monthly Transaction',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: colors.textSecondary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Switch.adaptive(
+                                      value: !_excludeFromMonthly,
+                                      activeThumbColor: colors.primaryGradStart,
+                                      onChanged: (val) => setState(() => _excludeFromMonthly = !val),
+                                    ),
+                                  ],
+                                ),
                               ),
                               const SizedBox(height: 12),
                             ],

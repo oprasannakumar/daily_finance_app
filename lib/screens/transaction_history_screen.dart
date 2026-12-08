@@ -14,6 +14,7 @@ import '../widgets/faceted_filter_sheet.dart';
 import '../widgets/app_top_bar_controls.dart';
 import '../widgets/bulk_edit_transactions_dialog.dart';
 import '../widgets/glass_surface.dart';
+import '../widgets/invoice_details_dialog.dart';
 import '../widgets/statement_export_dialog.dart';
 import '../widgets/other_input_dialog.dart';
 import '../widgets/popup_select_field.dart';
@@ -1675,6 +1676,14 @@ class TransactionHistoryScreenState extends State<TransactionHistoryScreen>
                                                 ],
                                               ),
                                             ],
+                                            if (InvoiceDetailsDialog.hasValidInvoice(tx.invoice))
+                                              Padding(
+                                                padding: const EdgeInsets.only(top: 4.0),
+                                                child: InvoiceBadgePill(
+                                                  invoiceText: tx.invoice,
+                                                  transactionDate: tx.date,
+                                                ),
+                                              ),
                                             if (!isTxTransfer &&
                                                 (tx.isSplitMode || (tx.splitRecipients != null && tx.splitRecipients!.isNotEmpty)) &&
                                                 tx.splitRecipients != null &&
