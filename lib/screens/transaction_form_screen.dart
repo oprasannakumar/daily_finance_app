@@ -2656,10 +2656,10 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       _breakdowns.clear();
 
       final draftApp = draft.app.trim();
-      final validDraftApp = (resolvedType.toUpperCase() == 'UPI' &&
-              draftApp.isNotEmpty &&
-              draftApp.toLowerCase() != 'null')
-          ? draftApp
+      final isUpiOrCredit = resolvedType.toUpperCase() == 'UPI' ||
+          resolvedType.toUpperCase().contains('CREDIT');
+      final validDraftApp = isUpiOrCredit
+          ? ((draftApp.isNotEmpty && draftApp.toLowerCase() != 'null') ? draftApp : '')
           : null;
 
       if (draft.charges > 0) {

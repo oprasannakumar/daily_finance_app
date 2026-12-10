@@ -141,8 +141,7 @@ class _TransactionDetailsDialogState extends State<TransactionDetailsDialog> {
                 child: Text(
                   [
                     if ((b.paymentType ?? '').trim().isNotEmpty) b.paymentType!.trim(),
-                    if ((b.paymentType ?? '').trim().toUpperCase() == 'UPI' &&
-                        (b.upiApp ?? '').trim().isNotEmpty)
+                    if ((b.upiApp ?? '').trim().isNotEmpty)
                       b.upiApp!.trim(),
                     if (b.effectiveAccount.trim().isNotEmpty) b.effectiveAccount.trim(),
                   ].join(' • '),

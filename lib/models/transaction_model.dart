@@ -53,8 +53,9 @@ class PaymentBreakdown {
   String get formattedTypeWithApp {
     final t = paymentType?.trim() ?? '';
     final app = upiApp?.trim() ?? '';
-    if (t.toUpperCase() == 'UPI' && app.isNotEmpty) {
-      return 'UPI ($app)';
+    if ((t.toUpperCase() == 'UPI' || t.toUpperCase().contains('CREDIT')) &&
+        app.isNotEmpty) {
+      return '$t ($app)';
     }
     return t;
   }
@@ -62,10 +63,15 @@ class PaymentBreakdown {
   static ({String? type, String? upiApp}) parseTypeAndApp(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return (type: null, upiApp: null);
-    final match = RegExp(r'^UPI\s*\(([^)]+)\)$', caseSensitive: false).firstMatch(trimmed);
+    final match = RegExp(
+      r'^(UPI|Credit(?:\s+Card)?)\s*\(([^)]+)\)$',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
     if (match != null) {
-      final app = match.group(1)?.trim();
-      return (type: 'UPI', upiApp: (app != null && app.isNotEmpty) ? app : null);
+      final rawType = match.group(1)!.trim();
+      final normalizedType = rawType.toUpperCase() == 'UPI' ? 'UPI' : rawType;
+      final app = match.group(2)?.trim();
+      return (type: normalizedType, upiApp: (app != null && app.isNotEmpty) ? app : null);
     }
     return (type: trimmed, upiApp: null);
   }

@@ -211,7 +211,8 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
                       onSelected: (newType) {
                         setState(() {
                           widget.breakdown.paymentType = newType;
-                          if (newType.toUpperCase() != 'UPI') {
+                          if (newType.toUpperCase() != 'UPI' &&
+                              !newType.toUpperCase().contains('CREDIT')) {
                             widget.breakdown.upiApp = null;
                           }
                           if (newType == 'Cash') {
@@ -328,7 +329,10 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
               ),
             ),
 
-            if (type != null && type.toUpperCase() == 'UPI') ...[
+            if (type != null &&
+                (type.toUpperCase() == 'UPI' ||
+                    (type.toUpperCase().contains('CREDIT') &&
+                        widget.breakdown.upiApp != null))) ...[
               const SizedBox(height: 6),
               SizedBox(
                 height: 46,
@@ -370,7 +374,7 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
                   },
                   onCleared: () {
                     setState(() {
-                      widget.breakdown.upiApp = null;
+                      widget.breakdown.upiApp = type.toUpperCase().contains('CREDIT') ? '' : null;
                     });
                     widget.onChanged();
                   },
