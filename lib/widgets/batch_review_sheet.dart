@@ -109,12 +109,20 @@ class _BatchReviewSheetState extends State<BatchReviewSheet> {
           otherAccountText = isKnown ? null : draft.account;
         }
 
+        final draftApp = draft.app.trim();
+        final resolvedType = draft.paymentType.isNotEmpty ? draft.paymentType : 'Credit';
+        final validDraftApp = (resolvedType.toUpperCase() == 'UPI' &&
+                draftApp.isNotEmpty &&
+                draftApp.toLowerCase() != 'null')
+            ? draftApp
+            : null;
         final List<PaymentBreakdown> breakdowns = [];
         if (draft.charges > 0) {
           final grossAmt = double.parse((draft.amount + draft.charges.abs()).toStringAsFixed(2));
           final rewardAmt = -double.parse(draft.charges.abs().toStringAsFixed(2));
           breakdowns.add(PaymentBreakdown(
-            paymentType: draft.paymentType.isNotEmpty ? draft.paymentType : 'Credit',
+            paymentType: resolvedType,
+            upiApp: validDraftApp,
             account: finalAccount,
             otherAccountText: otherAccountText,
             amount: grossAmt,
@@ -126,7 +134,8 @@ class _BatchReviewSheetState extends State<BatchReviewSheet> {
           ));
         } else {
           breakdowns.add(PaymentBreakdown(
-            paymentType: draft.paymentType,
+            paymentType: resolvedType,
+            upiApp: validDraftApp,
             account: finalAccount,
             otherAccountText: otherAccountText,
             amount: draft.amount,

@@ -259,7 +259,7 @@ class GoogleSheetsService {
       transactionType = 'Self Transfer';
     } else {
       final types = tx.breakdowns
-          .map((b) => b.paymentType ?? '')
+          .map((b) => b.formattedTypeWithApp)
           .where((s) => s.isNotEmpty)
           .toSet();
       transactionType = types.isNotEmpty ? types.join(', ') : tx.flow;
@@ -361,7 +361,7 @@ class GoogleSheetsService {
 
     String transactionType = '';
     final types = tx.breakdowns
-        .map((b) => b.paymentType ?? '')
+        .map((b) => b.formattedTypeWithApp)
         .where((s) => s.isNotEmpty)
         .toSet();
     transactionType = types.isNotEmpty ? types.join(', ') : tx.flow;
@@ -397,7 +397,7 @@ class GoogleSheetsService {
   /// Formats an individual payment breakdown row (10 columns) for Full Statement / Monthly.
   List<dynamic> formatTransactionBreakdownRow(FinanceTransaction tx, PaymentBreakdown b) {
     final dateFormatted = DateFormat('dd/MMM/yyyy').format(tx.date);
-    final txType = b.paymentType ?? 'Account';
+    final txType = b.formattedTypeWithApp.isNotEmpty ? b.formattedTypeWithApp : 'Account';
     final acc = b.effectiveAccount.isNotEmpty ? b.effectiveAccount : tx.fromSummary;
 
     dynamic withdrawnAmount = '';
@@ -435,7 +435,7 @@ class GoogleSheetsService {
 
     String transactionType = '';
     final types = tx.breakdowns
-        .map((b) => b.paymentType ?? '')
+        .map((b) => b.formattedTypeWithApp)
         .where((s) => s.isNotEmpty)
         .toSet();
     transactionType = types.isNotEmpty ? types.join(', ') : tx.flow;
@@ -1413,14 +1413,18 @@ class GoogleSheetsService {
             }
           }
 
+          final parsedFrom = PaymentBreakdown.parseTypeAndApp(fromPaymentType);
+          final parsedTo = PaymentBreakdown.parseTypeAndApp(toPaymentType);
           final fromBreakdown = PaymentBreakdown(
-            paymentType: fromPaymentType.isNotEmpty ? fromPaymentType : 'UPI',
+            paymentType: parsedFrom.type ?? 'UPI',
+            upiApp: parsedFrom.upiApp,
             account: fromAcc,
             amount: totalAmount,
             denominations: fromDenoms,
           );
           final toBreakdown = PaymentBreakdown(
-            paymentType: toPaymentType.isNotEmpty ? toPaymentType : 'Account',
+            paymentType: parsedTo.type ?? 'Account',
+            upiApp: parsedTo.upiApp,
             account: toAcc,
             amount: totalAmount,
             denominations: toDenoms,
@@ -1566,8 +1570,10 @@ class GoogleSheetsService {
                 denoms = cashEntries.first.denominations;
               }
 
+              final parsedRType = PaymentBreakdown.parseTypeAndApp(rTxType);
               breakdowns.add(PaymentBreakdown(
-                paymentType: rTxType.isNotEmpty ? rTxType : (flow == 'Withdraw' ? 'UPI' : 'Account'),
+                paymentType: parsedRType.type ?? (flow == 'Withdraw' ? 'UPI' : 'Account'),
+                upiApp: parsedRType.upiApp,
                 account: rFromTo,
                 amount: rAmt,
                 denominations: denoms,
@@ -1595,8 +1601,10 @@ class GoogleSheetsService {
 
             final covered = cashAmt + creditAmt;
             if (totalAmount > covered + 0.01) {
+              final parsedRemType = PaymentBreakdown.parseTypeAndApp(txType);
               breakdowns.add(PaymentBreakdown(
-                paymentType: txType.isNotEmpty ? txType : 'UPI',
+                paymentType: parsedRemType.type ?? 'UPI',
+                upiApp: parsedRemType.upiApp,
                 account: fromTo,
                 amount: totalAmount - covered,
               ));
@@ -1622,8 +1630,12 @@ class GoogleSheetsService {
               ));
               final rem = totalAmount - cashAmt;
               if (rem > 0) {
+                final parsedRemType = PaymentBreakdown.parseTypeAndApp(txType);
                 breakdowns.add(PaymentBreakdown(
-                  paymentType: txType.isNotEmpty && !txType.toLowerCase().contains('cash') ? txType : 'UPI',
+                  paymentType: (parsedRemType.type != null && !parsedRemType.type!.toLowerCase().contains('cash'))
+                      ? parsedRemType.type
+                      : 'UPI',
+                  upiApp: parsedRemType.upiApp,
                   account: fromTo,
                   amount: rem,
                 ));
@@ -1638,8 +1650,10 @@ class GoogleSheetsService {
             ));
           } else {
             // Standard single payment breakdown
+            final parsedTxType = PaymentBreakdown.parseTypeAndApp(txType);
             breakdowns.add(PaymentBreakdown(
-              paymentType: txType.isNotEmpty ? txType : (flow == 'Withdraw' ? 'UPI' : 'Account'),
+              paymentType: parsedTxType.type ?? (flow == 'Withdraw' ? 'UPI' : 'Account'),
+              upiApp: parsedTxType.upiApp,
               account: fromTo,
               amount: totalAmount,
             ));
@@ -1921,7 +1935,7 @@ class GoogleSheetsService {
               tx: tx,
               isWithdrawal: true,
               account: fb.effectiveAccount.isNotEmpty ? fb.effectiveAccount : fromAcc,
-              paymentType: fb.paymentType ?? fromPaymentType,
+              paymentType: fb.formattedTypeWithApp.isNotEmpty ? fb.formattedTypeWithApp : fromPaymentType,
               amount: fb.amount != 0.0 ? fb.amount : tx.totalAmount,
             ));
           }
@@ -1941,7 +1955,7 @@ class GoogleSheetsService {
               tx: tx,
               isWithdrawal: false,
               account: tb.effectiveAccount.isNotEmpty ? tb.effectiveAccount : toAcc,
-              paymentType: tb.paymentType ?? toPaymentType,
+              paymentType: tb.formattedTypeWithApp.isNotEmpty ? tb.formattedTypeWithApp : toPaymentType,
               amount: tb.amount != 0.0 ? tb.amount : tx.totalAmount,
             ));
           }

@@ -1933,6 +1933,18 @@ class _BorrowersLedgerScreenState extends State<BorrowersLedgerScreen>
               _buildSheetRow('Date', dateFmt.format(item.date)),
               _buildSheetRow('Type', item.isGiven ? 'Given (Loan/Borrowing)' : 'Received (Repayment)'),
               _buildSheetRow('Amount', '₹${IndianCurrency.format(item.amount)}'),
+              if (item.transactionType.isNotEmpty) ...[
+                () {
+                  final parsed = PaymentBreakdown.parseTypeAndApp(item.transactionType);
+                  return Column(
+                    children: [
+                      _buildSheetRow('Payment Mode', parsed.type ?? item.transactionType),
+                      if (parsed.upiApp != null && parsed.upiApp!.isNotEmpty)
+                        _buildSheetRow('UPI App', parsed.upiApp!),
+                    ],
+                  );
+                }(),
+              ],
               if (item.account.isNotEmpty) _buildSheetRow('Account / Card', item.account),
               if (item.narration.isNotEmpty) _buildSheetRow('Description', item.narration),
               if (item.invoice.isNotEmpty)

@@ -137,10 +137,19 @@ class _TransactionDetailsDialogState extends State<TransactionDetailsDialog> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                '${b.paymentType} ${b.effectiveAccount.isNotEmpty ? "• ${b.effectiveAccount}" : ""}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              Expanded(
+                child: Text(
+                  [
+                    if ((b.paymentType ?? '').trim().isNotEmpty) b.paymentType!.trim(),
+                    if ((b.paymentType ?? '').trim().toUpperCase() == 'UPI' &&
+                        (b.upiApp ?? '').trim().isNotEmpty)
+                      b.upiApp!.trim(),
+                    if (b.effectiveAccount.trim().isNotEmpty) b.effectiveAccount.trim(),
+                  ].join(' • '),
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
               ),
+              const SizedBox(width: 8),
               Text(
                 b.amount < 0
                     ? '-₹ ${IndianCurrency.format(b.amount.abs())}'

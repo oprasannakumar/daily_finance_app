@@ -47,6 +47,18 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
     'Wallets',
   ];
 
+  static const List<String> upiApps = [
+    'PhonePe',
+    'GPay',
+    'Paytm',
+    'BHIM',
+    'CRED',
+    'Amazon Pay',
+    'Super.money',
+    'Navi',
+    'Other',
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -199,6 +211,9 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
                       onSelected: (newType) {
                         setState(() {
                           widget.breakdown.paymentType = newType;
+                          if (newType.toUpperCase() != 'UPI') {
+                            widget.breakdown.upiApp = null;
+                          }
                           if (newType == 'Cash') {
                             widget.breakdown.account = null;
                             widget.breakdown.recalculateCashAmount();
@@ -214,6 +229,7 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
                       onCleared: () {
                         setState(() {
                           widget.breakdown.paymentType = null;
+                          widget.breakdown.upiApp = null;
                           widget.breakdown.account = null;
                           widget.breakdown.otherAccountText = null;
                         });
@@ -311,6 +327,56 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
                 ],
               ),
             ),
+
+            if (type != null && type.toUpperCase() == 'UPI') ...[
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 46,
+                child: PopupSelectField(
+                  key: ValueKey('upi_app_${widget.breakdown.id}_${widget.breakdown.upiApp}'),
+                  label: 'UPI App',
+                  placeholder: 'Select App',
+                  items: {
+                    ...upiApps,
+                    if (widget.breakdown.upiApp != null &&
+                        widget.breakdown.upiApp!.trim().isNotEmpty &&
+                        !upiApps.contains(widget.breakdown.upiApp!.trim()))
+                      widget.breakdown.upiApp!.trim(),
+                  }.toList(),
+                  selectedValue: widget.breakdown.upiApp?.trim().isNotEmpty == true
+                      ? widget.breakdown.upiApp!.trim()
+                      : null,
+                  onSelected: (app) async {
+                    if (app == 'Other') {
+                      final custom = await showOtherInputDialog(
+                        context,
+                        title: 'Enter UPI App',
+                        hint: 'e.g., Slice, WhatsApp Pay, Jupiter...',
+                        initialValue: widget.breakdown.upiApp ?? '',
+                        suggestions: upiApps.where((e) => e != 'Other').toList(),
+                      );
+                      if (custom != null && custom.trim().isNotEmpty) {
+                        setState(() {
+                          widget.breakdown.upiApp = custom.trim();
+                        });
+                        widget.onChanged();
+                      }
+                    } else {
+                      setState(() {
+                        widget.breakdown.upiApp = app;
+                      });
+                      widget.onChanged();
+                    }
+                  },
+                  onCleared: () {
+                    setState(() {
+                      widget.breakdown.upiApp = null;
+                    });
+                    widget.onChanged();
+                  },
+                ),
+              ),
+            ],
 
             // Cash: EXACT 3x3 Grid design matching reference image
             if (isCash) ...[

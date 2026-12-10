@@ -13,6 +13,7 @@ class PaymentBreakdown {
   static int _idCounter = 0;
   final String id;
   String? paymentType; // Cash, Credit, Debit, Net, Rewards, UPI, Wallets
+  String? upiApp; // PhonePe, GPay, Paytm, BHIM, etc. when paymentType == 'UPI'
   String? account; // Selected account or custom account when Other is picked
   String? otherAccountText; // If 'Other' was selected, holds the manual input
   double amount;
@@ -21,6 +22,7 @@ class PaymentBreakdown {
   PaymentBreakdown({
     String? id,
     this.paymentType,
+    this.upiApp,
     this.account,
     this.otherAccountText,
     this.amount = 0.0,
@@ -48,6 +50,26 @@ class PaymentBreakdown {
     return account ?? '';
   }
 
+  String get formattedTypeWithApp {
+    final t = paymentType?.trim() ?? '';
+    final app = upiApp?.trim() ?? '';
+    if (t.toUpperCase() == 'UPI' && app.isNotEmpty) {
+      return 'UPI ($app)';
+    }
+    return t;
+  }
+
+  static ({String? type, String? upiApp}) parseTypeAndApp(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return (type: null, upiApp: null);
+    final match = RegExp(r'^UPI\s*\(([^)]+)\)$', caseSensitive: false).firstMatch(trimmed);
+    if (match != null) {
+      final app = match.group(1)?.trim();
+      return (type: 'UPI', upiApp: (app != null && app.isNotEmpty) ? app : null);
+    }
+    return (type: trimmed, upiApp: null);
+  }
+
   double get calculatedCashAmount {
     double total = 0.0;
     denominations.forEach((denom, count) {
@@ -66,6 +88,7 @@ class PaymentBreakdown {
     return {
       'id': id,
       'paymentType': paymentType,
+      if (upiApp != null && upiApp!.trim().isNotEmpty) 'upiApp': upiApp!.trim(),
       'account': effectiveAccount,
       'otherAccountText': otherAccountText,
       'amount': amount,
@@ -98,6 +121,7 @@ class PaymentBreakdown {
     return PaymentBreakdown(
       id: json['id'] as String?,
       paymentType: json['paymentType'] as String? ?? 'Cash',
+      upiApp: json['upiApp'] as String?,
       account: json['account'] as String?,
       otherAccountText: json['otherAccountText'] as String?,
       amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
@@ -109,6 +133,7 @@ class PaymentBreakdown {
     return PaymentBreakdown(
       id: id,
       paymentType: paymentType,
+      upiApp: upiApp,
       account: account,
       otherAccountText: otherAccountText,
       amount: amount,

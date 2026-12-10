@@ -2655,12 +2655,20 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       // Payment Breakdown: If charges exist, generate 2 modes (Gross + Negative Charges)
       _breakdowns.clear();
 
+      final draftApp = draft.app.trim();
+      final validDraftApp = (resolvedType.toUpperCase() == 'UPI' &&
+              draftApp.isNotEmpty &&
+              draftApp.toLowerCase() != 'null')
+          ? draftApp
+          : null;
+
       if (draft.charges > 0) {
         final grossAmt = double.parse((draft.amount + draft.charges.abs()).toStringAsFixed(2));
         final rewardAmt = -double.parse(draft.charges.abs().toStringAsFixed(2));
 
         final b1 = PaymentBreakdown();
         b1.paymentType = resolvedType;
+        b1.upiApp = validDraftApp;
         _applyAccountToBreakdown(b1, resolvedAccount, resolvedType);
         b1.amount = grossAmt;
         _breakdowns.add(b1);
@@ -2673,6 +2681,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       } else {
         final b = PaymentBreakdown();
         b.paymentType = resolvedType;
+        b.upiApp = validDraftApp;
         _applyAccountToBreakdown(b, resolvedAccount, resolvedType);
         b.amount = draft.amount;
         _breakdowns.add(b);
