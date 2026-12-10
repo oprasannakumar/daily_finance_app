@@ -1643,9 +1643,14 @@ class GoogleSheetsService {
             }
           } else if (creditEntries.isNotEmpty) {
             final creditEntry = creditEntries.first;
+            final parsedTxType = PaymentBreakdown.parseTypeAndApp(txType);
+            final resolvedType = (parsedTxType.type != null && parsedTxType.type!.isNotEmpty)
+                ? parsedTxType.type!
+                : 'Credit';
             breakdowns.add(PaymentBreakdown(
-              paymentType: 'Credit',
-              account: creditEntry.account.isNotEmpty ? creditEntry.account : fromTo,
+              paymentType: resolvedType,
+              upiApp: parsedTxType.upiApp,
+              account: fromTo.isNotEmpty ? fromTo : creditEntry.account,
               amount: totalAmount != 0.0 ? totalAmount : creditEntry.amount,
             ));
           } else {
@@ -2287,10 +2292,22 @@ class GoogleSheetsService {
   bool _isCreditAccount(PaymentBreakdown b, [FinanceTransaction? tx]) {
     final typeUpper = (b.paymentType ?? '').toUpperCase().trim();
     final accLower = b.effectiveAccount.toLowerCase().trim();
+    if (typeUpper == 'WALLETS' ||
+        typeUpper == 'WALLET' ||
+        typeUpper == 'CASH' ||
+        typeUpper == 'NET' ||
+        typeUpper == 'DEBIT' ||
+        typeUpper == 'DEBIT CARD' ||
+        typeUpper == 'REWARDS' ||
+        typeUpper == 'CHARGES') {
+      return false;
+    }
     if (typeUpper.contains('CREDIT') || typeUpper == 'CC' || (typeUpper.contains('CARD') && !typeUpper.contains('DEBIT'))) {
       return true;
     }
-    if (accLower.contains('card') || accLower.contains('credit') || accLower.contains('cc')) {
+    if (accLower.contains('card') ||
+        accLower.contains('credit') ||
+        RegExp(r'\bcc\b').hasMatch(accLower)) {
       return true;
     }
     final defaultCards = StorageService.defaultCategoryAccounts['Credit Cards'] ?? [];
