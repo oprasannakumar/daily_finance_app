@@ -9,6 +9,7 @@ import '../services/storage_service.dart';
 import '../services/vault_security_service.dart';
 import '../theme/app_theme_colors.dart';
 import '../widgets/app_top_bar_controls.dart';
+import '../widgets/calculator_keyboard_sheet.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/popup_select_field.dart';
 import '../widgets/top_island_toast.dart';
@@ -368,6 +369,8 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     switch (type) {
       case 'Number':
         return Icons.numbers_rounded;
+      case 'Amount':
+        return Icons.currency_rupee_rounded;
       case 'Date':
         return Icons.calendar_today_rounded;
       case 'Expiry Date':
@@ -801,6 +804,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
   Future<void> _openFormBuilder({VaultFormTemplate? existing}) async {
     final result = await Navigator.of(context).push<VaultFormTemplate>(
       MaterialPageRoute(
+        fullscreenDialog: true,
         builder: (_) => _VaultFormBuilderPage(
           existing: existing,
           iconForType: _iconForType,
@@ -1073,32 +1077,44 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
           ),
     };
 
-    await showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (dCtx, setDState) {
-          final colors = AppThemeColors.of(dCtx);
-          return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Row(
-            children: [
-              const Icon(Icons.lock_person_rounded, size: 22),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  existing == null ? 'New ${template.title}' : 'Edit ${template.title}',
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (ctx) => StatefulBuilder(
+          builder: (dCtx, setDState) {
+            final colors = AppThemeColors.of(dCtx);
+            return GlassBackdrop(
+              child: Scaffold(
+                backgroundColor: Colors.transparent,
+                appBar: AppBar(
+                  backgroundColor: Colors.transparent,
+                  elevation: 0,
+                  title: Row(
+                    children: [
+                      const Icon(Icons.lock_person_rounded, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          existing == null ? 'New ${template.title}' : 'Edit ${template.title}',
+                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
-          content: SizedBox(
-            width: 340,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.only(top: 10),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: template.fields.map((f) {
+                body: Column(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
+                        child: GlassContainer(
+                          padding: const EdgeInsets.all(14),
+                          borderRadius: BorderRadius.circular(22),
+                          blurSigma: 18,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: template.fields.map((f) {
                   final accent = colors.purpleAccent;
                   if (f.type == 'Dropdown') {
                     final items = f.options.isEmpty ? ['Option 1'] : f.options;
@@ -1132,6 +1148,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                   }
 
                   final isDate = f.type == 'Date' || f.type == 'Expiry Date';
+                  final isAmount = f.type == 'Amount';
                   final isSecret = f.type == 'Secret';
                   final revealed = secretVisibility[f.id] == true;
                   final recSpec = _parseRecurrenceSpec(fieldRecurrences[f.id]);
@@ -1142,7 +1159,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                       children: [
                         TextField(
                           controller: ctrls[f.id],
-                          readOnly: isDate,
+                          readOnly: isDate || isAmount,
                           obscureText: isSecret && !revealed,
                           maxLines: f.type == 'Notes' ? 3 : 1,
                           keyboardType: f.type == 'Number'
@@ -1151,7 +1168,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                                   ? TextInputType.phone
                                   : (f.type == 'URL' ? TextInputType.url : TextInputType.text)),
                           inputFormatters: f.type == 'Number'
-                              ? [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))]
+                              ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))]
                               : null,
                           onTap: isDate
                               ? () async {
@@ -1165,7 +1182,24 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                                     ctrls[f.id]!.text = DateFormat('dd MMM yyyy').format(picked);
                                   }
                                 }
-                              : null,
+                              : (isAmount
+                                  ? () async {
+                                      FocusScope.of(dCtx).unfocus();
+                                      final initial = double.tryParse(
+                                            ctrls[f.id]!.text.replaceAll(',', '').trim(),
+                                          ) ??
+                                          0.0;
+                                      final result = await CalculatorKeyboardSheet.show(
+                                        dCtx,
+                                        initialAmount: initial,
+                                      );
+                                      if (result != null) {
+                                        ctrls[f.id]!.text = result == result.roundToDouble()
+                                            ? result.toInt().toString()
+                                            : result.toStringAsFixed(2);
+                                      }
+                                    }
+                                  : null),
                           decoration: InputDecoration(
                             labelText: f.label,
                             labelStyle: TextStyle(fontWeight: FontWeight.w700, color: accent),
@@ -1297,13 +1331,44 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                     ),
                   );
                 }).toList(),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(dCtx).pop(), child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () async {
+                          ),
+                        ),
+                      ),
+                    ),
+                    SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(vertical: 14),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                onPressed: () => Navigator.of(dCtx).pop(),
+                                child: const Text(
+                                  'Cancel',
+                                  style: TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 4,
+                              child: FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: colors.primaryGradStart,
+                                  padding: const EdgeInsets.symmetric(vertical: 14),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                onPressed: () async {
                 final values = <String, String>{
                   for (final f in template.fields) f.id: ctrls[f.id]?.text.trim() ?? '',
                 };
@@ -1339,12 +1404,23 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                 });
                 await _persistVault();
                 if (dCtx.mounted) Navigator.of(dCtx).pop();
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        );
-        },
+                                },
+                                child: const Text(
+                                  'Save',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
     for (final c in ctrls.values) {
@@ -2500,6 +2576,7 @@ class _VaultFormBuilderPageState extends State<_VaultFormBuilderPage> {
   static const List<String> _fieldTypes = [
     'Text',
     'Number',
+    'Amount',
     'Date',
     'Expiry Date',
     'Secret',

@@ -223,21 +223,12 @@ class DailyFinanceApp extends StatelessWidget {
               child: _DynamicSnackBarMessenger(
                 centerBottomInset: centerBottomInset,
                 isDark: isDarkTheme,
-                child: Listener(
+                child: GestureDetector(
                   behavior: HitTestBehavior.translucent,
-                  onPointerDown: (PointerDownEvent event) {
+                  onTap: () {
                     final currentFocus = FocusManager.instance.primaryFocus;
                     if (currentFocus != null && currentFocus.hasFocus) {
-                      final renderObject = currentFocus.context?.findRenderObject();
-                      if (renderObject is RenderBox && renderObject.hasSize) {
-                        final pos = renderObject.localToGlobal(Offset.zero);
-                        final bounds = pos & renderObject.size;
-                        if (!bounds.contains(event.position)) {
-                          currentFocus.unfocus();
-                        }
-                      } else {
-                        currentFocus.unfocus();
-                      }
+                      currentFocus.unfocus();
                     }
                   },
                   child: AppLockGate(

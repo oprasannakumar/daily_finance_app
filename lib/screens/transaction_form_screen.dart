@@ -5701,7 +5701,6 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                           controller: _narrationController,
                                           maxLines: 1,
                                           enableInteractiveSelection: true,
-                                          onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
                                           onChanged: (val) {
                                             _suppressTemplateSuggestions = false;
                                             _onNarrationChanged();
