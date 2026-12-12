@@ -894,12 +894,15 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
   // ==========================================
   // TAB 1: BANK ACCOUNTS - VIEW MODE
   // ==========================================
-  void _openAccountHistory(String accountName) {
+  void _openAccountHistory(String accountName, {String? paymentTypeFilter}) {
     HapticFeedback.selectionClick();
     Navigator.of(context).push(
       MaterialPageRoute(
         settings: const RouteSettings(name: 'History'),
-        builder: (_) => TransactionHistoryScreen(initialAccountFilter: accountName),
+        builder: (_) => TransactionHistoryScreen(
+          initialAccountFilter: accountName,
+          initialPaymentTypeFilter: paymentTypeFilter,
+        ),
       ),
     );
   }
@@ -1599,7 +1602,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
               final dueBill = liveSummary?.dueBill;
 
               return GestureDetector(
-                onTap: () => _openAccountHistory(card),
+                onTap: () => _openAccountHistory(card, paymentTypeFilter: 'Credit Card'),
                 child: Container(
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.fromLTRB(11, 9, 11, 9),
@@ -3312,7 +3315,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
               final diff = liveBal - openingBal;
 
               return GestureDetector(
-                onTap: () => _openAccountHistory(acc),
+                onTap: () => _openAccountHistory(acc, paymentTypeFilter: 'Wallets'),
                 child: Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
@@ -3690,7 +3693,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
               final diff = liveBal - openingBal;
 
               return GestureDetector(
-                onTap: () => _openAccountHistory(acc),
+                onTap: () => _openAccountHistory(acc, paymentTypeFilter: 'Rewards'),
                 child: Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),

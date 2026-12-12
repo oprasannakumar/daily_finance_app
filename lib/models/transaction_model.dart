@@ -60,6 +60,12 @@ class PaymentBreakdown {
     if (upper == 'CREDIT' || upper == 'CREDIT CARD' || upper == 'CC') {
       return 'Credit Card';
     }
+    if (upper == 'WALLET' || upper == 'WALLETS') {
+      return 'Wallets';
+    }
+    if (upper == 'REWARD' || upper == 'REWARDS') {
+      return 'Rewards';
+    }
     return trimmed;
   }
 

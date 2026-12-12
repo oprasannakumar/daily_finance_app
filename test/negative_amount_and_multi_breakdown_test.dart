@@ -45,7 +45,7 @@ void main() {
       expect(tx.flow, 'Withdraw');
       expect(tx.breakdowns.length, 1);
       expect(tx.breakdowns[0].amount, -9.47);
-      expect(tx.breakdowns[0].paymentType, 'REWARDS');
+      expect(tx.breakdowns[0].paymentType, 'Rewards');
       expect(tx.breakdowns[0].effectiveAccount, 'HDFC PhonePe');
     });
 
@@ -133,7 +133,7 @@ void main() {
       expect(tx.breakdowns.length, 2);
       expect(tx.breakdowns[0].paymentType, 'Credit Card');
       expect(tx.breakdowns[0].amount, 388.47);
-      expect(tx.breakdowns[1].paymentType, 'REWARDS');
+      expect(tx.breakdowns[1].paymentType, 'Rewards');
       expect(tx.breakdowns[1].amount, -9.47);
     });
 
@@ -161,7 +161,7 @@ void main() {
       expect(row1[6], 'HDFC PhonePe');
       expect(row1[7], 388.47);
 
-      expect(row2[5], 'REWARDS');
+      expect(row2[5], 'Rewards');
       expect(row2[6], 'HDFC PhonePe');
       expect(row2[7], -9.47); // Preserved negative!
     });

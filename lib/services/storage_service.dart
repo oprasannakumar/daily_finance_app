@@ -498,12 +498,22 @@ class StorageService {
     // 1. Remove from category accounts list
     await deleteAccountFromCategory(category, accountName);
 
-    // 2. Remove from AccountBalanceConfig
+    // 2. Remove from AccountBalanceConfig (only for the target category)
     final config = await getAccountBalanceConfig();
-    final banks = Map<String, double>.from(config.bankOpeningBalances)..remove(accountName);
-    final cards = Map<String, CreditCardLimit>.from(config.creditCardLimits)..remove(accountName);
-    final wallets = Map<String, double>.from(config.walletOpeningBalances)..remove(accountName);
-    final rewards = Map<String, double>.from(config.rewardOpeningBalances)..remove(accountName);
+    final banks = Map<String, double>.from(config.bankOpeningBalances);
+    final cards = Map<String, CreditCardLimit>.from(config.creditCardLimits);
+    final wallets = Map<String, double>.from(config.walletOpeningBalances);
+    final rewards = Map<String, double>.from(config.rewardOpeningBalances);
+
+    if (category == 'Bank Accounts') {
+      banks.remove(accountName);
+    } else if (category == 'Credit Cards') {
+      cards.remove(accountName);
+    } else if (category == 'Wallets') {
+      wallets.remove(accountName);
+    } else if (category == 'Rewards') {
+      rewards.remove(accountName);
+    }
 
     final updated = config.copyWith(
       bankOpeningBalances: banks,
