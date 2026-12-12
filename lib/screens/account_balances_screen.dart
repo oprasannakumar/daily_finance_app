@@ -605,16 +605,9 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
             onPressed: () async {
               final newName = textController.text.trim();
               if (newName.isNotEmpty && newName != oldName) {
-                final accounts = await _storage.getCategoryAccounts();
-                final list = List<String>.from(accounts[category] ?? []);
-                final idx = list.indexOf(oldName);
-                if (idx != -1) {
-                  list[idx] = newName;
-                  accounts[category] = list;
-                  await _storage.saveCategoryAccounts(accounts);
-                }
+                await _storage.renameAccountInBalances(category, oldName, newName);
                 if (ctx.mounted) Navigator.of(ctx).pop();
-                await _loadInitialData(preserveEdits: _isEditing);
+                await _loadInitialData(preserveEdits: false);
               } else {
                 if (ctx.mounted) Navigator.of(ctx).pop();
               }

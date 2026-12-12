@@ -525,6 +525,59 @@ class StorageService {
     unawaited(_syncAccountBalancesToSheet(updated));
   }
 
+  Future<void> renameAccountInBalances(
+    String category,
+    String oldName,
+    String newName,
+  ) async {
+    final trimmedNew = newName.trim();
+    if (trimmedNew.isEmpty || trimmedNew == oldName) return;
+
+    // 1. Update category accounts list
+    final accounts = await getCategoryAccounts();
+    final list = List<String>.from(accounts[category] ?? []);
+    final idx = list.indexOf(oldName);
+    if (idx != -1) {
+      if (list.contains(trimmedNew)) {
+        list.removeAt(idx);
+      } else {
+        list[idx] = trimmedNew;
+      }
+      accounts[category] = list;
+      await saveCategoryAccounts(accounts);
+    }
+
+    // 2. Move opening balance / card limit key in AccountBalanceConfig
+    final config = await getAccountBalanceConfig();
+    final banks = Map<String, double>.from(config.bankOpeningBalances);
+    final cards = Map<String, CreditCardLimit>.from(config.creditCardLimits);
+    final wallets = Map<String, double>.from(config.walletOpeningBalances);
+    final rewards = Map<String, double>.from(config.rewardOpeningBalances);
+
+    if (category == 'Bank Accounts' && banks.containsKey(oldName)) {
+      final val = banks.remove(oldName)!;
+      banks[trimmedNew] = val;
+    } else if (category == 'Credit Cards' && cards.containsKey(oldName)) {
+      final val = cards.remove(oldName)!;
+      cards[trimmedNew] = val;
+    } else if (category == 'Wallets' && wallets.containsKey(oldName)) {
+      final val = wallets.remove(oldName)!;
+      wallets[trimmedNew] = val;
+    } else if (category == 'Rewards' && rewards.containsKey(oldName)) {
+      final val = rewards.remove(oldName)!;
+      rewards[trimmedNew] = val;
+    }
+
+    final updated = config.copyWith(
+      bankOpeningBalances: banks,
+      creditCardLimits: cards,
+      walletOpeningBalances: wallets,
+      rewardOpeningBalances: rewards,
+    );
+    await saveAccountBalanceConfig(updated);
+    unawaited(_syncAccountBalancesToSheet(updated));
+  }
+
   Future<LiveAccountBalanceSummary> getLiveAccountBalances() async {
     final config = await getAccountBalanceConfig();
     final transactions = await getTransactions();
