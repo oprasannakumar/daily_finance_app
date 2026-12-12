@@ -110,7 +110,9 @@ class _BatchReviewSheetState extends State<BatchReviewSheet> {
         }
 
         final draftApp = draft.app.trim();
-        final resolvedType = draft.paymentType.isNotEmpty ? draft.paymentType : 'Credit';
+        final resolvedType = draft.paymentType.isNotEmpty
+            ? PaymentBreakdown.normalizePaymentType(draft.paymentType)
+            : 'Credit Card';
         final isUpiOrCredit = resolvedType.toUpperCase() == 'UPI' ||
             resolvedType.toUpperCase().contains('CREDIT');
         final validDraftApp = (isUpiOrCredit &&

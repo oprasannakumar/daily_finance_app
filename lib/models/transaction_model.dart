@@ -21,13 +21,16 @@ class PaymentBreakdown {
 
   PaymentBreakdown({
     String? id,
-    this.paymentType,
+    String? paymentType,
     this.upiApp,
     this.account,
     this.otherAccountText,
     this.amount = 0.0,
     Map<int, int>? denominations,
   })  : id = id ?? '${DateTime.now().microsecondsSinceEpoch}_${++_idCounter}',
+        paymentType = (paymentType != null && paymentType.trim().isNotEmpty)
+            ? normalizePaymentType(paymentType)
+            : paymentType,
         denominations = denominations ??
             {
               500: 0,
@@ -50,8 +53,18 @@ class PaymentBreakdown {
     return account ?? '';
   }
 
+  static String normalizePaymentType(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) return '';
+    final upper = trimmed.toUpperCase();
+    if (upper == 'CREDIT' || upper == 'CREDIT CARD' || upper == 'CC') {
+      return 'Credit Card';
+    }
+    return trimmed;
+  }
+
   String get formattedTypeWithApp {
-    final t = paymentType?.trim() ?? '';
+    final t = normalizePaymentType(paymentType);
     final app = upiApp?.trim() ?? '';
     if ((t.toUpperCase() == 'UPI' || t.toUpperCase().contains('CREDIT')) &&
         app.isNotEmpty) {
@@ -64,16 +77,18 @@ class PaymentBreakdown {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return (type: null, upiApp: null);
     final match = RegExp(
-      r'^(UPI|Credit(?:\s+Card)?)\s*\(([^)]+)\)$',
+      r'^(UPI|Credit(?:\s+Card)?|CC)\s*\(([^)]+)\)$',
       caseSensitive: false,
     ).firstMatch(trimmed);
     if (match != null) {
       final rawType = match.group(1)!.trim();
-      final normalizedType = rawType.toUpperCase() == 'UPI' ? 'UPI' : rawType;
+      final normalizedType = rawType.toUpperCase() == 'UPI'
+          ? 'UPI'
+          : normalizePaymentType(rawType);
       final app = match.group(2)?.trim();
       return (type: normalizedType, upiApp: (app != null && app.isNotEmpty) ? app : null);
     }
-    return (type: trimmed, upiApp: null);
+    return (type: normalizePaymentType(trimmed), upiApp: null);
   }
 
   double get calculatedCashAmount {
@@ -91,9 +106,10 @@ class PaymentBreakdown {
   }
 
   Map<String, dynamic> toJson() {
+    final normalizedType = normalizePaymentType(paymentType);
     return {
       'id': id,
-      'paymentType': paymentType,
+      'paymentType': normalizedType.isNotEmpty ? normalizedType : paymentType,
       if (upiApp != null && upiApp!.trim().isNotEmpty) 'upiApp': upiApp!.trim(),
       'account': effectiveAccount,
       'otherAccountText': otherAccountText,
@@ -126,7 +142,7 @@ class PaymentBreakdown {
 
     return PaymentBreakdown(
       id: json['id'] as String?,
-      paymentType: json['paymentType'] as String? ?? 'Cash',
+      paymentType: normalizePaymentType(json['paymentType'] as String? ?? 'Cash'),
       upiApp: json['upiApp'] as String?,
       account: json['account'] as String?,
       otherAccountText: json['otherAccountText'] as String?,

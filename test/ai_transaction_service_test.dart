@@ -70,7 +70,7 @@ void main() {
       expect(parsed.narration, 'Paid at dmart');
       expect(parsed.purpose, 'Food & Groceries');
       expect(parsed.spentFor, isNull); // Blank
-      expect(parsed.paymentType, 'Credit');
+      expect(parsed.paymentType, 'Credit Card');
       expect(parsed.account, 'HDFC PhonePe');
       expect(parsed.amount, 658.0);
     });
@@ -89,7 +89,7 @@ void main() {
       expect(parsed.narration, 'Paid at dmart');
       expect(parsed.purpose, 'Food & Groceries');
       expect(parsed.spentFor, 'Mother');
-      expect(parsed.paymentType, 'Credit');
+      expect(parsed.paymentType, 'Credit Card');
       expect(parsed.account, 'HDFC PhonePe');
       expect(parsed.amount, 658.0);
     });

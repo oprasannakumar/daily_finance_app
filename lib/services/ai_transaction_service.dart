@@ -879,8 +879,8 @@ Determine the user's INTENT and return EXACTLY this JSON structure. Do NOT wrap 
         final up = paymentTypeRaw.toUpperCase();
         if (up == 'WALLET' || up == 'WALLETS') {
           paymentType = 'Wallets';
-        } else if (up == 'CREDIT') {
-          paymentType = 'Credit';
+        } else if (up == 'CREDIT' || up == 'CREDIT CARD' || up == 'CC') {
+          paymentType = 'Credit Card';
         } else if (up == 'DEBIT') {
           paymentType = 'Debit';
         } else if (up == 'UPI') {
@@ -898,7 +898,7 @@ Determine the user's INTENT and return EXACTLY this JSON structure. Do NOT wrap 
       final fromPaymentType = json['fromPaymentType']?.toString().trim() ?? 'UPI';
       final fromAccount = json['source_account']?.toString().trim() ?? json['fromAccount']?.toString().trim();
       final fromAmount = (json['fromAmount'] is num) ? (json['fromAmount'] as num).toDouble() : amount;
-      final toPaymentType = json['toPaymentType']?.toString().trim() ?? 'Credit';
+      final toPaymentType = json['toPaymentType']?.toString().trim() ?? 'Credit Card';
       final toAccount = json['destination_account']?.toString().trim() ?? json['toAccount']?.toString().trim();
       final toAmount = (json['toAmount'] is num) ? (json['toAmount'] as num).toDouble() : amount;
 
@@ -1250,7 +1250,7 @@ Determine the user's INTENT and return EXACTLY this JSON structure. Do NOT wrap 
         (coreLower.contains('credit card') ||
             coreLower.contains('credit') ||
             RegExp(r'\b(?:bank\s+card|cc|card)\b').hasMatch(coreLower))) {
-      paymentType = 'Credit';
+      paymentType = 'Credit Card';
     } else if (coreLower.contains('wallet') || coreLower.contains('paytm')) {
       paymentType = 'Wallets';
     } else if (coreLower.contains('cash')) {

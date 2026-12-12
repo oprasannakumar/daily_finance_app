@@ -1593,7 +1593,7 @@ class GoogleSheetsService {
               denominations: cashEntry.denominations,
             );
             final bCredit = PaymentBreakdown(
-              paymentType: 'Credit',
+              paymentType: 'Credit Card',
               account: creditEntry.account.isNotEmpty ? creditEntry.account : 'Credit Card',
               amount: creditAmt,
             );
@@ -1646,7 +1646,7 @@ class GoogleSheetsService {
             final parsedTxType = PaymentBreakdown.parseTypeAndApp(txType);
             final resolvedType = (parsedTxType.type != null && parsedTxType.type!.isNotEmpty)
                 ? parsedTxType.type!
-                : 'Credit';
+                : 'Credit Card';
             breakdowns.add(PaymentBreakdown(
               paymentType: resolvedType,
               upiApp: parsedTxType.upiApp,

@@ -39,7 +39,7 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
   static const List<String> paymentTypes = [
     'Cash',
     'Charges',
-    'Credit',
+    'Credit Card',
     'Debit Card',
     'Net',
     'Rewards',
@@ -202,8 +202,10 @@ class _PaymentBreakdownCardState extends State<PaymentBreakdownCard> {
                       label: 'Type',
                       placeholder: 'Select',
                       items: paymentTypes,
-                      selectedValue: (type?.toUpperCase() == 'CREDIT' || type == 'Credit Card')
-                          ? 'Credit'
+                      selectedValue: (type?.toUpperCase() == 'CREDIT' ||
+                              type == 'Credit Card' ||
+                              type?.toUpperCase() == 'CC')
+                          ? 'Credit Card'
                           : ((type?.toUpperCase() == 'REWARDS')
                               ? 'Rewards'
                               : ((type == 'Debit' || type == 'DEBIT') ? 'Debit Card' : type)),

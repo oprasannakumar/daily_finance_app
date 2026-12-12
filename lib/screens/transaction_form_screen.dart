@@ -2612,7 +2612,9 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     final resolvedAccount = mappedRule?.accountName ?? draft.account;
     final resolvedType = (mappedRule?.paymentType != null && mappedRule!.paymentType!.isNotEmpty)
         ? mappedRule.paymentType!
-        : (draft.paymentType.isNotEmpty ? draft.paymentType : 'Credit');
+        : (draft.paymentType.isNotEmpty
+            ? PaymentBreakdown.normalizePaymentType(draft.paymentType)
+            : 'Credit Card');
 
     setState(() {
       _selectedDate = draft.date;
@@ -3601,7 +3603,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         : baseNarration;
 
     final List<JarAllocation> validJarAllocations =
-        (!_isSelfTransferMode && !isSplitActive && _isJarSectionEnabled)
+        (!_isSelfTransferMode && _isJarSectionEnabled)
             ? _jarAllocations.where((j) => j.amount > 0).toList()
             : const [];
     final double totalJarAllocated =
@@ -6375,11 +6377,9 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                               ),
                             ),
 
-                            // 🏺 JARS Studio (Regular non-split mode)
-                            if (!_isSplitModeEnabled && _selectedSpentFor != 'Split') ...[
-                              const SizedBox(height: 12),
-                              _buildJarAllocationCard(isDark, textPrimary, textSecondary),
-                            ],
+                            // 🏺 JARS Studio (Available in both Regular & Split Mode)
+                            const SizedBox(height: 12),
+                            _buildJarAllocationCard(isDark, textPrimary, textSecondary),
 
                               // 💸 SPLIT / LOAN Studio (Only visible when Split mode is enabled at top AND selected in Spent For)
                               if (_isSplitModeEnabled && _selectedSpentFor == 'Split') ...[
@@ -6672,6 +6672,66 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
                                     ),
                                   ),
                                 ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+
+                              if (_isSplitModeEnabled && _selectedSpentFor != 'Split') ...[
+                                const SizedBox(height: 12),
+                                GlassContainer(
+                                  padding: const EdgeInsets.all(14),
+                                  borderRadius: BorderRadius.circular(22),
+                                  blurSigma: 18,
+                                  borderColor: const Color(0xFF8B5CF6).withValues(alpha: 0.30),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      _buildFieldLabel('🏷️ SPLIT EVENT TAG', color: textSecondary),
+                                      const SizedBox(height: 8),
+                                      InkWell(
+                                        onTap: _openEventTagPickerSheet,
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: Container(
+                                          height: 42,
+                                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                                          decoration: BoxDecoration(
+                                            color: inputBg,
+                                            borderRadius: BorderRadius.circular(10),
+                                            border: Border.all(
+                                              color: _eventTagController.text.trim().isNotEmpty
+                                                  ? const Color(0xFF8B5CF6)
+                                                  : inputBorder,
+                                              width: 1.1,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              const Icon(Icons.event_note_rounded, size: 17, color: Color(0xFF8B5CF6)),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  _eventTagController.text.trim().isNotEmpty
+                                                      ? _eventTagController.text.trim()
+                                                      : 'Select or Create Event (optional)',
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 12.5,
+                                                    fontWeight: _eventTagController.text.trim().isNotEmpty
+                                                        ? FontWeight.w700
+                                                        : FontWeight.normal,
+                                                    color: _eventTagController.text.trim().isNotEmpty
+                                                        ? textPrimary
+                                                        : textSecondary,
+                                                  ),
+                                                ),
+                                              ),
+                                              Icon(Icons.arrow_drop_down_rounded, size: 20, color: textSecondary),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
                                     ],
                                   ),
                                 ),

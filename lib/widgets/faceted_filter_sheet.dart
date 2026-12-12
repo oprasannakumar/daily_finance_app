@@ -162,8 +162,19 @@ class TransactionFilterCriteria {
 
     // 6. Payment Type
     if (selectedPaymentTypes.isNotEmpty) {
-      final hasType = tx.breakdowns.any((b) => b.paymentType != null && selectedPaymentTypes.contains(b.paymentType)) ||
-          (tx.toBreakdowns ?? []).any((b) => b.paymentType != null && selectedPaymentTypes.contains(b.paymentType));
+      final normalizedSelected = selectedPaymentTypes
+          .map((s) => PaymentBreakdown.normalizePaymentType(s).toLowerCase())
+          .toSet();
+      final hasType = tx.breakdowns.any((b) =>
+              b.paymentType != null &&
+              normalizedSelected.contains(
+                PaymentBreakdown.normalizePaymentType(b.paymentType).toLowerCase(),
+              )) ||
+          (tx.toBreakdowns ?? []).any((b) =>
+              b.paymentType != null &&
+              normalizedSelected.contains(
+                PaymentBreakdown.normalizePaymentType(b.paymentType).toLowerCase(),
+              ));
       if (!hasType) return false;
     }
 
@@ -1359,29 +1370,38 @@ class _FacetedFilterSheetState extends State<FacetedFilterSheet> {
     final Set<String> allPaymentTypes = {};
     for (final t in widget.allTransactions) {
       for (final b in t.breakdowns) {
-        if (b.paymentType != null && b.paymentType!.trim().isNotEmpty) {
-          allPaymentTypes.add(b.paymentType!.trim());
+        final norm = PaymentBreakdown.normalizePaymentType(b.paymentType);
+        if (norm.isNotEmpty) {
+          allPaymentTypes.add(norm);
         }
       }
       for (final b in t.toBreakdowns ?? []) {
-        if (b.paymentType != null && b.paymentType!.trim().isNotEmpty) {
-          allPaymentTypes.add(b.paymentType!.trim());
+        final norm = PaymentBreakdown.normalizePaymentType(b.paymentType);
+        if (norm.isNotEmpty) {
+          allPaymentTypes.add(norm);
         }
       }
     }
 
     final Map<String, int> counts = {};
     for (final pt in allPaymentTypes) {
+      final ptLower = pt.toLowerCase();
       counts[pt] = baseSubset.where((t) {
-        return t.breakdowns.any((b) => b.paymentType?.toLowerCase() == pt.toLowerCase()) ||
-            (t.toBreakdowns ?? []).any((b) => b.paymentType?.toLowerCase() == pt.toLowerCase());
+        return t.breakdowns.any(
+                (b) => PaymentBreakdown.normalizePaymentType(b.paymentType).toLowerCase() == ptLower) ||
+            (t.toBreakdowns ?? []).any(
+                (b) => PaymentBreakdown.normalizePaymentType(b.paymentType).toLowerCase() == ptLower);
       }).length;
     }
 
+    final normalizedSelectedSet = _criteria.selectedPaymentTypes
+        .map((s) => PaymentBreakdown.normalizePaymentType(s))
+        .toSet();
+
     final list = allPaymentTypes.toList()
       ..sort((a, b) {
-        final aSel = _criteria.selectedPaymentTypes.contains(a);
-        final bSel = _criteria.selectedPaymentTypes.contains(b);
+        final aSel = normalizedSelectedSet.contains(a);
+        final bSel = normalizedSelectedSet.contains(b);
         if (aSel && !bSel) return -1;
         if (!aSel && bSel) return 1;
         final cA = counts[a] ?? 0;
@@ -1406,7 +1426,7 @@ class _FacetedFilterSheetState extends State<FacetedFilterSheet> {
         ),
         const SizedBox(height: 10),
         ...list.map((pt) {
-          final isSelected = _criteria.selectedPaymentTypes.contains(pt);
+          final isSelected = normalizedSelectedSet.contains(pt);
           final count = counts[pt] ?? 0;
           final isZero = count == 0;
 
@@ -1415,7 +1435,8 @@ class _FacetedFilterSheetState extends State<FacetedFilterSheet> {
               HapticFeedback.selectionClick();
               setState(() {
                 if (isSelected) {
-                  _criteria.selectedPaymentTypes.remove(pt);
+                  _criteria.selectedPaymentTypes
+                      .removeWhere((s) => PaymentBreakdown.normalizePaymentType(s) == pt);
                 } else {
                   _criteria.selectedPaymentTypes.add(pt);
                 }

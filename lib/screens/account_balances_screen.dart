@@ -666,7 +666,7 @@ class _AccountBalancesScreenState extends State<AccountBalancesScreen> with Sing
         settings: const RouteSettings(name: 'History'),
         builder: (_) => TransactionHistoryScreen(
           initialAccountFilter: card,
-          initialPaymentTypeFilter: 'Credit',
+          initialPaymentTypeFilter: 'Credit Card',
           initialStartDate: startDate,
           initialEndDate: endDate,
         ),

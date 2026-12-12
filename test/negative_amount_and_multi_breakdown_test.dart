@@ -131,7 +131,7 @@ void main() {
       expect(tx.isSplitMode, false);
       expect(tx.spentFor, 'Self');
       expect(tx.breakdowns.length, 2);
-      expect(tx.breakdowns[0].paymentType, 'CREDIT');
+      expect(tx.breakdowns[0].paymentType, 'Credit Card');
       expect(tx.breakdowns[0].amount, 388.47);
       expect(tx.breakdowns[1].paymentType, 'REWARDS');
       expect(tx.breakdowns[1].amount, -9.47);
@@ -157,7 +157,7 @@ void main() {
       final row1 = sheets.formatTransactionBreakdownRow(tx, tx.breakdowns[0]);
       final row2 = sheets.formatTransactionBreakdownRow(tx, tx.breakdowns[1]);
 
-      expect(row1[5], 'CREDIT');
+      expect(row1[5], 'Credit Card');
       expect(row1[6], 'HDFC PhonePe');
       expect(row1[7], 388.47);
 
