@@ -1095,6 +1095,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
           content: SizedBox(
             width: 340,
             child: SingleChildScrollView(
+              padding: const EdgeInsets.only(top: 10),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: template.fields.map((f) {
