@@ -425,11 +425,24 @@ class LiveAccountBalanceSummary {
     final walletList = categories['Wallets'] ?? [];
     final rewardList = categories['Rewards'] ?? [];
 
+    bool hasExplicitCategoryType(String? paymentType) {
+      final ptLower = (paymentType ?? '').trim().toLowerCase();
+      return ptLower.contains('wallet') ||
+          ptLower.contains('reward') ||
+          ptLower.contains('credit') ||
+          ptLower == 'cc' ||
+          ptLower == 'net' ||
+          ptLower.contains('debit') ||
+          ptLower == 'bank';
+    }
+
     bool isCreditCard(String accountName, [String? paymentType]) {
+      final ptLower = (paymentType ?? '').trim().toLowerCase();
+      if (ptLower.contains('credit') || ptLower == 'cc') return true;
+      if (hasExplicitCategoryType(paymentType)) return false;
       final accLower = accountName.trim().toLowerCase();
       if (config.creditCardLimits.containsKey(accountName)) return true;
       if (ccList.any((c) => c.trim().toLowerCase() == accLower)) return true;
-      if (paymentType != null && paymentType.toLowerCase().contains('credit')) return true;
       return false;
     }
 
@@ -439,18 +452,22 @@ class LiveAccountBalanceSummary {
     }
 
     bool isWallet(String accountName, [String? paymentType]) {
+      final ptLower = (paymentType ?? '').trim().toLowerCase();
+      if (ptLower.contains('wallet')) return true;
+      if (hasExplicitCategoryType(paymentType)) return false;
       final accLower = accountName.trim().toLowerCase();
       if (config.walletOpeningBalances.containsKey(accountName)) return true;
       if (walletList.any((w) => w.trim().toLowerCase() == accLower)) return true;
-      if (paymentType != null && paymentType.toLowerCase().contains('wallet')) return true;
       return false;
     }
 
     bool isReward(String accountName, [String? paymentType]) {
+      final ptLower = (paymentType ?? '').trim().toLowerCase();
+      if (ptLower.contains('reward')) return true;
+      if (hasExplicitCategoryType(paymentType)) return false;
       final accLower = accountName.trim().toLowerCase();
       if (config.rewardOpeningBalances.containsKey(accountName)) return true;
       if (rewardList.any((r) => r.trim().toLowerCase() == accLower)) return true;
-      if (paymentType != null && paymentType.toLowerCase().contains('reward')) return true;
       return false;
     }
 
@@ -724,24 +741,28 @@ class LiveAccountBalanceSummary {
           if (!txDay.isBefore(activeBillDate)) {
             if (tx.isSelfTransfer || tx.flow == 'Transfer') {
               for (final to in (tx.toBreakdowns ?? [])) {
-                if (to.effectiveAccount.trim().toLowerCase() == cardNameLower) {
+                if (to.effectiveAccount.trim().toLowerCase() == cardNameLower &&
+                    isCreditCard(to.effectiveAccount, to.paymentType)) {
                   paidInCycle += to.amount;
                 }
               }
               for (final from in tx.breakdowns) {
-                if (from.effectiveAccount.trim().toLowerCase() == cardNameLower) {
+                if (from.effectiveAccount.trim().toLowerCase() == cardNameLower &&
+                    isCreditCard(from.effectiveAccount, from.paymentType)) {
                   unbilledSpendsSinceBillDate += from.amount;
                 }
               }
             } else if (tx.flow == 'Withdraw') {
               for (final b in tx.breakdowns) {
-                if (b.effectiveAccount.trim().toLowerCase() == cardNameLower) {
+                if (b.effectiveAccount.trim().toLowerCase() == cardNameLower &&
+                    isCreditCard(b.effectiveAccount, b.paymentType)) {
                   unbilledSpendsSinceBillDate += b.amount;
                 }
               }
             } else if (tx.flow == 'Deposit') {
               for (final b in tx.breakdowns) {
-                if (b.effectiveAccount.trim().toLowerCase() == cardNameLower) {
+                if (b.effectiveAccount.trim().toLowerCase() == cardNameLower &&
+                    isCreditCard(b.effectiveAccount, b.paymentType)) {
                   paidInCycle += b.amount;
                 }
               }
