@@ -57,6 +57,12 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
           ? _summary.jar.targetAmount!.toStringAsFixed(0)
           : '',
     );
+    final monthlyCtrl = TextEditingController(
+      text: _summary.jar.monthlyContribution > 0
+          ? _summary.jar.monthlyContribution.toStringAsFixed(0)
+          : '',
+    );
+    DateTime startDate = _summary.jar.contributionStartDate ?? DateTime.now();
     final noteCtrl = TextEditingController(text: _summary.jar.note);
 
     await showModalBottomSheet<void>(
@@ -65,7 +71,9 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
-        return Container(
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return Container(
           padding: EdgeInsets.fromLTRB(18, 14, 18, MediaQuery.of(ctx).viewInsets.bottom + 20),
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF151932) : const Color(0xFFF8FAFC),
@@ -112,6 +120,51 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        controller: monthlyCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: InputDecoration(
+                          labelText: 'Monthly Auto-Share (₹)',
+                          hintText: '0',
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: startDate,
+                            firstDate: DateTime(2020),
+                            lastDate: DateTime(2035),
+                          );
+                          if (picked != null) {
+                            setSheetState(() => startDate = picked);
+                          }
+                        },
+                        child: InputDecorator(
+                          decoration: InputDecoration(
+                            labelText: 'Start Date',
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          child: Text(
+                            DateFormat('dd MMM yy').format(startDate),
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
                 TextField(
                   controller: noteCtrl,
                   decoration: InputDecoration(
@@ -134,6 +187,7 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
                       if (name.isEmpty) return;
                       final openAmt = double.tryParse(openingCtrl.text.trim()) ?? 0.0;
                       final targetAmt = double.tryParse(targetCtrl.text.trim());
+                      final monthlyAmt = double.tryParse(monthlyCtrl.text.trim()) ?? 0.0;
                       await _storage.saveJar(
                         _summary.jar.copyWith(
                           name: name,
@@ -141,6 +195,9 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
                           targetAmount: (targetAmt != null && targetAmt > 0) ? targetAmt : null,
                           clearTarget: targetAmt == null || targetAmt <= 0,
                           note: noteCtrl.text.trim(),
+                          monthlyContribution: monthlyAmt > 0 ? monthlyAmt : 0.0,
+                          contributionStartDate: monthlyAmt > 0 ? startDate : null,
+                          clearContributionStartDate: monthlyAmt <= 0,
                         ),
                       );
                       if (ctx.mounted) Navigator.of(ctx).pop();
@@ -152,6 +209,8 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
               ],
             ),
           ),
+        );
+          },
         );
       },
     );
@@ -285,6 +344,39 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
                             _statPill('Spent (-)', _summary.totalOut, const Color(0xFFEF4444)),
                           ],
                         ),
+                        if (_summary.autoContributionTotal > 0) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF6366F1).withValues(alpha: 0.10),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.28)),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Auto Monthly Share (${_summary.autoContributionMonths} mo × ₹${IndianCurrency.formatSmart(_summary.jar.monthlyContribution)})',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF6366F1),
+                                  ),
+                                ),
+                                Text(
+                                  '+₹${IndianCurrency.formatSmart(_summary.autoContributionTotal)}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF10B981),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

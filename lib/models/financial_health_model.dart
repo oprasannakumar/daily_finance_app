@@ -1,4 +1,5 @@
 import 'account_balance_model.dart';
+import 'jar_model.dart';
 import 'transaction_model.dart';
 
 enum CreditHealthStatus {
@@ -101,6 +102,7 @@ class FinancialHealthSummary {
   factory FinancialHealthSummary.calculate({
     required LiveAccountBalanceSummary balanceSummary,
     required List<FinanceTransaction> transactions,
+    List<JarDefinition> jars = const [],
     DateTime? referenceDate,
     DateTime? selectedMonth,
   }) {
@@ -187,6 +189,34 @@ class FinancialHealthSummary {
             paymentModes[pt] = (paymentModes[pt] ?? 0.0) + b.amount;
           }
         }
+      }
+    }
+
+    // 4b. Include Jar Monthly Auto-Contributions under Expenses / Outflow
+    for (final jar in jars) {
+      if (jar.monthlyContribution <= 0 || jar.contributionStartDate == null) continue;
+      for (final m in trendMonths) {
+        final contrib = jar.autoContributionAmountInMonth(m.year, m.month, now);
+        if (contrib > 0) {
+          final k = '${m.year}-${m.month}';
+          trendOutflows[k] = (trendOutflows[k] ?? 0.0) + contrib;
+        }
+      }
+      prevOutflow += jar.autoContributionAmountInMonth(
+        prevMonthStart.year,
+        prevMonthStart.month,
+        now,
+      );
+      final currContrib = jar.autoContributionAmountInMonth(
+        monthStart.year,
+        monthStart.month,
+        now,
+      );
+      if (currContrib > 0) {
+        monthOutflow += currContrib;
+        final p = 'Jar: ${jar.name}';
+        monthPurposes[p] = (monthPurposes[p] ?? 0.0) + currContrib;
+        paymentModes['Jar Auto-Share'] = (paymentModes['Jar Auto-Share'] ?? 0.0) + currContrib;
       }
     }
 

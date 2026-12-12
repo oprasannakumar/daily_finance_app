@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../models/jar_model.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme_colors.dart';
@@ -49,7 +50,9 @@ class _JarsScreenState extends State<JarsScreen> {
     final nameCtrl = TextEditingController();
     final openingCtrl = TextEditingController();
     final targetCtrl = TextEditingController();
+    final monthlyCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
+    DateTime startDate = DateTime.now();
 
     await showModalBottomSheet<void>(
       context: context,
@@ -57,7 +60,9 @@ class _JarsScreenState extends State<JarsScreen> {
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
-        return Container(
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return Container(
           padding: EdgeInsets.fromLTRB(18, 14, 18, MediaQuery.of(ctx).viewInsets.bottom + 20),
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF151932) : const Color(0xFFF8FAFC),
@@ -118,6 +123,51 @@ class _JarsScreenState extends State<JarsScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        controller: monthlyCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: InputDecoration(
+                          labelText: 'Monthly Auto-Share (₹)',
+                          hintText: '0',
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: startDate,
+                            firstDate: DateTime(2020),
+                            lastDate: DateTime(2035),
+                          );
+                          if (picked != null) {
+                            setSheetState(() => startDate = picked);
+                          }
+                        },
+                        child: InputDecorator(
+                          decoration: InputDecoration(
+                            labelText: 'Start Date',
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          child: Text(
+                            DateFormat('dd MMM yy').format(startDate),
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
                 TextField(
                   controller: noteCtrl,
                   decoration: InputDecoration(
@@ -140,12 +190,15 @@ class _JarsScreenState extends State<JarsScreen> {
                       if (name.isEmpty) return;
                       final openAmt = double.tryParse(openingCtrl.text.trim()) ?? 0.0;
                       final targetAmt = double.tryParse(targetCtrl.text.trim());
+                      final monthlyAmt = double.tryParse(monthlyCtrl.text.trim()) ?? 0.0;
                       await _storage.saveJar(
                         JarDefinition(
                           name: name,
                           openingBalance: openAmt,
                           targetAmount: (targetAmt != null && targetAmt > 0) ? targetAmt : null,
                           note: noteCtrl.text.trim(),
+                          monthlyContribution: monthlyAmt > 0 ? monthlyAmt : 0.0,
+                          contributionStartDate: monthlyAmt > 0 ? startDate : null,
                         ),
                       );
                       if (ctx.mounted) Navigator.of(ctx).pop();
@@ -157,6 +210,8 @@ class _JarsScreenState extends State<JarsScreen> {
               ],
             ),
           ),
+        );
+          },
         );
       },
     );

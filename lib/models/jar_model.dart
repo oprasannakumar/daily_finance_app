@@ -8,6 +8,8 @@ class JarDefinition {
   final String note;
   final DateTime createdAt;
   final bool isArchived;
+  final double monthlyContribution;
+  final DateTime? contributionStartDate;
 
   JarDefinition({
     String? id,
@@ -17,8 +19,49 @@ class JarDefinition {
     this.note = '',
     DateTime? createdAt,
     this.isArchived = false,
+    this.monthlyContribution = 0.0,
+    this.contributionStartDate,
   })  : id = id ?? DateTime.now().microsecondsSinceEpoch.toString(),
         createdAt = createdAt ?? DateTime.now();
+
+  List<DateTime> autoContributionDates([DateTime? asOf]) {
+    if (monthlyContribution <= 0 || contributionStartDate == null) return const [];
+    final ref = asOf ?? DateTime.now();
+    final today = DateTime(ref.year, ref.month, ref.day);
+    final start = DateTime(
+      contributionStartDate!.year,
+      contributionStartDate!.month,
+      contributionStartDate!.day,
+    );
+    if (start.isAfter(today)) return const [];
+
+    final List<DateTime> dates = [];
+    int year = start.year;
+    int month = start.month;
+    for (int i = 0; i < 600; i++) {
+      final daysInMonth = DateTime(year, month + 1, 0).day;
+      final day = start.day > daysInMonth ? daysInMonth : start.day;
+      final occ = DateTime(year, month, day);
+      if (occ.isAfter(today)) break;
+      dates.add(occ);
+      month++;
+      if (month > 12) {
+        month = 1;
+        year++;
+      }
+    }
+    return dates;
+  }
+
+  double autoContributionAmountInMonth(int year, int month, [DateTime? asOf]) {
+    if (monthlyContribution <= 0 || contributionStartDate == null) return 0.0;
+    for (final d in autoContributionDates(asOf)) {
+      if (d.year == year && d.month == month) {
+        return monthlyContribution;
+      }
+    }
+    return 0.0;
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -28,6 +71,9 @@ class JarDefinition {
         'note': note,
         'createdAt': createdAt.toIso8601String(),
         'isArchived': isArchived,
+        if (monthlyContribution > 0) 'monthlyContribution': monthlyContribution,
+        if (contributionStartDate != null)
+          'contributionStartDate': contributionStartDate!.toIso8601String(),
       };
 
   factory JarDefinition.fromJson(Map<String, dynamic> json) => JarDefinition(
@@ -38,6 +84,10 @@ class JarDefinition {
         note: json['note'] as String? ?? '',
         createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime.now(),
         isArchived: json['isArchived'] as bool? ?? false,
+        monthlyContribution: (json['monthlyContribution'] as num?)?.toDouble() ?? 0.0,
+        contributionStartDate: json['contributionStartDate'] != null
+            ? DateTime.tryParse(json['contributionStartDate'] as String)
+            : null,
       );
 
   JarDefinition copyWith({
@@ -47,6 +97,9 @@ class JarDefinition {
     bool clearTarget = false,
     String? note,
     bool? isArchived,
+    double? monthlyContribution,
+    DateTime? contributionStartDate,
+    bool clearContributionStartDate = false,
   }) {
     return JarDefinition(
       id: id,
@@ -56,6 +109,10 @@ class JarDefinition {
       note: note ?? this.note,
       createdAt: createdAt,
       isArchived: isArchived ?? this.isArchived,
+      monthlyContribution: monthlyContribution ?? this.monthlyContribution,
+      contributionStartDate: clearContributionStartDate
+          ? null
+          : (contributionStartDate ?? this.contributionStartDate),
     );
   }
 }
@@ -76,6 +133,8 @@ class LiveJarSummary {
   final JarDefinition jar;
   final double totalIn;
   final double totalOut;
+  final int autoContributionMonths;
+  final double autoContributionTotal;
   final double currentBalance;
   final List<JarTransactionEntry> entries;
 
@@ -83,6 +142,8 @@ class LiveJarSummary {
     required this.jar,
     required this.totalIn,
     required this.totalOut,
+    this.autoContributionMonths = 0,
+    this.autoContributionTotal = 0.0,
     required this.currentBalance,
     required this.entries,
   });
@@ -136,11 +197,15 @@ class LiveJarSummary {
         ...(entriesMap[keyById] ?? const []),
         if (keyById != keyByName) ...(entriesMap[keyByName] ?? const []),
       ];
+      final autoMonths = jar.autoContributionDates().length;
+      final autoTotal = autoMonths * jar.monthlyContribution;
       return LiveJarSummary(
         jar: jar,
         totalIn: totalIn,
         totalOut: totalOut,
-        currentBalance: jar.openingBalance + totalIn - totalOut,
+        autoContributionMonths: autoMonths,
+        autoContributionTotal: autoTotal,
+        currentBalance: jar.openingBalance + totalIn + autoTotal - totalOut,
         entries: entries,
       );
     }).toList();

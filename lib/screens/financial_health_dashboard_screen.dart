@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../models/account_balance_model.dart';
 import '../models/emi_plan_model.dart';
 import '../models/financial_health_model.dart';
+import '../models/jar_model.dart';
 import '../models/transaction_model.dart';
 import '../services/google_auth_service.dart';
 import '../services/quick_nav_controller.dart';
@@ -36,6 +37,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
   List<String> _purposes = [];
   List<EmiPlan> _emiPlans = [];
   List<RecurringTransaction> _recurrings = [];
+  List<JarDefinition> _jars = [];
   DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
   bool _isYearlyTrend = false;
   int _trendPageOffset = 0;
@@ -78,16 +80,19 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
     final purposes = await storage.getPurposes();
     final emiPlans = await storage.getCachedEmiPlans();
     final recurrings = await storage.getRecurringTransactions();
+    final jars = await storage.getJars(includeArchived: true);
 
     final fullHealth = FinancialHealthSummary.calculate(
       balanceSummary: balanceSummary,
       transactions: txs,
+      jars: jars,
       selectedMonth: _selectedMonth,
     );
     final activeTxs = _useMonthlySheet ? monthlyTxs : txs;
     final health = FinancialHealthSummary.calculate(
       balanceSummary: balanceSummary,
       transactions: activeTxs,
+      jars: jars,
       selectedMonth: _selectedMonth,
     );
 
@@ -102,6 +107,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
         _purposes = purposes;
         _emiPlans = emiPlans;
         _recurrings = recurrings;
+        _jars = jars;
         _isLoading = false;
       });
     }
@@ -112,12 +118,14 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
     _fullHealthSummary = FinancialHealthSummary.calculate(
       balanceSummary: _balanceSummary!,
       transactions: _transactions,
+      jars: _jars,
       selectedMonth: _selectedMonth,
     );
     final activeTxs = _useMonthlySheet ? _monthlyTransactions : _transactions;
     _healthSummary = FinancialHealthSummary.calculate(
       balanceSummary: _balanceSummary!,
       transactions: activeTxs,
+      jars: _jars,
       selectedMonth: _selectedMonth,
     );
   }
@@ -1069,6 +1077,11 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
           yOut[tx.date.year] = (yOut[tx.date.year] ?? 0.0) + tx.totalAmount;
         }
       }
+      for (final jar in _jars) {
+        for (final occ in jar.autoContributionDates(now)) {
+          yOut[occ.year] = (yOut[occ.year] ?? 0.0) + jar.monthlyContribution;
+        }
+      }
       return years
           .map((y) => (
                 label: '$y',
@@ -1094,6 +1107,12 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
           mIn[k] = (mIn[k] ?? 0.0) + tx.totalAmount;
         } else if (f == 'withdraw' || f == 'outflow') {
           mOut[k] = (mOut[k] ?? 0.0) + tx.totalAmount;
+        }
+      }
+      for (final jar in _jars) {
+        for (final occ in jar.autoContributionDates(now)) {
+          final k = '${occ.year}-${occ.month}';
+          mOut[k] = (mOut[k] ?? 0.0) + jar.monthlyContribution;
         }
       }
       return months
