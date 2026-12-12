@@ -1729,7 +1729,6 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
       String subtitle,
       double amount,
       Color color,
-      String? payCard,
     })>[];
 
     for (final bill in h.dueBills) {
@@ -1742,7 +1741,26 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
               : (bill.isDueToday ? 'Due Today' : 'Due in ${bill.daysUntilDue}d'),
           amount: bill.remainingDue,
           color: const Color(0xFFEF4444),
-          payCard: bill.cardName,
+        ));
+      }
+    }
+
+    for (final card in h.creditCardSummaries) {
+      final unbilled = card.unbilledSpendAmount;
+      if (unbilled <= 0.01) continue;
+      final billDate = card.nextBillDate != null
+          ? DateTime(card.nextBillDate!.year, card.nextBillDate!.month, card.nextBillDate!.day)
+          : today;
+      if (card.nextBillDate == null || !billDate.isAfter(horizon)) {
+        final days = billDate.difference(today).inDays;
+        items.add((
+          date: billDate,
+          title: '${card.cardName} Unbilled',
+          subtitle: card.nextBillDate == null
+              ? 'Unbilled spend'
+              : (days <= 0 ? 'Unbilled · Bills Today' : 'Unbilled · Bills in ${days}d'),
+          amount: unbilled,
+          color: const Color(0xFF8B5CF6),
         ));
       }
     }
@@ -1758,7 +1776,6 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
           subtitle: '${plan.account} · ${days <= 0 ? 'Due Today' : 'in ${days}d'}',
           amount: nextInst.totalDueWithTax,
           color: const Color(0xFF6366F1),
-          payCard: null,
         ));
       }
     }
@@ -1773,7 +1790,6 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
           subtitle: 'Recurring (${rec.frequency}) · ${days <= 0 ? 'Due Today' : 'in ${days}d'}',
           amount: rec.totalAmount,
           color: const Color(0xFFF59E0B),
-          payCard: null,
         ));
       }
     }
@@ -1821,7 +1837,7 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
               style: TextStyle(fontSize: 11.5, color: Colors.grey.shade500),
             )
           else
-            ...items.take(8).map((it) {
+            ...items.map((it) {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Row(
@@ -1853,24 +1869,6 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
                       '₹${IndianCurrency.format(it.amount)}',
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: it.color),
                     ),
-                    if (it.payCard != null) ...[
-                      const SizedBox(width: 6),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () => _openCardBillPay(it.payCard!, it.amount),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF6366F1).withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Text(
-                            'Pay',
-                            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF6366F1)),
-                          ),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               );
