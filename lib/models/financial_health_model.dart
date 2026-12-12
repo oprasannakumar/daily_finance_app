@@ -192,31 +192,47 @@ class FinancialHealthSummary {
       }
     }
 
-    // 4b. Include Jar Monthly Auto-Contributions under Expenses / Outflow
+    // 4b. Include Jar Monthly Auto-Contributions & Manual Contributions under Expenses / Outflow
     for (final jar in jars) {
-      if (jar.monthlyContribution <= 0 || jar.contributionStartDate == null) continue;
-      for (final m in trendMonths) {
-        final contrib = jar.autoContributionAmountInMonth(m.year, m.month, now);
-        if (contrib > 0) {
-          final k = '${m.year}-${m.month}';
-          trendOutflows[k] = (trendOutflows[k] ?? 0.0) + contrib;
+      if (jar.monthlyContribution > 0 && jar.contributionStartDate != null) {
+        for (final m in trendMonths) {
+          final contrib = jar.autoContributionAmountInMonth(m.year, m.month, now);
+          if (contrib > 0) {
+            final k = '${m.year}-${m.month}';
+            trendOutflows[k] = (trendOutflows[k] ?? 0.0) + contrib;
+          }
+        }
+        prevOutflow += jar.autoContributionAmountInMonth(
+          prevMonthStart.year,
+          prevMonthStart.month,
+          now,
+        );
+        final currContrib = jar.autoContributionAmountInMonth(
+          monthStart.year,
+          monthStart.month,
+          now,
+        );
+        if (currContrib > 0) {
+          monthOutflow += currContrib;
+          final p = 'Jar: ${jar.name}';
+          monthPurposes[p] = (monthPurposes[p] ?? 0.0) + currContrib;
+          paymentModes['Jar Auto-Share'] = (paymentModes['Jar Auto-Share'] ?? 0.0) + currContrib;
         }
       }
-      prevOutflow += jar.autoContributionAmountInMonth(
-        prevMonthStart.year,
-        prevMonthStart.month,
-        now,
-      );
-      final currContrib = jar.autoContributionAmountInMonth(
-        monthStart.year,
-        monthStart.month,
-        now,
-      );
-      if (currContrib > 0) {
-        monthOutflow += currContrib;
-        final p = 'Jar: ${jar.name}';
-        monthPurposes[p] = (monthPurposes[p] ?? 0.0) + currContrib;
-        paymentModes['Jar Auto-Share'] = (paymentModes['Jar Auto-Share'] ?? 0.0) + currContrib;
+
+      for (final c in jar.contributions) {
+        if (c.amount <= 0) continue;
+        final ymKey = '${c.date.year}-${c.date.month}';
+        trendOutflows[ymKey] = (trendOutflows[ymKey] ?? 0.0) + c.amount;
+        if (!c.date.isBefore(prevMonthStart) && c.date.isBefore(monthStart)) {
+          prevOutflow += c.amount;
+        }
+        if (!c.date.isBefore(monthStart) && c.date.isBefore(nextMonthStart)) {
+          monthOutflow += c.amount;
+          final p = 'Jar: ${jar.name}';
+          monthPurposes[p] = (monthPurposes[p] ?? 0.0) + c.amount;
+          paymentModes['Jar Contribution'] = (paymentModes['Jar Contribution'] ?? 0.0) + c.amount;
+        }
       }
     }
 

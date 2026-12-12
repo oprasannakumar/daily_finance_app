@@ -216,6 +216,150 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
     );
   }
 
+  Future<void> _openContributeSheet() async {
+    final amountCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    DateTime contribDate = DateTime.now();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return Container(
+              padding: EdgeInsets.fromLTRB(18, 14, 18, MediaQuery.of(ctx).viewInsets.bottom + 20),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF151932) : const Color(0xFFF8FAFC),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.add_circle_outline_rounded, color: Color(0xFF10B981)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Contribute to ${_summary.jar.name}',
+                            style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => Navigator.of(ctx).pop(),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: amountCtrl,
+                            autofocus: true,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: InputDecoration(
+                              labelText: 'Amount (₹)',
+                              hintText: '0',
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 2,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () async {
+                              final picked = await showDatePicker(
+                                context: ctx,
+                                initialDate: contribDate,
+                                firstDate: DateTime(2020),
+                                lastDate: DateTime(2035),
+                              );
+                              if (picked != null) {
+                                setSheetState(() => contribDate = picked);
+                              }
+                            },
+                            child: InputDecorator(
+                              decoration: InputDecoration(
+                                labelText: 'Date',
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                              child: Text(
+                                DateFormat('dd MMM yy').format(contribDate),
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: noteCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'Note',
+                        hintText: 'e.g. My share for trip / event',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF10B981),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: () async {
+                          final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
+                          if (amt <= 0) return;
+                          final updatedList = [
+                            ..._summary.jar.contributions,
+                            JarContributionEntry(
+                              date: contribDate,
+                              amount: amt,
+                              note: noteCtrl.text.trim(),
+                            ),
+                          ];
+                          await _storage.saveJar(
+                            _summary.jar.copyWith(contributions: updatedList),
+                          );
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                          await _reload();
+                        },
+                        child: const Text(
+                          'Add Contribution',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _deleteContribution(String contribId) async {
+    final updated = _summary.jar.contributions.where((c) => c.id != contribId).toList();
+    await _storage.saveJar(_summary.jar.copyWith(contributions: updated));
+    await _reload();
+  }
+
   Future<void> _deleteJar() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -377,6 +521,57 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
                             ),
                           ),
                         ],
+                        if (_summary.manualContributionTotal > 0) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF10B981).withValues(alpha: 0.10),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.28)),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Direct Contributions (${_summary.jar.contributions.length})',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF0F766E),
+                                  ),
+                                ),
+                                Text(
+                                  '+₹${IndianCurrency.formatSmart(_summary.manualContributionTotal)}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF10B981),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF10B981),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            onPressed: _openContributeSheet,
+                            icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+                            label: const Text(
+                              'Contribute',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -409,21 +604,95 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
               ),
             ),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
-                children: [
-            if (filtered.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 32),
-                child: Center(
-                  child: Text(
-                    'No jar transactions found',
-                    style: TextStyle(color: colors.textSecondary, fontSize: 13),
-                  ),
-                ),
-              )
-            else
-              ...filtered.map((entry) {
+              child: Builder(
+                builder: (context) {
+                  final q = _searchQuery.trim().toLowerCase();
+                  final filteredContribs = (_flowFilter == 'Out'
+                          ? const <JarContributionEntry>[]
+                          : _summary.jar.contributions.where((c) {
+                              if (q.isEmpty) return true;
+                              return c.note.toLowerCase().contains(q) ||
+                                  'contribution'.contains(q);
+                            }).toList())
+                    ..sort((a, b) => b.date.compareTo(a.date));
+
+                  return ListView(
+                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                    children: [
+                      if (filtered.isEmpty && filteredContribs.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 32),
+                          child: Center(
+                            child: Text(
+                              'No jar transactions found',
+                              style: TextStyle(color: colors.textSecondary, fontSize: 13),
+                            ),
+                          ),
+                        ),
+                      ...filteredContribs.map((c) {
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: const Color(0xFF10B981).withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Icon(
+                                  Icons.volunteer_activism_rounded,
+                                  size: 18,
+                                  color: Color(0xFF10B981),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      c.note.trim().isNotEmpty ? c.note.trim() : 'Direct Contribution',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13.5,
+                                        color: colors.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${DateFormat('dd MMM yyyy').format(c.date)} • Contribution (Expense)',
+                                      style: TextStyle(fontSize: 11, color: colors.textSecondary),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                '+₹${IndianCurrency.formatSmart(c.amount)}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5,
+                                  color: Color(0xFF10B981),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Remove contribution',
+                                icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Color(0xFFEF4444)),
+                                onPressed: () => _deleteContribution(c.id),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                      ...filtered.map((entry) {
                 final tx = entry.transaction;
                 final color = entry.isDeposit ? const Color(0xFF10B981) : const Color(0xFFEF4444);
                 return InkWell(
@@ -494,7 +763,9 @@ class _JarDetailScreenState extends State<JarDetailScreen> {
                 );
               }),
           ],
-        ),
+        );
+                },
+              ),
             ),
           ],
         ),

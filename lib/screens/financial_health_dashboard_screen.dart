@@ -1081,6 +1081,11 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
         for (final occ in jar.autoContributionDates(now)) {
           yOut[occ.year] = (yOut[occ.year] ?? 0.0) + jar.monthlyContribution;
         }
+        for (final c in jar.contributions) {
+          if (c.amount > 0) {
+            yOut[c.date.year] = (yOut[c.date.year] ?? 0.0) + c.amount;
+          }
+        }
       }
       return years
           .map((y) => (
@@ -1113,6 +1118,12 @@ class _FinancialHealthDashboardScreenState extends State<FinancialHealthDashboar
         for (final occ in jar.autoContributionDates(now)) {
           final k = '${occ.year}-${occ.month}';
           mOut[k] = (mOut[k] ?? 0.0) + jar.monthlyContribution;
+        }
+        for (final c in jar.contributions) {
+          if (c.amount > 0) {
+            final k = '${c.date.year}-${c.date.month}';
+            mOut[k] = (mOut[k] ?? 0.0) + c.amount;
+          }
         }
       }
       return months

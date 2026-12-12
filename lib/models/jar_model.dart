@@ -1,5 +1,34 @@
 import 'transaction_model.dart';
 
+class JarContributionEntry {
+  final String id;
+  final DateTime date;
+  final double amount;
+  final String note;
+
+  JarContributionEntry({
+    String? id,
+    required this.date,
+    required this.amount,
+    this.note = '',
+  }) : id = id ?? DateTime.now().microsecondsSinceEpoch.toString();
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'date': date.toIso8601String(),
+        'amount': amount,
+        if (note.trim().isNotEmpty) 'note': note.trim(),
+      };
+
+  factory JarContributionEntry.fromJson(Map<String, dynamic> json) =>
+      JarContributionEntry(
+        id: json['id'] as String?,
+        date: DateTime.tryParse(json['date'] as String? ?? '') ?? DateTime.now(),
+        amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
+        note: json['note'] as String? ?? '',
+      );
+}
+
 class JarDefinition {
   final String id;
   final String name;
@@ -10,6 +39,7 @@ class JarDefinition {
   final bool isArchived;
   final double monthlyContribution;
   final DateTime? contributionStartDate;
+  final List<JarContributionEntry> contributions;
 
   JarDefinition({
     String? id,
@@ -21,6 +51,7 @@ class JarDefinition {
     this.isArchived = false,
     this.monthlyContribution = 0.0,
     this.contributionStartDate,
+    this.contributions = const [],
   })  : id = id ?? DateTime.now().microsecondsSinceEpoch.toString(),
         createdAt = createdAt ?? DateTime.now();
 
@@ -74,9 +105,13 @@ class JarDefinition {
         if (monthlyContribution > 0) 'monthlyContribution': monthlyContribution,
         if (contributionStartDate != null)
           'contributionStartDate': contributionStartDate!.toIso8601String(),
+        if (contributions.isNotEmpty)
+          'contributions': contributions.map((c) => c.toJson()).toList(),
       };
 
-  factory JarDefinition.fromJson(Map<String, dynamic> json) => JarDefinition(
+  factory JarDefinition.fromJson(Map<String, dynamic> json) {
+    final rawContribs = (json['contributions'] as List<dynamic>?) ?? const [];
+    return JarDefinition(
         id: json['id'] as String?,
         name: json['name'] as String? ?? 'Jar',
         openingBalance: (json['openingBalance'] as num?)?.toDouble() ?? 0.0,
@@ -88,7 +123,11 @@ class JarDefinition {
         contributionStartDate: json['contributionStartDate'] != null
             ? DateTime.tryParse(json['contributionStartDate'] as String)
             : null,
+        contributions: rawContribs
+            .map((e) => JarContributionEntry.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
+  }
 
   JarDefinition copyWith({
     String? name,
@@ -100,6 +139,7 @@ class JarDefinition {
     double? monthlyContribution,
     DateTime? contributionStartDate,
     bool clearContributionStartDate = false,
+    List<JarContributionEntry>? contributions,
   }) {
     return JarDefinition(
       id: id,
@@ -113,6 +153,7 @@ class JarDefinition {
       contributionStartDate: clearContributionStartDate
           ? null
           : (contributionStartDate ?? this.contributionStartDate),
+      contributions: contributions ?? this.contributions,
     );
   }
 }
@@ -135,6 +176,7 @@ class LiveJarSummary {
   final double totalOut;
   final int autoContributionMonths;
   final double autoContributionTotal;
+  final double manualContributionTotal;
   final double currentBalance;
   final List<JarTransactionEntry> entries;
 
@@ -144,6 +186,7 @@ class LiveJarSummary {
     required this.totalOut,
     this.autoContributionMonths = 0,
     this.autoContributionTotal = 0.0,
+    this.manualContributionTotal = 0.0,
     required this.currentBalance,
     required this.entries,
   });
@@ -199,13 +242,15 @@ class LiveJarSummary {
       ];
       final autoMonths = jar.autoContributionDates().length;
       final autoTotal = autoMonths * jar.monthlyContribution;
+      final manualTotal = jar.contributions.fold<double>(0.0, (sum, c) => sum + c.amount);
       return LiveJarSummary(
         jar: jar,
         totalIn: totalIn,
         totalOut: totalOut,
         autoContributionMonths: autoMonths,
         autoContributionTotal: autoTotal,
-        currentBalance: jar.openingBalance + totalIn + autoTotal - totalOut,
+        manualContributionTotal: manualTotal,
+        currentBalance: jar.openingBalance + totalIn + autoTotal + manualTotal - totalOut,
         entries: entries,
       );
     }).toList();
